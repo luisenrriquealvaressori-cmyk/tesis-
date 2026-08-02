@@ -1,4 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { fetchKpis, fetchMapaFincas, fetchProduccionTendencia } from '../services/api';
 
 // ── Skeleton Loader ─────────────────────────────────────────────────────────
@@ -31,6 +33,15 @@ const BarSkeleton = () => (
   </div>
 );
 
+// ── Greeting helper ──────────────────────────────────────────────────────────
+const getGreeting = (nombre: string | null) => {
+  const hour = new Date().getHours();
+  const firstName = nombre ? nombre.trim().split(' ')[0] : 'Administrador';
+  if (hour >= 5 && hour < 12) return `Buenos días, ${firstName} ☀️`;
+  if (hour >= 12 && hour < 19) return `Buenas tardes, ${firstName} 🌞`;
+  return `Buenas noches, ${firstName} 🌙`;
+};
+
 // ── KPI Card ────────────────────────────────────────────────────────────────
 interface KpiCardProps {
   label: string;
@@ -39,16 +50,17 @@ interface KpiCardProps {
   icon: string;
   colorClass: string;
   borderClass: string;
+  bgIconClass: string;
   delay?: string;
 }
-const KpiCard = ({ label, value, sub, icon, colorClass, borderClass, delay = '' }: KpiCardProps) => (
+const KpiCard = ({ label, value, sub, icon, colorClass, borderClass, bgIconClass, delay = '' }: KpiCardProps) => (
   <div className={`bg-white rounded-2xl p-5 shadow-sm border ${borderClass} flex items-center justify-between hover:shadow-md card-hover-effect animate-slide-up ${delay}`}>
     <div>
       <p className={`text-xs font-bold uppercase tracking-wider mb-1 ${colorClass}`}>{label}</p>
-      <h3 className={`text-2xl font-black ${colorClass.replace('800','900').replace('700','900')}`}>{value}</h3>
-      <p className={`text-xs font-medium mt-1 ${colorClass}`}>{sub}</p>
+      <h3 className={`text-2xl font-black ${colorClass}`}>{value}</h3>
+      <p className={`text-xs font-medium mt-1 ${colorClass} opacity-75`}>{sub}</p>
     </div>
-    <div className={`w-12 h-12 rounded-xl ${colorClass.replace('text-','bg-').replace('-800','').replace('-700','').replace('-600','')}-100 ${colorClass} flex items-center justify-center shrink-0`}>
+    <div className={`w-12 h-12 rounded-xl ${bgIconClass} ${colorClass} flex items-center justify-center shrink-0`}>
       <span className="material-symbols-outlined text-2xl" style={{ fontVariationSettings: "'FILL' 1" }}>{icon}</span>
     </div>
   </div>
@@ -56,6 +68,8 @@ const KpiCard = ({ label, value, sub, icon, colorClass, borderClass, delay = '' 
 
 // ── Main Component ──────────────────────────────────────────────────────────
 const Dashboard = () => {
+  const { nombre } = useAuth();
+  const navigate = useNavigate();
   const [kpis, setKpis] = useState({
     totalFincas: 0, totalVacas: 0, totalUGM: 0, alertasMedicas: 0,
     produccionHoyLitros: 0, produccionHoyKg: 0, promedioLitrosVaca: 0
@@ -65,6 +79,7 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [precioLitro, setPrecioLitro] = useState<number>(0.45); // USD o Moneda Local por Litro
 
   const loadData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -103,10 +118,10 @@ const Dashboard = () => {
               Plataforma Institucional de Monitoreo Ganadero
             </div>
             <h2 className="text-3xl font-extrabold tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
-              Centro de Control de Hato &amp; Bioseguridad
+              {getGreeting(nombre)}
             </h2>
             <p className="text-emerald-100/80 text-sm mt-1">
-              Supervisión en tiempo real de producción láctea, censo bovino y retiros sanitarios.
+              Centro de control · Producción láctea, censo bovino y bioseguridad en tiempo real.
             </p>
             {lastUpdated && (
               <p className="text-emerald-300/50 text-xs mt-2 font-mono">
@@ -145,6 +160,7 @@ const Dashboard = () => {
               icon="landscape"
               colorClass="text-emerald-800"
               borderClass="border-emerald-100"
+              bgIconClass="bg-emerald-100"
               delay="delay-75"
             />
             <KpiCard
@@ -154,6 +170,7 @@ const Dashboard = () => {
               icon="pets"
               colorClass="text-teal-700"
               borderClass="border-teal-100"
+              bgIconClass="bg-teal-100"
               delay="delay-150"
             />
             <KpiCard
@@ -163,6 +180,7 @@ const Dashboard = () => {
               icon="water_drop"
               colorClass="text-blue-700"
               borderClass="border-blue-100"
+              bgIconClass="bg-blue-100"
               delay="delay-225"
             />
             <div className={`bg-white rounded-2xl p-5 shadow-sm border ${kpis.alertasMedicas > 0 ? 'border-rose-200 ring-2 ring-rose-100' : 'border-slate-100'} flex items-center justify-between hover:shadow-md card-hover-effect animate-slide-up delay-300`}>
@@ -237,6 +255,76 @@ const Dashboard = () => {
           </div>
         </div>
 
+        {/* ── Simulador Financiero y Calculadora Zootécnica ────────────────────────────── */}
+        <div className="bg-gradient-to-br from-slate-900 via-emerald-950 to-teal-950 text-white rounded-2xl p-6 shadow-xl border border-emerald-500/20 flex flex-col justify-between animate-slide-up delay-200">
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-emerald-400 text-2xl" style={{ fontVariationSettings: "'FILL' 1" }}>
+                  calculate
+                </span>
+                <h3 className="font-bold text-lg text-white" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                  Simulador Financiero &amp; Alimento
+                </h3>
+              </div>
+              <span className="text-[10px] font-extrabold px-2.5 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 rounded-full uppercase tracking-wider">
+                Herramienta Zootécnica
+              </span>
+            </div>
+
+            <p className="text-xs text-emerald-100/70 mb-4">
+              Proyección de ingresos brutos por venta de leche y requerimientos diarios de Materia Seca (MS) para la carga animal UGM.
+            </p>
+
+            {/* Input Precio por Litro */}
+            <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-xl border border-white/15 mb-4">
+              <label className="block text-[11px] font-extrabold text-emerald-300 uppercase tracking-wider mb-1">
+                Precio de Leche ($ / Litro)
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-extrabold text-emerald-400">$</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={precioLitro}
+                  onChange={(e) => setPrecioLitro(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-full bg-slate-950/60 border border-emerald-500/30 rounded-lg px-3 py-1.5 text-white font-extrabold text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                />
+              </div>
+            </div>
+
+            {/* Proyecciones */}
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="bg-slate-950/40 p-3 rounded-xl border border-white/10">
+                <p className="text-[10px] font-bold text-slate-400 uppercase">Ingreso Diario Leche</p>
+                <p className="text-xl font-black text-emerald-400 mt-1">
+                  ${(kpis.produccionHoyLitros * precioLitro).toFixed(2)}
+                </p>
+                <p className="text-[10px] text-emerald-200/60 mt-0.5">{kpis.produccionHoyLitros} Litros recolectados</p>
+              </div>
+
+              <div className="bg-slate-950/40 p-3 rounded-xl border border-white/10">
+                <p className="text-[10px] font-bold text-slate-400 uppercase">Ingreso Mensual (30d)</p>
+                <p className="text-xl font-black text-teal-300 mt-1">
+                  ${(kpis.produccionHoyLitros * precioLitro * 30).toFixed(2)}
+                </p>
+                <p className="text-[10px] text-teal-200/60 mt-0.5">Proyección sostenida</p>
+              </div>
+            </div>
+
+            {/* Requerimiento de Materia Seca */}
+            <div className="mt-4 p-3 bg-emerald-500/10 rounded-xl border border-emerald-400/20 flex items-center justify-between text-xs">
+              <div>
+                <p className="font-bold text-emerald-200">Consumo Diario Materia Seca (MS):</p>
+                <p className="text-[11px] text-emerald-300/70">Calculado al 3% del peso vivo por UGM</p>
+              </div>
+              <span className="text-base font-black text-emerald-300 bg-emerald-950/80 px-3 py-1 rounded-lg border border-emerald-400/30">
+                {(kpis.totalUGM * 450 * 0.03).toFixed(1)} kg MS/día
+              </span>
+            </div>
+          </div>
+        </div>
+
         {/* Tabla de fincas */}
         <div className="lg:col-span-2 bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col animate-slide-up delay-225">
           <div className="flex items-center justify-between mb-4">
@@ -273,7 +361,12 @@ const Dashboard = () => {
                   </tr>
                 ) : (
                   fincas.map((finca) => (
-                    <tr key={finca.id} className="hover:bg-emerald-50/40 transition-colors group">
+                    <tr
+                      key={finca.id}
+                      className="hover:bg-emerald-50/60 transition-colors group cursor-pointer"
+                      onClick={() => navigate(`/farms/${finca.id}`)}
+                      title={`Ver detalle de ${finca.nombre}`}
+                    >
                       <td className="py-3 px-3 font-bold text-slate-900">
                         <div className="flex items-center gap-2">
                           <span className="material-symbols-outlined text-emerald-600 text-base group-hover:scale-110 transition-transform" style={{ fontVariationSettings: "'FILL' 1" }}>domain</span>

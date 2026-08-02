@@ -160,10 +160,10 @@ const FarmersManagement = () => {
 
       {/* ── Tabla ────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-h-[calc(100vh-300px)] custom-scrollbar">
           <table className="w-full text-left text-sm border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-xs">
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-xs sticky top-0 z-10 backdrop-blur bg-slate-50/95 shadow-sm">
                 <th className="py-3 px-4">Ganadero</th>
                 <th className="py-3 px-4">Teléfono</th>
                 <th className="py-3 px-4">Municipio / Comarca</th>

@@ -1,9 +1,12 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../providers/sync_provider.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/notification_service.dart';
+import '../theme/ios_theme.dart';
+import '../widgets/ios_widgets.dart';
 
 class SyncCenterScreen extends StatelessWidget {
   const SyncCenterScreen({super.key});
@@ -13,39 +16,46 @@ class SyncCenterScreen extends StatelessWidget {
     return Consumer<SyncProvider>(
       builder: (context, sync, _) {
         return Scaffold(
+          backgroundColor: IosTheme.systemGroupedBackground,
           appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
             leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
+              icon: const Icon(CupertinoIcons.back, color: IosTheme.labelPrimary),
               onPressed: () => context.pop(),
             ),
-            title: const Text('Centro de Sincronización',
-                style: TextStyle(fontWeight: FontWeight.bold)),
+            title: Text(
+              'Centro de Sincronización',
+              style: IosTheme.title3.copyWith(fontWeight: FontWeight.bold),
+            ),
+            centerTitle: true,
             actions: [
               IconButton(
-                icon: const Icon(Icons.refresh),
+                icon: const Icon(CupertinoIcons.refresh, color: IosTheme.systemGreen),
                 onPressed: () => sync.refreshPendingCount(),
               ),
             ],
           ),
           body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
+            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12),
             child: Column(
               children: [
-                // --- Tarjeta de estado de conexión ---
-                _buildStatusCard(context, sync),
+                // ── Tarjeta de Estado de Conexión estilo iOS Glass ────────
+                _buildIosStatusCard(context, sync),
                 const SizedBox(height: 16),
 
-                // --- Tarjeta de error (si la hubo) ---
-                if (sync.lastError != null)
-                  _buildErrorCard(context, sync.lastError!),
+                // ── Tarjeta de Error Sanitizada ───────────────────────────
+                if (sync.lastError != null) ...[
+                  _buildIosErrorCard(context, sync.lastError!),
+                  const SizedBox(height: 16),
+                ],
 
-                // --- Tarjeta de pendientes ---
-                const SizedBox(height: 8),
-                _buildPendingCard(context, sync),
+                // ── Tarjeta de Pendientes Inset ────────────────────────────
+                _buildIosPendingCard(context, sync),
                 const SizedBox(height: 16),
 
-                // --- Tarjeta informativa ---
-                _buildInfoCard(context, sync),
+                // ── Progreso de Almacenamiento Nube vs Local ───────────────
+                _buildIosInfoCard(context, sync),
               ],
             ),
           ),
@@ -54,7 +64,7 @@ class SyncCenterScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildStatusCard(BuildContext context, SyncProvider sync) {
+  Widget _buildIosStatusCard(BuildContext context, SyncProvider sync) {
     Color statusColor;
     IconData statusIcon;
     String statusTitle;
@@ -62,43 +72,37 @@ class SyncCenterScreen extends StatelessWidget {
 
     switch (sync.currentState) {
       case SyncState.synced:
-        statusColor = Colors.green;
-        statusIcon = Icons.cloud_done;
+        statusColor = IosTheme.systemGreen;
+        statusIcon = CupertinoIcons.checkmark_seal_fill;
         statusTitle = 'Sincronizado';
-        statusSubtitle = 'Todos los datos están en el servidor.';
+        statusSubtitle = 'Todos los datos están respaldados en la nube.';
         break;
       case SyncState.pending:
-        statusColor = Colors.orange;
-        statusIcon = Icons.cloud_upload;
-        statusTitle = 'Conexión activa — Datos pendientes';
-        statusSubtitle =
-            '${sync.pendingCount} registro(s) esperando sincronización.';
+        statusColor = IosTheme.systemOrange;
+        statusIcon = CupertinoIcons.cloud_upload_fill;
+        statusTitle = 'Cambios Pendientes';
+        statusSubtitle = '${sync.pendingCount} registro(s) listos para subir.';
         break;
       case SyncState.offline:
-        statusColor = Colors.grey;
+        statusColor = IosTheme.labelSecondary;
         statusIcon = Icons.cloud_off;
-        statusTitle = 'Sin conexión';
-        statusSubtitle =
-            'Los datos se guardan localmente y se sincronizarán cuando haya internet.';
+        statusTitle = 'Modo Offline';
+        statusSubtitle = 'Los cambios se guardan localmente en SQLite.';
         break;
       case SyncState.syncing:
-        statusColor = Colors.blue;
-        statusIcon = Icons.sync;
+        statusColor = IosTheme.systemBlue;
+        statusIcon = CupertinoIcons.arrow_2_circlepath;
         statusTitle = 'Sincronizando...';
-        statusSubtitle = 'Enviando datos al servidor.';
+        statusSubtitle = 'Transmitiendo datos con la API REST .NET 9.';
         break;
     }
 
     final isServerUp = sync.isServerOnline;
     final isChecking = sync.isCheckingServer;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: statusColor.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: statusColor),
-      ),
+    return IosGlassContainer(
+      backgroundColor: statusColor.withValues(alpha: 0.08),
+      borderColor: statusColor.withValues(alpha: 0.3),
       child: Column(
         children: [
           Row(
@@ -110,73 +114,70 @@ class SyncCenterScreen extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
                 child: sync.currentState == SyncState.syncing
-                    ? const SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Icon(statusIcon, color: Colors.white, size: 28),
+                    ? const CupertinoActivityIndicator(color: Colors.white)
+                    : Icon(statusIcon, color: Colors.white, size: 24),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       statusTitle,
-                      style: TextStyle(
+                      style: IosTheme.callout.copyWith(
                         fontWeight: FontWeight.bold,
-                        fontSize: 16,
                         color: statusColor,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     Text(
                       statusSubtitle,
-                      style: Theme.of(context).textTheme.bodyMedium,
+                      style: IosTheme.subheadline,
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const Divider(height: 20),
+          const Divider(height: 24, thickness: 0.8),
           Row(
             children: [
               Icon(
-                isServerUp ? Icons.dns : Icons.dns_outlined,
-                color: isServerUp ? Colors.green : Colors.red,
-                size: 20,
+                isServerUp
+                    ? CupertinoIcons.line_horizontal_3_decrease_circle_fill
+                    : CupertinoIcons.exclamationmark_circle_fill,
+                color: isServerUp ? IosTheme.systemGreen : IosTheme.systemRed,
+                size: 18,
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   isChecking
-                      ? 'Verificando respuesta del servidor...'
+                      ? 'Verificando estado de la API Backend...'
                       : (isServerUp
-                          ? 'Servidor Backend: EN LÍNEA (Neon DB OK)'
-                          : 'Servidor Backend: DESCONECTADO O EN REPOSO'),
-                  style: TextStyle(
-                    fontSize: 12,
+                          ? 'Servidor Backend: EN LÍNEA'
+                          : 'Servidor Backend: DESCONECTADO'),
+                  style: IosTheme.footnote.copyWith(
                     fontWeight: FontWeight.bold,
-                    color: isServerUp ? Colors.green.shade800 : Colors.red.shade800,
+                    color: isServerUp ? IosTheme.systemGreen : IosTheme.systemRed,
                   ),
                 ),
               ),
-              TextButton.icon(
-                onPressed: isChecking ? null : () => sync.checkServerOnlineStatus(),
-                icon: isChecking
-                    ? const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.refresh, size: 14),
-                label: Text(
-                  isChecking ? '...' : 'Probar API',
-                  style: const TextStyle(fontSize: 11),
+              GestureDetector(
+                onTap: isChecking ? null : () => sync.checkServerOnlineStatus(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: IosTheme.systemGreen.withValues(alpha: 0.12),
+                    borderRadius: IosTheme.pillRadius,
+                  ),
+                  child: Text(
+                    isChecking ? '...' : 'Probar API',
+                    style: IosTheme.footnote.copyWith(
+                      color: IosTheme.systemGreen,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -186,219 +187,168 @@ class SyncCenterScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildErrorCard(BuildContext context, String error) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.red.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.red),
-      ),
+  Widget _buildIosErrorCard(BuildContext context, String error) {
+    return IosGlassContainer(
+      backgroundColor: IosTheme.systemRed.withValues(alpha: 0.08),
+      borderColor: IosTheme.systemRed.withValues(alpha: 0.3),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: Colors.red),
+          const Icon(CupertinoIcons.xmark_circle_fill, color: IosTheme.systemRed),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(error,
-                style: const TextStyle(color: Colors.red, fontSize: 13)),
+            child: Text(
+              error,
+              style: IosTheme.footnote.copyWith(color: IosTheme.systemRed),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildPendingCard(BuildContext context, SyncProvider sync) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
-        border:
-            Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+  Widget _buildIosPendingCard(BuildContext context, SyncProvider sync) {
+    return IosGroupedCard(
+      margin: EdgeInsets.zero,
+      headerTitle: 'REGISTROS PENDIENTES EN DISPOSITIVO',
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.pending_actions,
-                  color: Theme.of(context).colorScheme.tertiary),
-              const SizedBox(width: 8),
-              const Text('Pendiente por sincronizar',
-                  style:
-                      TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              const Spacer(),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(
-                  color: sync.pendingCount > 0
-                      ? Colors.orange
-                      : Colors.green,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  '${sync.pendingCount}',
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold),
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(CupertinoIcons.cloud_upload,
+                          color: IosTheme.systemOrange),
+                      const SizedBox(width: 8),
+                      Text('Sincronización Pendiente', style: IosTheme.callout),
+                    ],
+                  ),
+                  IosBadge(
+                    label: '${sync.pendingCount} cambios',
+                    color: sync.pendingCount > 0
+                        ? IosTheme.systemOrange
+                        : IosTheme.systemGreen,
+                  ),
+                ],
               ),
-            ],
-          ),
-          const Divider(height: 32),
-          if (sync.pendingCount == 0)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(8.0),
-                child: Text('✅ Todo sincronizado',
-                    style: TextStyle(
-                        color: Colors.green, fontWeight: FontWeight.bold)),
-              ),
-            )
-          else
-            Text(
-              '${sync.pendingCount} registro(s) esperan ser enviados al servidor.',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          const Divider(height: 32),
-                  ElevatedButton.icon(
-            onPressed: (sync.currentState == SyncState.offline ||
-                    sync.currentState == SyncState.syncing)
-                ? null
-                : () async {
-                    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-                    final userId = authProvider.usuarioId;
-                    final token = authProvider.token;
-
-                    if (userId == null || token == null || token.startsWith('local_token')) {
-                      if (context.mounted) {
-                        AppNotificationService.warning(
-                          context,
-                          'Sesión no sincronizada',
-                          subtitle: 'Debes iniciar sesión con una cuenta registrada en el servidor para sincronizar datos con la plataforma web.',
-                        );
-                      }
-                      return;
-                    }
-
-                    final ok = await sync.syncFullBidirectional(userId, token);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(ok
-                              ? '✅ Sincronización Bidireccional Completa (Móvil ↔ Web)'
-                              : '❌ Error: ${sync.lastError}'),
-                          backgroundColor: ok ? Colors.green : Colors.red,
+              const SizedBox(height: 16),
+              if (sync.pendingCount == 0)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8.0),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(CupertinoIcons.checkmark_circle_fill,
+                            color: IosTheme.systemGreen, size: 20),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Todo Sincronizado',
+                          style: IosTheme.callout.copyWith(
+                            color: IosTheme.systemGreen,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  '${sync.pendingCount} registro(s) de ganado o producción esperan ser enviados a la nube.',
+                  style: IosTheme.subheadline,
+                ),
+              const SizedBox(height: 20),
+              IosPrimaryButton(
+                text: sync.currentState == SyncState.syncing
+                    ? 'Sincronizando...'
+                    : 'Sincronizar Ahora (Móvil ↔ Web)',
+                icon: CupertinoIcons.arrow_2_circlepath_circle_fill,
+                isLoading: sync.currentState == SyncState.syncing,
+                onPressed: () async {
+                  final authProvider =
+                      Provider.of<AuthProvider>(context, listen: false);
+                  final userId = authProvider.usuarioId;
+                  final token = authProvider.token;
+
+                  if (userId == null || token == null || token.startsWith('local_token')) {
+                    AppNotificationService.warning(
+                      context,
+                      'Sesión no sincronizada',
+                      subtitle:
+                          'Debes iniciar sesión con una cuenta registrada en el servidor para sincronizar datos.',
+                    );
+                    return;
+                  }
+
+                  final ok = await sync.syncFullBidirectional(userId, token);
+                  if (context.mounted) {
+                    if (ok) {
+                      AppNotificationService.success(
+                        context,
+                        'Sincronización Exitosa',
+                        subtitle: 'Datos sincronizados bidireccionalmente.',
+                      );
+                    } else {
+                      AppNotificationService.error(
+                        context,
+                        'Error de Sincronización',
+                        subtitle: sync.lastError ?? 'Intenta más tarde.',
                       );
                     }
-                  },
-            icon: sync.currentState == SyncState.syncing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white),
-                  )
-                : const Icon(Icons.sync),
-            label: Text(sync.currentState == SyncState.syncing
-                ? 'Sincronizando...'
-                : 'Sincronización Bidireccional (Móvil ↔ Web)'),
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 56),
-              backgroundColor: Colors.green[800],
-              foregroundColor: Colors.white,
-            ),
+                  }
+                },
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildInfoCard(BuildContext context, SyncProvider sync) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
-        border:
-            Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+  Widget _buildIosInfoCard(BuildContext context, SyncProvider sync) {
+    return IosGroupedCard(
+      margin: EdgeInsets.zero,
+      headerTitle: 'ESTADO DE PERSISTENCIA Y COBERTURA',
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info, color: Theme.of(context).colorScheme.secondary),
-              const SizedBox(width: 8),
-              const Text('Almacenamiento Local vs Nube',
-                  style:
-                      TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            ],
-          ),
-          const Divider(height: 32),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Datos en nube (seguros)',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color:
-                            Theme.of(context).colorScheme.onSurfaceVariant,
-                      )),
-              Text(
-                sync.pendingCount == 0 ? '100%' : 'Actualizando...',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Datos respaldados en la nube', style: IosTheme.subheadline),
+                  Text(
+                    sync.pendingCount == 0 ? '100%' : 'En cola',
+                    style: IosTheme.callout.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: sync.pendingCount == 0 ? 1.0 : 0.0,
-            backgroundColor:
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-            color: Colors.green,
-            minHeight: 12,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Datos locales (pendientes)',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color:
-                            Theme.of(context).colorScheme.onSurfaceVariant,
-                      )),
-              Text(
-                '${sync.pendingCount} registros',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color:
-                        sync.pendingCount > 0 ? Colors.orange : Colors.green),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: sync.pendingCount > 10
-                ? 1.0
-                : sync.pendingCount / 10.0,
-            backgroundColor:
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-            color: Colors.orange,
-            minHeight: 12,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Los datos se guardan en el dispositivo para trabajar sin internet y se sincronizan automáticamente al conectarse.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: sync.pendingCount == 0 ? 1.0 : 0.4,
+                  backgroundColor: IosTheme.systemFill,
+                  color: IosTheme.systemGreen,
+                  minHeight: 8,
                 ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'La arquitectura Offline-First de AgroStats garantiza que tus operaciones en campo nunca se detengan, respaldando datos automáticamente.',
+                style: IosTheme.footnote,
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -240,6 +240,23 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
 )
 ''');
 
+    /// Control de pesaje corporal (Ganancia Media Diaria GDP)
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS pesajes (
+  id             TEXT PRIMARY KEY,
+  animal_id      TEXT NOT NULL,
+  fecha_pesaje   TEXT NOT NULL,
+  peso_kg        REAL NOT NULL,
+  metodo_pesaje  TEXT NOT NULL DEFAULT 'Báscula Digital',
+  observaciones  TEXT,
+  created_at     TEXT NOT NULL,
+  is_deleted     INTEGER NOT NULL DEFAULT 0,
+  is_synced      INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (animal_id) REFERENCES animales(id)
+    ON DELETE CASCADE ON UPDATE NO ACTION
+)
+''');
+
     // Índices para acelerar consultas frecuentes
     await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_id ON animales(finca_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_is_synced ON animales(is_synced)');
@@ -251,6 +268,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     await db.execute('CREATE INDEX IF NOT EXISTS idx_municipios_depto_id ON municipios(departamento_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_comarcas_municipio_id ON comarcas(municipio_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_id ON registros_reproductivos(animal_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_id ON pesajes(animal_id)');
   }
 
   // =========================================================================
@@ -424,7 +442,9 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
 
   Future<void> insertFinca(Map<String, dynamic> data) async {
     final db = await instance.database;
-    await db.insert('fincas', data, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.transaction((txn) async {
+      await txn.insert('fincas', data, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
   }
 
   Future<Map<String, dynamic>?> getFinca() async {
@@ -439,7 +459,9 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
 
   Future<void> insertAnimal(Map<String, dynamic> data) async {
     final db = await instance.database;
-    await db.insert('animales', data, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.transaction((txn) async {
+      await txn.insert('animales', data, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
   }
 
   Future<List<Map<String, dynamic>>> getAnimalesByFinca(String fincaId) async {
@@ -645,6 +667,62 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     };
   }
 
+  /// Obtiene el desglose informativo completo del hato por estados (Producción, Gestación, Enfermas, Terneros)
+  Future<Map<String, dynamic>> getResumenDesgloseInformativo(String fincaId) async {
+    final db = await instance.database;
+    final animales = await getAnimalesByFinca(fincaId);
+    
+    int vacasProduccion = 0;
+    int vacasGestantes = 0;
+    int animalesEnfermos = 0;
+    int ternerosCrias = 0;
+    int hembrasTotales = 0;
+    int machosTotales = 0;
+
+    final ahora = DateTime.now();
+
+    for (final a in animales) {
+      final sexo = a['sexo'] as int? ?? 1;
+      if (sexo == 1) {
+        hembrasTotales++;
+      } else {
+        machosTotales++;
+      }
+
+      final estadoSalud = a['estado'] as int? ?? 1;
+      if (estadoSalud == 2 || estadoSalud == 3) {
+        animalesEnfermos++;
+      }
+
+      final fechaNac = DateTime.tryParse(a['fecha_nacimiento'] as String? ?? '') ?? ahora;
+      final edadMeses = (ahora.difference(fechaNac).inDays / 30.44).floor();
+      if (edadMeses < 12) {
+        ternerosCrias++;
+      }
+    }
+
+    // Gestantes confirmadas
+    final gestantesResult = await db.rawQuery('''
+      SELECT COUNT(DISTINCT animal_id) AS total
+      FROM registros_reproductivos
+      WHERE tipo_evento = 'Preñez'
+    ''');
+    vacasGestantes = Sqflite.firstIntValue(gestantesResult) ?? 0;
+
+    // Producción activa hoy
+    final kpis = await getKPIsProduccion(fincaId);
+    vacasProduccion = kpis['vacasOrdenadasHoy'] as int? ?? 0;
+
+    return {
+      'vacasProduccion': vacasProduccion,
+      'vacasGestantes': vacasGestantes,
+      'animalesEnfermos': animalesEnfermos,
+      'ternerosCrias': ternerosCrias,
+      'hembrasTotales': hembrasTotales,
+      'machosTotales': machosTotales,
+    };
+  }
+
   /// Producción de los últimos 7 días agrupada por fecha para la gráfica
   Future<List<Map<String, dynamic>>> getProduccionUltimos7Dias(String fincaId) async {
     final db = await instance.database;
@@ -703,7 +781,9 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
 
   Future<void> insertProduccionLeche(Map<String, dynamic> data) async {
     final db = await instance.database;
-    await db.insert('produccion_leche', data, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.transaction((txn) async {
+      await txn.insert('produccion_leche', data, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
   }
 
   Future<List<Map<String, dynamic>>> getProduccionByAnimal(String animalId) async {
@@ -781,11 +861,13 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   // =========================================================================
   Future<void> insertRegistroReproductivo(Map<String, dynamic> registro) async {
     final db = await instance.database;
-    await db.insert(
-      'registros_reproductivos',
-      registro,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.transaction((txn) async {
+      await txn.insert(
+        'registros_reproductivos',
+        registro,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
   }
 
   Future<List<Map<String, dynamic>>> getRegistrosReproductivosByAnimal(String animalId) async {
@@ -796,9 +878,59 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
         orderBy: 'fecha_evento DESC');
   }
 
+  Future<List<Map<String, dynamic>>> getTodosRegistrosReproductivos(String fincaId) async {
+    final db = await instance.database;
+    return await db.rawQuery('''
+      SELECT
+        rr.id,
+        rr.animal_id,
+        rr.tipo_evento,
+        rr.fecha_evento,
+        rr.toro_id,
+        rr.observaciones,
+        rr.is_synced,
+        a.identificacion AS animal_identificacion,
+        t.identificacion AS toro_identificacion
+      FROM registros_reproductivos rr
+      INNER JOIN animales a ON rr.animal_id = a.id
+      LEFT JOIN animales t ON rr.toro_id = t.id
+      WHERE a.finca_id = ?
+      ORDER BY rr.fecha_evento DESC
+    ''', [fincaId]);
+  }
+
   Future<List<Map<String, dynamic>>> getUnsyncedRegistrosReproductivos() async {
     final db = await instance.database;
     return await db.query('registros_reproductivos', where: 'is_synced = ?', whereArgs: [0]);
+  }
+
+  // =========================================================================
+  // CONTROL DE PESAJE Y GANANCIA MEDIA DIARIA (GDP)
+  // =========================================================================
+  Future<void> insertPesaje(Map<String, dynamic> pesaje) async {
+    final db = await instance.database;
+    await db.transaction((txn) async {
+      await txn.insert('pesajes', pesaje, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getPesajesByAnimal(String animalId) async {
+    final db = await instance.database;
+    return await db.query('pesajes',
+        where: 'animal_id = ? AND is_deleted = ?',
+        whereArgs: [animalId, 0],
+        orderBy: 'fecha_pesaje DESC');
+  }
+
+  Future<Map<String, dynamic>?> getUltimoPesaje(String animalId) async {
+    final list = await getPesajesByAnimal(animalId);
+    if (list.isNotEmpty) return list.first;
+    return null;
+  }
+
+  Future<List<Map<String, dynamic>>> getUnsyncedPesajes() async {
+    final db = await instance.database;
+    return await db.query('pesajes', where: 'is_synced = ?', whereArgs: [0]);
   }
 
   // =========================================================================

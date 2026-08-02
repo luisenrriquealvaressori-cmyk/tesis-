@@ -215,10 +215,10 @@ const CatalogManagement = () => {
             <div className="p-4 border-b border-slate-200 bg-slate-50 font-bold text-slate-700 text-sm">
               Directorio Clínico Registrado ({enfermedades.length})
             </div>
-            <div className="overflow-x-auto flex-1">
+            <div className="overflow-x-auto max-h-[calc(100vh-320px)] custom-scrollbar flex-1">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase">
+                  <tr className="border-b border-slate-200 text-slate-500 font-bold uppercase sticky top-0 z-10 backdrop-blur bg-slate-100/95 shadow-sm">
                     <th className="p-3">Nombre</th>
                     <th className="p-3">Síntomas</th>
                     <th className="p-3 text-center">Estado Sanitario</th>
@@ -313,10 +313,10 @@ const CatalogManagement = () => {
             <div className="p-4 border-b border-slate-200 bg-slate-50 font-bold text-slate-700 text-sm">
               Fármacos y Tiempos de Retiro Lácteo ({medicamentos.length})
             </div>
-            <div className="overflow-x-auto flex-1">
+            <div className="overflow-x-auto max-h-[calc(100vh-320px)] custom-scrollbar flex-1">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase">
+                  <tr className="border-b border-slate-200 text-slate-500 font-bold uppercase sticky top-0 z-10 backdrop-blur bg-slate-100/95 shadow-sm">
                     <th className="p-3">Nombre Comercial</th>
                     <th className="p-3">Principio Activo</th>
                     <th className="p-3">Vía</th>

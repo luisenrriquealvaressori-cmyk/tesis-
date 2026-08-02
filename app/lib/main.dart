@@ -11,6 +11,8 @@ import 'screens/qr_scanner_screen.dart';
 import 'screens/animal_registration_screen.dart';
 import 'screens/milking_registration_screen.dart';
 import 'screens/sync_center_screen.dart';
+import 'screens/logistics_screen.dart';
+import 'screens/weight_record_screen.dart';
 import 'screens/login_screen.dart';
 import 'package:provider/provider.dart';
 import 'providers/sync_provider.dart';
@@ -55,11 +57,19 @@ final GoRouter _router = GoRouter(
     ),
     GoRoute(
       path: '/health_record',
-      builder: (context, state) => const HealthRecordScreen(),
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        final initialAnimalId = extra?['animalId'] as String?;
+        return HealthRecordScreen(initialAnimalId: initialAnimalId);
+      },
     ),
     GoRoute(
       path: '/reproductive_record',
-      builder: (context, state) => const ReproductiveRecordScreen(),
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        final initialAnimalId = extra?['animalId'] as String?;
+        return ReproductiveRecordScreen(initialAnimalId: initialAnimalId);
+      },
     ),
     GoRoute(
       path: '/qr_scanner',
@@ -80,6 +90,18 @@ final GoRouter _router = GoRouter(
     GoRoute(
       path: '/ganado',
       builder: (context, state) => const GanadoScreen(),
+    ),
+    GoRoute(
+      path: '/logistics',
+      builder: (context, state) => const LogisticsScreen(),
+    ),
+    GoRoute(
+      path: '/weight_record',
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        final initialAnimalId = extra?['animalId'] as String?;
+        return WeightRecordScreen(initialAnimalId: initialAnimalId);
+      },
     ),
   ],
 );

@@ -7,6 +7,7 @@ import '../providers/auth_provider.dart';
 import '../utils/id_generator.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/notification_service.dart';
+import '../services/draft_storage_service.dart';
 
 class AnimalRegistrationScreen extends StatefulWidget {
   const AnimalRegistrationScreen({super.key});
@@ -50,6 +51,82 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
       _razas = razas;
       _isLoadingCatalogs = false;
     });
+    await _loadDraft();
+  }
+
+  Future<void> _loadDraft() async {
+    final draft = await DraftStorageService.instance.getDraft('animal_registration');
+    if (draft != null) {
+      setState(() {
+        _identificacionController.text = draft['identificacion'] ?? '';
+        _sexo = draft['sexo'] ?? 1;
+        if (draft['fecha_nacimiento'] != null) {
+          _fechaNacimiento = DateTime.tryParse(draft['fecha_nacimiento']);
+        }
+        if (draft['raza_id'] != null && _razas.isNotEmpty) {
+          final match = _razas.firstWhere((r) => r['id'] == draft['raza_id'], orElse: () => {});
+          if (match.isNotEmpty) _selectedRaza = match;
+        }
+      });
+      if (mounted) {
+        AppNotificationService.info(
+          context,
+          'Borrador restaurado',
+          subtitle: 'Se han cargado los datos previamente ingresados.',
+        );
+      }
+    }
+  }
+
+  Future<void> _saveCurrentDraft() async {
+    if (_identificacionController.text.isEmpty && _selectedRaza == null && _fechaNacimiento == null) return;
+    await DraftStorageService.instance.saveDraft('animal_registration', {
+      'identificacion': _identificacionController.text,
+      'sexo': _sexo,
+      'raza_id': _selectedRaza?['id'],
+      'fecha_nacimiento': _fechaNacimiento?.toIso8601String(),
+    });
+  }
+
+  bool _isFormDirty() {
+    return _identificacionController.text.isNotEmpty || _selectedRaza != null || _fechaNacimiento != null;
+  }
+
+  Future<bool> _confirmDiscardOrSaveDraft() async {
+    if (!_isFormDirty()) return true;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Desea salir?'),
+        content: const Text('Tiene cambios sin guardar en el formulario. ¿Qué desea hacer con su borrador?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: const Text('Descartar', style: TextStyle(color: Colors.red)),
+          ),
+          TextButton(
+            onPressed: () async {
+              await _saveCurrentDraft();
+              if (ctx.mounted) Navigator.of(ctx).pop('save');
+            },
+            child: const Text('Guardar borrador'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Continuar editando'),
+          ),
+        ],
+      ),
+    );
+
+    if (result == 'discard') {
+      await DraftStorageService.instance.clearDraft('animal_registration');
+      return true;
+    } else if (result == 'save') {
+      return true;
+    }
+    return false;
   }
 
   Future<void> _pickFechaNacimiento() async {
@@ -144,6 +221,8 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
         'is_synced': 0,
       });
 
+      await DraftStorageService.instance.clearDraft('animal_registration');
+
       if (mounted) {
         AppNotificationService.success(context,
           'Animal registrado exitosamente',
@@ -165,15 +244,29 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, dynamic result) async {
+        if (didPop) return;
+        final shouldLeave = await _confirmDiscardOrSaveDraft();
+        if (shouldLeave && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () async {
+              final shouldLeave = await _confirmDiscardOrSaveDraft();
+              if (shouldLeave && context.mounted) {
+                context.pop();
+              }
+            },
+          ),
+          title: const Text('Registrar Animal',
+              style: TextStyle(fontWeight: FontWeight.bold)),
         ),
-        title: const Text('Registrar Animal',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-      ),
       body: _isLoadingCatalogs
           ? const Center(child: CircularProgressIndicator())
           : Form(
@@ -408,6 +501,7 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                 ],
               ),
             ),
+      ),
     );
   }
 
@@ -467,6 +561,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
   bool _isLoading = true;
   String? _fincaId;
   String _filtroSexo = 'todos';
+  String _filtroCategoria = 'todas';
 
   @override
   void initState() {
@@ -490,13 +585,36 @@ class _GanadoScreenState extends State<GanadoScreen> {
   }
 
   List<Map<String, dynamic>> get _animalesFiltrados {
+    var filtrados = _animales;
+    
+    // Filtro por sexo
     if (_filtroSexo == 'hembras') {
-      return _animales.where((a) => (a['sexo'] as int) == 1).toList();
+      filtrados = filtrados.where((a) => (a['sexo'] as int) == 1).toList();
+    } else if (_filtroSexo == 'machos') {
+      filtrados = filtrados.where((a) => (a['sexo'] as int) == 2).toList();
     }
-    if (_filtroSexo == 'machos') {
-      return _animales.where((a) => (a['sexo'] as int) == 2).toList();
+
+    // Filtro por categoría
+    if (_filtroCategoria != 'todas') {
+      filtrados = filtrados.where((a) {
+        int meses = 0;
+        try {
+          final fn = DateTime.parse(a['fecha_nacimiento'] as String);
+          final ahora = DateTime.now();
+          meses = (ahora.year - fn.year) * 12 + (ahora.month - fn.month);
+        } catch (_) {}
+        
+        final esHembra = (a['sexo'] as int) == 1;
+        
+        if (_filtroCategoria == 'terneros') return meses < 12;
+        if (_filtroCategoria == 'novillas') return esHembra && meses >= 12 && meses < 24;
+        if (_filtroCategoria == 'vacas') return esHembra && meses >= 24;
+        if (_filtroCategoria == 'toros') return !esHembra && meses >= 12;
+        return true;
+      }).toList();
     }
-    return _animales;
+
+    return filtrados;
   }
 
   String _calcularEdad(String fechaNacimientoStr) {
@@ -551,6 +669,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
             tooltip: 'Escanear QR',
             onPressed: () async {
               final result = await context.push('/qr_scanner');
+              if (!context.mounted) return;
               if (result != null && result is String) {
                 final animal = _animales.firstWhere(
                   (a) => a['id'] == result || a['identificacion'] == result,
@@ -559,11 +678,9 @@ class _GanadoScreenState extends State<GanadoScreen> {
                 if (animal.isNotEmpty) {
                   _mostrarHistorial(animal);
                 } else {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Animal no encontrado en el dispositivo')),
-                    );
-                  }
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Animal no encontrado en el dispositivo')),
+                  );
                 }
               }
             },
@@ -598,14 +715,35 @@ class _GanadoScreenState extends State<GanadoScreen> {
                 ),
                 // ── Filtro sexo ────────────────────────────────────
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      _buildFiltroChip('Todos', 'todos'),
-                      _buildFiltroChip('♀ Hembras', 'hembras'),
-                      _buildFiltroChip('♂ Machos', 'machos'),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        _buildFiltroChip('Todos', 'todos'),
+                        _buildFiltroChip('♀ Hembras', 'hembras'),
+                        _buildFiltroChip('♂ Machos', 'machos'),
+                      ],
+                    ),
+                  ),
+                ),
+                // ── Filtro categoría ───────────────────────────────
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: -8,
+                      children: [
+                        _buildCategoriaChip('Todas', 'todas'),
+                        _buildCategoriaChip('Terneros (<1a)', 'terneros'),
+                        if (_filtroSexo != 'machos') _buildCategoriaChip('Novillas', 'novillas'),
+                        if (_filtroSexo != 'machos') _buildCategoriaChip('Vacas', 'vacas'),
+                        if (_filtroSexo != 'hembras') _buildCategoriaChip('Toros', 'toros'),
+                      ],
+                    ),
                   ),
                 ),
                 // ── Lista de animales ──────────────────────────────
@@ -668,8 +806,22 @@ class _GanadoScreenState extends State<GanadoScreen> {
     return FilterChip(
       label: Text(label),
       selected: selected,
-      onSelected: (_) => setState(() => _filtroSexo = valor),
+      onSelected: (_) => setState(() {
+        _filtroSexo = valor;
+        _filtroCategoria = 'todas'; // Reset category when sex changes
+      }),
       selectedColor: Theme.of(context).colorScheme.secondaryContainer,
+    );
+  }
+
+  Widget _buildCategoriaChip(String label, String valor) {
+    final selected = _filtroCategoria == valor;
+    return FilterChip(
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      selected: selected,
+      onSelected: (_) => setState(() => _filtroCategoria = valor),
+      selectedColor: Theme.of(context).colorScheme.tertiaryContainer,
+      visualDensity: VisualDensity.compact,
     );
   }
 
@@ -839,8 +991,28 @@ class _GanadoScreenState extends State<GanadoScreen> {
                       ),
                     ],
                   ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.health_and_safety, color: Colors.redAccent),
+                    tooltip: 'Reportar Sanidad',
+                    onPressed: () {
+                      context.pop(); // Cerrar modal
+                      context.push('/health_record', extra: {'animalId': animal['id']});
+                      _loadAnimales();
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.favorite, color: Colors.pink),
+                    tooltip: 'Registrar Evento Reproductivo',
+                    onPressed: () {
+                      context.pop(); // Cerrar modal
+                      context.push('/reproductive_record', extra: {'animalId': animal['id']});
+                      _loadAnimales();
+                    },
+                  ),
                 ],
               ),
+            ),
             const Divider(height: 1),
             Expanded(
               child: DefaultTabController(
@@ -973,75 +1145,74 @@ class _GanadoScreenState extends State<GanadoScreen> {
                         );
                       },
                     ),
-                    ),
-                          
-                          // Tab 2: Reproducción
-                          historialReproductivo.isEmpty
-                              ? const Center(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(32),
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                    
+                    // Tab 2: Reproducción
+                    historialReproductivo.isEmpty
+                        ? const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(32),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.favorite_border, size: 56, color: Colors.pink),
+                                  SizedBox(height: 12),
+                                  Text('Sin registros reproductivos',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                  SizedBox(height: 6),
+                                  Text(
+                                    'Este animal no tiene eventos reproductivos registrados.',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: controller,
+                            padding: const EdgeInsets.all(16),
+                            itemCount: historialReproductivo.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
+                              final h = historialReproductivo[i];
+                              final fecha = h['fecha_evento'] as String;
+                              final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
+                              return Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.pink.shade50,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: Colors.pink.shade200),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
                                       children: [
-                                        Icon(Icons.favorite_border, size: 56, color: Colors.pink),
-                                        SizedBox(height: 12),
-                                        Text('Sin registros reproductivos',
-                                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                        SizedBox(height: 6),
-                                        Text(
-                                          'Este animal no tiene eventos reproductivos registrados.',
-                                          textAlign: TextAlign.center,
+                                        const Icon(Icons.favorite, size: 16, color: Colors.pink),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            h['tipo_evento'] as String,
+                                            style: const TextStyle(fontWeight: FontWeight.bold),
+                                          ),
                                         ),
+                                        Text(fechaFmt, style: Theme.of(context).textTheme.labelSmall),
                                       ],
                                     ),
-                                  ),
-                                )
-                              : ListView.separated(
-                                  controller: controller,
-                                  padding: const EdgeInsets.all(16),
-                                  itemCount: historialReproductivo.length,
-                                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                                  itemBuilder: (_, i) {
-                                    final h = historialReproductivo[i];
-                                    final fecha = h['fecha_evento'] as String;
-                                    final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
-                                    return Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: Colors.pink.shade50,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: Colors.pink.shade200),
+                                    if (h['observaciones'] != null && (h['observaciones'] as String).isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        h['observaciones'] as String,
+                                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                        ),
                                       ),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              const Icon(Icons.favorite, size: 16, color: Colors.pink),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  h['tipo_evento'] as String,
-                                                  style: const TextStyle(fontWeight: FontWeight.bold),
-                                                ),
-                                              ),
-                                              Text(fechaFmt, style: Theme.of(context).textTheme.labelSmall),
-                                            ],
-                                          ),
-                                          if (h['observaciones'] != null && (h['observaciones'] as String).isNotEmpty) ...[
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              h['observaciones'] as String,
-                                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    );
-                                  },
+                                    ],
+                                  ],
                                 ),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),

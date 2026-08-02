@@ -163,4 +163,20 @@ namespace API.Models
         public RegistroSalud? RegistroSalud { get; set; }
         public Medicamento? Medicamento { get; set; }
     }
+
+    public class Pesaje : IAuditableEntity
+    {
+        public Guid Id { get; set; } = Guid.NewGuid();
+        public Guid AnimalId { get; set; }
+        public DateTime FechaPesaje { get; set; }
+        public decimal PesoKg { get; set; }
+        public string MetodoPesaje { get; set; } = "Báscula Digital";
+        public string? Observaciones { get; set; }
+
+        public DateTime CreatedAt { get; set; }
+        public DateTime? UpdatedAt { get; set; }
+        public bool IsDeleted { get; set; }
+
+        public Animal? Animal { get; set; }
+    }
 }

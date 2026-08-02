@@ -14,6 +14,12 @@ const ESTADO_STYLES: Record<string, string> = {
   'En Tratamiento': 'bg-amber-100 text-amber-700',
 };
 
+const ESTADO_ICONS: Record<string, string> = {
+  Sana: 'check_circle',
+  Enferma: 'warning',
+  'En Tratamiento': 'healing',
+};
+
 const SEMAFORO: Record<string, string> = {
   Sana: 'bg-emerald-400',
   Enferma: 'bg-rose-500',
@@ -303,7 +309,7 @@ const AnimalesPanel = () => {
             {filterSexo !== 'All' && <span className="inline-flex items-center gap-1 px-2 py-1 bg-teal-100 text-teal-800 text-xs font-bold rounded-full">{filterSexo} <button onClick={() => setFilterSexo('All')} className="ml-1 text-teal-500 hover:text-teal-800">×</button></span>}
             {filterEstado !== 'All' && <span className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 text-slate-700 text-xs font-bold rounded-full">{filterEstado} <button onClick={() => setFilterEstado('All')} className="ml-1 text-slate-400 hover:text-slate-700">×</button></span>}
             {filterCategoria !== 'All' && <span className="inline-flex items-center gap-1 px-2 py-1 bg-violet-100 text-violet-800 text-xs font-bold rounded-full">{filterCategoria} <button onClick={() => setFilterCategoria('All')} className="ml-1 text-violet-400 hover:text-violet-800">×</button></span>}
-            {filterFinca && <span className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-100 text-emerald-800 text-xs font-bold rounded-full">📍 {filterFinca} <button onClick={() => setFilterFinca('')} className="ml-1 text-emerald-400 hover:text-emerald-800">×</button></span>}
+            {filterFinca && <span className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-100 text-emerald-800 text-xs font-bold rounded-full"><span className="material-symbols-outlined text-[11px]" style={{ fontVariationSettings: "'FILL' 1" }}>location_on</span> {filterFinca} <button onClick={() => setFilterFinca('')} className="ml-1 text-emerald-400 hover:text-emerald-800">×</button></span>}
             {(filterEdadMin || filterEdadMax) && <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-100 text-amber-800 text-xs font-bold rounded-full">Edad {filterEdadMin || '0'}–{filterEdadMax || '∞'}m <button onClick={() => { setFilterEdadMin(''); setFilterEdadMax(''); }} className="ml-1 text-amber-400 hover:text-amber-800">×</button></span>}
           </div>
         )}
@@ -311,10 +317,10 @@ const AnimalesPanel = () => {
 
       {/* ── Tabla ──────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-h-[calc(100vh-320px)] custom-scrollbar">
           <table className="w-full text-sm border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-xs">
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-xs sticky top-0 z-10 backdrop-blur bg-slate-50/95 shadow-sm">
                 <th className="py-2.5 px-4 text-center w-8"></th>
                 <th className="py-2.5 px-4">Identificación</th>
                 <th className="py-2.5 px-4">Finca</th>
@@ -322,6 +328,7 @@ const AnimalesPanel = () => {
                 <th className="py-2.5 px-4">Raza</th>
                 <th className="py-2.5 px-4 text-center">Sexo</th>
                 <th className="py-2.5 px-4 text-center">Categoría</th>
+                <th className="py-2.5 px-4 text-center">Peso (Kg)</th>
                 <th className="py-2.5 px-4 text-center">Estado</th>
                 <th className="py-2.5 px-4 text-center">Detalle</th>
               </tr>
@@ -331,7 +338,7 @@ const AnimalesPanel = () => {
                 [1,2,3,4,5].map(i => <RowSkeleton key={i} />)
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-14 text-center">
+                  <td colSpan={10} className="py-14 text-center">
                     <span className="material-symbols-outlined text-slate-300 text-5xl block mb-2">pets</span>
                     <p className="text-slate-400 italic text-sm">No se encontraron animales con los filtros aplicados.</p>
                     {activeFilters > 0 && (
@@ -369,8 +376,16 @@ const AnimalesPanel = () => {
                     <span className="text-xs font-semibold text-slate-600">{getCategoria(a.edadMeses)}</span>
                     <span className="text-[10px] text-slate-400 block">{a.edadMeses >= 12 ? `${Math.floor(a.edadMeses/12)}a ${a.edadMeses%12}m` : `${a.edadMeses}m`}</span>
                   </td>
+                  <td className="py-3 px-4 text-center font-extrabold text-slate-800">
+                    {a.ultimoPesoKg ? `${a.ultimoPesoKg} kg` : <span className="text-slate-400 font-normal italic text-xs">Sin pesaje</span>}
+                  </td>
                   <td className="py-3 px-4 text-center">
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${ESTADO_STYLES[a.estado] ?? 'bg-slate-100 text-slate-600'}`}>{a.estado}</span>
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${ESTADO_STYLES[a.estado] ?? 'bg-slate-100 text-slate-600'}`}>
+                      <span className="material-symbols-outlined text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }}>
+                        {ESTADO_ICONS[a.estado] ?? 'help'}
+                      </span>
+                      {a.estado}
+                    </span>
                   </td>
                   <td className="py-3 px-4 text-center">
                     <button

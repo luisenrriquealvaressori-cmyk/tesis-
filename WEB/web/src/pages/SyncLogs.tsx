@@ -16,11 +16,13 @@ const ACTION_ICONS: Record<string, string> = {
   Delete: 'delete',
 };
 
+const SKELETON_WIDTHS = [42, 28, 28, 22, 18, 26];
+
 const RowSkeleton = () => (
   <tr>
-    {[40, 30, 30, 25, 20, 30].map((w, i) => (
+    {SKELETON_WIDTHS.map((w, i) => (
       <td key={i} className="py-3 px-4">
-        <div className="skeleton h-3.5 rounded" style={{ width: `${w + Math.random() * 20}%` }}></div>
+        <div className="skeleton h-3.5 rounded" style={{ width: `${w}%` }}></div>
       </td>
     ))}
   </tr>
@@ -107,6 +109,24 @@ const SyncLogs = () => {
             )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            {/* Mini-KPIs de acciones */}
+            {!loading && logs.length > 0 && (
+              <div className="flex items-center gap-2 mr-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                  <span className="material-symbols-outlined text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }}>add_circle</span>
+                  {logs.filter(l => l.accion === 'Insert').length} Inserts
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
+                  <span className="material-symbols-outlined text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }}>edit</span>
+                  {logs.filter(l => l.accion === 'Update').length} Updates
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  <span className="material-symbols-outlined text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }}>delete</span>
+                  {logs.filter(l => l.accion === 'Delete').length} Deletes
+                </span>
+                <span className="w-px h-5 bg-slate-200"></span>
+              </div>
+            )}
             <span className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-full">
               {loading ? '…' : `${filtered.length} registros`}
             </span>
@@ -182,10 +202,10 @@ const SyncLogs = () => {
 
       {/* ── Table ─────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-h-[calc(100vh-320px)] custom-scrollbar">
           <table className="w-full text-left text-sm border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-xs">
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-xs sticky top-0 z-10 backdrop-blur bg-slate-50/95 shadow-sm">
                 <th className="py-3 px-4">Fecha / Hora</th>
                 <th className="py-3 px-4">Ganadero</th>
                 <th className="py-3 px-4">Finca</th>

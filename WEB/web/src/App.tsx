@@ -6,16 +6,19 @@ import Dashboard from './pages/Dashboard';
 import FarmMap from './pages/FarmMap';
 import FarmDetail from './pages/FarmDetail';
 import AnimalesPanel from './pages/AnimalesPanel';
+import ReproductionPlanning from './pages/ReproductionPlanning';
 import ReportsPage from './pages/ReportsPage';
 import UsersManagement from './pages/UsersManagement';
 import CatalogManagement from './pages/CatalogManagement';
 import FarmersManagement from './pages/FarmersManagement';
 import SyncLogs from './pages/SyncLogs';
 import Login from './pages/Login';
+import { Toaster } from './components/Toaster';
 
 function App() {
   return (
     <AuthProvider>
+      <Toaster />
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -26,8 +29,9 @@ function App() {
               {/* Fincas */}
               <Route path="farms" element={<FarmMap />} />
               <Route path="farms/:id" element={<FarmDetail />} />
-              {/* Animales */}
+              {/* Animales y Reproductivo */}
               <Route path="animals" element={<AnimalesPanel />} />
+              <Route path="reproduction" element={<ReproductionPlanning />} />
               {/* Ganaderos */}
               <Route path="farmers" element={<FarmersManagement />} />
               {/* Reportes */}

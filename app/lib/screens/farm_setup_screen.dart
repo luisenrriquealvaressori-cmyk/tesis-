@@ -8,6 +8,7 @@ import '../providers/auth_provider.dart';
 import '../utils/id_generator.dart';
 import '../widgets/custom_app_bar.dart';
 import '../widgets/notification_service.dart';
+import '../services/draft_storage_service.dart';
 
 class FarmSetupScreen extends StatefulWidget {
   const FarmSetupScreen({super.key});
@@ -77,6 +78,78 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
       _departamentos = deptos;
       _isLoadingCatalogs = false;
     });
+    await _loadDraft();
+  }
+
+  Future<void> _loadDraft() async {
+    final draft = await DraftStorageService.instance.getDraft('farm_setup');
+    if (draft != null) {
+      setState(() {
+        if (_fullNameController.text.isEmpty && draft['fullName'] != null) {
+          _fullNameController.text = draft['fullName'];
+        }
+        _phoneController.text = draft['phone'] ?? '';
+        _farmNameController.text = draft['farmName'] ?? '';
+        _comarcaController.text = draft['comarca'] ?? '';
+        if (draft['deptoId'] != null) {
+          _selectedDepartamentoId = draft['deptoId'];
+          _onDepartamentoSelected(draft['deptoId']);
+        }
+      });
+    }
+  }
+
+  Future<void> _saveCurrentDraft() async {
+    if (_fullNameController.text.isEmpty && _farmNameController.text.isEmpty && _phoneController.text.isEmpty) return;
+    await DraftStorageService.instance.saveDraft('farm_setup', {
+      'fullName': _fullNameController.text,
+      'phone': _phoneController.text,
+      'farmName': _farmNameController.text,
+      'comarca': _comarcaController.text,
+      'deptoId': _selectedDepartamentoId,
+      'muniId': _selectedMunicipioId,
+    });
+  }
+
+  bool _isFormDirty() {
+    return _fullNameController.text.isNotEmpty || _phoneController.text.isNotEmpty || _farmNameController.text.isNotEmpty || _comarcaController.text.isNotEmpty;
+  }
+
+  Future<bool> _confirmDiscardOrSaveDraft() async {
+    if (!_isFormDirty()) return true;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Desea salir?'),
+        content: const Text('Tiene la configuración de finca en curso. ¿Qué desea hacer con su borrador?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: const Text('Descartar', style: TextStyle(color: Colors.red)),
+          ),
+          TextButton(
+            onPressed: () async {
+              await _saveCurrentDraft();
+              if (ctx.mounted) Navigator.of(ctx).pop('save');
+            },
+            child: const Text('Guardar borrador'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Continuar editando'),
+          ),
+        ],
+      ),
+    );
+
+    if (result == 'discard') {
+      await DraftStorageService.instance.clearDraft('farm_setup');
+      return true;
+    } else if (result == 'save') {
+      return true;
+    }
+    return false;
   }
 
   Future<void> _onDepartamentoSelected(String? deptoId) async {
@@ -202,6 +275,8 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
         'is_synced': 0,
       });
 
+      await DraftStorageService.instance.clearDraft('farm_setup');
+
       if (mounted) {
         AppNotificationService.success(context,
           'Finca registrada exitosamente',
@@ -225,15 +300,24 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
 
-    return Scaffold(
-      appBar: const CustomAppBar(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, dynamic result) async {
+        if (didPop) return;
+        final shouldLeave = await _confirmDiscardOrSaveDraft();
+        if (shouldLeave && context.mounted) {
+          context.pop();
+        }
+      },
+      child: Scaffold(
+        appBar: const CustomAppBar(),
       body: _isLoadingCatalogs
           ? const Center(child: CircularProgressIndicator())
           : SafeArea(
               child: Form(
                 key: _formKey,
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16.0),
+                  padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -576,7 +660,8 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
           ),
         ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildCard({required String title, required List<Widget> children}) {

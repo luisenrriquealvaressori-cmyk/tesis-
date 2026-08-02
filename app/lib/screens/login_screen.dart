@@ -1,7 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/auth_provider.dart';
+import '../theme/ios_theme.dart';
+import '../widgets/ios_widgets.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -10,255 +13,267 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
+class _LoginScreenState extends State<LoginScreen> {
   final _telefonoController = TextEditingController();
   final _claveController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
-  late TabController _tabController;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-  }
+  int _selectedSegment = 0; // 0 = Iniciar Sesión, 1 = Crear Cuenta
+  final bool _obscurePassword = true;
 
   @override
   void dispose() {
     _telefonoController.dispose();
     _claveController.dispose();
-    _tabController.dispose();
     super.dispose();
   }
 
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
-    
+
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    
+
     final success = await authProvider.login(
-      _telefonoController.text.trim(), 
-      _claveController.text.trim()
+      _telefonoController.text.trim(),
+      _claveController.text.trim(),
     );
 
     if (!mounted) return;
 
     if (success) {
-      context.go('/'); // Ir a splash para validar finca e inicializar catálogos
+      context.go('/');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(authProvider.lastError ?? 'Error de inicio de sesión'),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        )
+      showCupertinoDialog(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+          title: const Text('Error de Acceso'),
+          content: Text(authProvider.lastError ?? 'Credenciales incorrectas.'),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Entendido'),
+            ),
+          ],
+        ),
       );
     }
   }
 
-  void _handleGoogleSignIn() {
-    // Opción para iniciar sesión o registrarse con Google
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Iniciando vinculación con Google...'),
-        duration: Duration(seconds: 2),
-      ),
-    );
-    // Redirigir directamente al formulario de datos de finca/perfil
-    context.go('/setup');
-  }
-
   void _navigateToCreateAccountForm() {
-    // Ir directamente al formulario de perfil/finca
     context.go('/setup');
   }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final size = MediaQuery.of(context).size;
 
     return Scaffold(
-      backgroundColor: colorScheme.surface,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Icon(
-                  Icons.agriculture,
-                  size: 72,
-                  color: colorScheme.primary,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'AgroStats',
-                  textAlign: TextAlign.center,
-                  style: textTheme.headlineMedium?.copyWith(
-                    color: colorScheme.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  'Sistema Integrado de Gestión Ganadera',
-                  textAlign: TextAlign.center,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 28),
-                
-                // Selector de pestañas: Iniciar Sesión / Crear Cuenta
-                Container(
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: TabBar(
-                    controller: _tabController,
-                    indicatorSize: TabBarIndicatorSize.tab,
-                    indicator: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      color: colorScheme.primary,
-                    ),
-                    labelColor: colorScheme.onPrimary,
-                    unselectedLabelColor: colorScheme.onSurfaceVariant,
-                    tabs: const [
-                      Tab(text: 'Iniciar Sesión'),
-                      Tab(text: 'Crear Cuenta'),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
+      backgroundColor: IosTheme.darkEmerald,
+      body: Stack(
+        children: [
+          // ── Fondo Gradiente Mesh Estilo Apple ─────────────────────────────
+          Container(
+            width: size.width,
+            height: size.height,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF042F22), Color(0xFF065F46), Color(0xFF10B981)],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+            ),
+          ),
+          Positioned(
+            top: -60,
+            right: -60,
+            child: Container(
+              width: 260,
+              height: 260,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: IosTheme.systemGreen.withValues(alpha: 0.15),
+              ),
+            ),
+          ),
 
-                SizedBox(
-                  height: 380,
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      // Pestaña 1: Iniciar Sesión
-                      Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            TextFormField(
-                              controller: _telefonoController,
-                              keyboardType: TextInputType.phone,
-                              decoration: InputDecoration(
-                                labelText: 'Teléfono',
-                                prefixIcon: const Icon(Icons.phone),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              validator: (v) => v == null || v.isEmpty ? 'Ingresa tu teléfono' : null,
-                            ),
-                            const SizedBox(height: 16),
-                            
-                            TextFormField(
-                              controller: _claveController,
-                              obscureText: true,
-                              decoration: InputDecoration(
-                                labelText: 'Contraseña',
-                                prefixIcon: const Icon(Icons.lock),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              validator: (v) => v == null || v.isEmpty ? 'Ingresa tu contraseña' : null,
-                            ),
-                            const SizedBox(height: 24),
-                            
-                            Consumer<AuthProvider>(
-                              builder: (context, auth, child) {
-                                return FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(vertical: 16),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                  onPressed: auth.isLoading ? null : _handleLogin,
-                                  child: auth.isLoading 
-                                    ? const SizedBox(
-                                        width: 24, 
-                                        height: 24, 
-                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)
-                                      )
-                                    : const Text('Ingresar', style: TextStyle(fontSize: 18)),
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 16),
-                            
-                            OutlinedButton.icon(
-                              onPressed: _handleGoogleSignIn,
-                              icon: const Icon(Icons.g_mobiledata, size: 28),
-                              label: const Text('Iniciar sesión con Google'),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            ),
-                          ],
+          // ── Formulario Glassmorphic ──────────────────────────────────────
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // ── Logo Apple Icon ─────────────────────────────────────
+                    Container(
+                      width: 80,
+                      height: 80,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Colors.white, Color(0xFFE6F4EA)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                      ),
-
-                      // Pestaña 2: Crear Cuenta
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'Crea tu cuenta para comenzar a registrar tu finca y ganado.',
-                            textAlign: TextAlign.center,
-                            style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
-                          ),
-                          const SizedBox(height: 24),
-                          
-                          FilledButton.icon(
-                            onPressed: _navigateToCreateAccountForm,
-                            icon: const Icon(Icons.person_add),
-                            label: const Text('Completar Formulario de Registro', style: TextStyle(fontSize: 16)),
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          
-                          OutlinedButton.icon(
-                            onPressed: _handleGoogleSignIn,
-                            icon: const Icon(Icons.g_mobiledata, size: 28),
-                            label: const Text('Vincular con Cuenta Google'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-
-                          Text(
-                            'Al crear tu cuenta podrás registrar tu Departamento, Municipio, Comarca, Datos de contacto y Coordenadas GPS de tu finca.',
-                            textAlign: TextAlign.center,
-                            style: textTheme.bodySmall?.copyWith(color: colorScheme.outline),
+                        borderRadius: BorderRadius.circular(22),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 24,
+                            offset: const Offset(0, 8),
                           ),
                         ],
                       ),
-                    ],
-                  ),
+                      child: const Icon(
+                        CupertinoIcons.leaf_arrow_circlepath,
+                        size: 42,
+                        color: IosTheme.primaryEmerald,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    Text(
+                      'AgroStats',
+                      style: IosTheme.largeTitle.copyWith(
+                        color: Colors.white,
+                        letterSpacing: -0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Gestión Ganadera Avanzada',
+                      style: IosTheme.callout.copyWith(
+                        color: Colors.white.withValues(alpha: 0.75),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    IosBadge(
+                      label: 'Servidor Disponible',
+                      color: Colors.white,
+                      icon: CupertinoIcons.checkmark_seal_fill,
+                    ),
+
+                    const SizedBox(height: 28),
+
+                    // ── Tarjeta de Cristal Traslúcida ─────────────────────────
+                    IosGlassContainer(
+                      blurSigma: 24,
+                      backgroundColor: Colors.white.withValues(alpha: 0.88),
+                      padding: const EdgeInsets.all(22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Segmented Picker iOS
+                          IosSegmentedControl<int>(
+                            groupValue: _selectedSegment,
+                            children: {
+                              0: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Text('Iniciar Sesión',
+                                    style: IosTheme.callout
+                                        .copyWith(fontWeight: FontWeight.bold)),
+                              ),
+                              1: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Text('Crear Cuenta',
+                                    style: IosTheme.callout
+                                        .copyWith(fontWeight: FontWeight.bold)),
+                              ),
+                            },
+                            onValueChanged: (val) {
+                              if (val != null) {
+                                setState(() => _selectedSegment = val);
+                              }
+                            },
+                          ),
+
+                          const SizedBox(height: 24),
+
+                          if (_selectedSegment == 0) ...[
+                            Form(
+                              key: _formKey,
+                              child: Column(
+                                children: [
+                                  IosTextField(
+                                    controller: _telefonoController,
+                                    label: 'NÚMERO DE TELÉFONO',
+                                    placeholder: 'Ej: 88888888',
+                                    prefixIcon: CupertinoIcons.phone_fill,
+                                    keyboardType: TextInputType.phone,
+                                    validator: (v) => v == null || v.isEmpty
+                                        ? 'Ingresa tu teléfono'
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  IosTextField(
+                                    controller: _claveController,
+                                    label: 'CONTRASEÑA',
+                                    placeholder: '••••••••',
+                                    prefixIcon: CupertinoIcons.lock_fill,
+                                    obscureText: _obscurePassword,
+                                    validator: (v) => v == null || v.isEmpty
+                                        ? 'Ingresa tu contraseña'
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 24),
+                                  Consumer<AuthProvider>(
+                                    builder: (context, auth, child) {
+                                      return IosPrimaryButton(
+                                        text: 'Iniciar Sesión',
+                                        icon: CupertinoIcons.arrow_right_circle_fill,
+                                        isLoading: auth.isLoading,
+                                        onPressed: _handleLogin,
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ] else ...[
+                            Column(
+                              children: [
+                                IosGroupedCard(
+                                  margin: EdgeInsets.zero,
+                                  children: const [
+                                    IosListTile(
+                                      title: 'Onboarding Rápido',
+                                      subtitle: 'Configura tu finca y GPS en segundos',
+                                      leading: Icon(CupertinoIcons.location_fill,
+                                          color: IosTheme.systemGreen),
+                                    ),
+                                    IosListTile(
+                                      title: 'Control Zootécnico',
+                                      subtitle: 'Censo de ganado, UGM y producción',
+                                      leading: Icon(CupertinoIcons.paw_solid,
+                                          color: IosTheme.systemGreen),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 20),
+                                IosPrimaryButton(
+                                  text: 'Completar Registro',
+                                  icon: CupertinoIcons.person_crop_circle_badge_plus,
+                                  onPressed: _navigateToCreateAccountForm,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+                    Text(
+                      'AgroStats Mobile v1.0 • Apple iOS HIG Edition',
+                      style: IosTheme.footnote.copyWith(
+                        color: Colors.white.withValues(alpha: 0.4),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

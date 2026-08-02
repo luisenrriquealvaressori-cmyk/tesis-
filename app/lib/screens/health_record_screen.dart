@@ -4,9 +4,11 @@ import 'package:dropdown_search/dropdown_search.dart';
 import 'package:uuid/uuid.dart';
 import '../data/local_database.dart';
 import '../widgets/bottom_nav_bar.dart';
+import '../services/draft_storage_service.dart';
 
 class HealthRecordScreen extends StatefulWidget {
-  const HealthRecordScreen({super.key});
+  final String? initialAnimalId;
+  const HealthRecordScreen({super.key, this.initialAnimalId});
 
   @override
   State<HealthRecordScreen> createState() => _HealthRecordScreenState();
@@ -64,8 +66,89 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
       _animales = animales;
       _enfermedades = enfermedades;
       _medicamentos = medicamentos;
+      
+      if (widget.initialAnimalId != null) {
+        try {
+          _selectedAnimal = _animales.firstWhere((a) => a['id'] == widget.initialAnimalId);
+        } catch (_) {
+          _selectedAnimal = null;
+        }
+      }
       _isLoading = false;
     });
+    await _loadDraft();
+  }
+
+  Future<void> _loadDraft() async {
+    final draft = await DraftStorageService.instance.getDraft('health_record');
+    if (draft != null) {
+      setState(() {
+        _observacionesController.text = draft['observaciones'] ?? '';
+        _dosisController.text = draft['dosis'] ?? '';
+        if (draft['animal_id'] != null && _animales.isNotEmpty) {
+          final match = _animales.firstWhere((a) => a['id'] == draft['animal_id'], orElse: () => {});
+          if (match.isNotEmpty) _selectedAnimal = match;
+        }
+        if (draft['enfermedad_id'] != null && _enfermedades.isNotEmpty) {
+          final match = _enfermedades.firstWhere((e) => e['id'] == draft['enfermedad_id'], orElse: () => {});
+          if (match.isNotEmpty) {
+            _selectedEnfermedad = match;
+            _onEnfermedadSelected(match);
+          }
+        }
+      });
+    }
+  }
+
+  Future<void> _saveCurrentDraft() async {
+    if (_selectedAnimal == null && _selectedEnfermedad == null && _observacionesController.text.isEmpty) return;
+    await DraftStorageService.instance.saveDraft('health_record', {
+      'animal_id': _selectedAnimal?['id'],
+      'enfermedad_id': _selectedEnfermedad?['id'],
+      'observaciones': _observacionesController.text,
+      'dosis': _dosisController.text,
+    });
+  }
+
+  bool _isFormDirty() {
+    return _selectedAnimal != null || _selectedEnfermedad != null || _observacionesController.text.isNotEmpty || _dosisController.text.isNotEmpty;
+  }
+
+  Future<bool> _confirmDiscardOrSaveDraft() async {
+    if (!_isFormDirty()) return true;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Desea salir?'),
+        content: const Text('Tiene un registro de salud en curso. ¿Qué desea hacer con su borrador?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: const Text('Descartar', style: TextStyle(color: Colors.red)),
+          ),
+          TextButton(
+            onPressed: () async {
+              await _saveCurrentDraft();
+              if (ctx.mounted) Navigator.of(ctx).pop('save');
+            },
+            child: const Text('Guardar borrador'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Continuar editando'),
+          ),
+        ],
+      ),
+    );
+
+    if (result == 'discard') {
+      await DraftStorageService.instance.clearDraft('health_record');
+      return true;
+    } else if (result == 'save') {
+      return true;
+    }
+    return false;
   }
 
   Future<void> _onEnfermedadSelected(Map<String, dynamic>? enfermedad) async {
@@ -142,6 +225,8 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
         tratamientos,
       );
 
+      await DraftStorageService.instance.clearDraft('health_record');
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -187,21 +272,52 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, dynamic result) async {
+        if (didPop) return;
+        final shouldLeave = await _confirmDiscardOrSaveDraft();
+        if (shouldLeave && context.mounted) {
+          context.pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () async {
+              final shouldLeave = await _confirmDiscardOrSaveDraft();
+              if (shouldLeave && context.mounted) {
+                context.pop();
+              }
+            },
+          ),
+          title: const Text('Registro de Sanidad',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.qr_code_scanner),
+              tooltip: 'Escanear arete',
+              onPressed: () async {
+                final scannedTag = await context.push<String>('/qr_scanner');
+                if (scannedTag != null && scannedTag.isNotEmpty && _animales.isNotEmpty) {
+                  try {
+                    final match = _animales.firstWhere(
+                      (a) => (a['identificacion'] as String? ?? '').toLowerCase() == scannedTag.toLowerCase(),
+                    );
+                    setState(() => _selectedAnimal = match);
+                  } catch (_) {}
+                }
+              },
+            ),
+          ],
         ),
-        title: const Text('Registro de Sanidad',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-      ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Form(
               key: _formKey,
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16.0),
+                padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -490,7 +606,8 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
           if (index == 1) context.go('/ganado');
         },
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildLabel(String text) {

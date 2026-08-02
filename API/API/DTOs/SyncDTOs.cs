@@ -76,6 +76,7 @@ namespace API.DTOs
         public List<ProduccionLechePushDto> ProduccionLecheNuevos { get; set; } = new List<ProduccionLechePushDto>();
         public List<RegistroSaludPushDto> RegistrosSaludNuevos { get; set; } = new List<RegistroSaludPushDto>();
         public List<RegistroReproductivoPushDto> RegistrosReproductivosNuevos { get; set; } = new List<RegistroReproductivoPushDto>();
+        public List<PesajePushDto> PesajesNuevos { get; set; } = new List<PesajePushDto>();
     }
 
     public class FincaPushDto
@@ -190,6 +191,16 @@ namespace API.DTOs
         public string TipoEvento { get; set; } = string.Empty;
         public DateTime FechaEvento { get; set; }
         public Guid? ToroId { get; set; }
+        public string? Observaciones { get; set; }
+    }
+
+    public class PesajePushDto
+    {
+        public Guid Id { get; set; }
+        public Guid AnimalId { get; set; }
+        public DateTime FechaPesaje { get; set; }
+        public decimal PesoKg { get; set; }
+        public string MetodoPesaje { get; set; } = "Báscula Digital";
         public string? Observaciones { get; set; }
     }
 }

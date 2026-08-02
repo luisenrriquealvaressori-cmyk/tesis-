@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../data/local_database.dart';
 import '../widgets/bottom_nav_bar.dart';
+import '../services/draft_storage_service.dart';
+import 'package:shimmer/shimmer.dart';
 
 class MilkingRegistrationScreen extends StatefulWidget {
   const MilkingRegistrationScreen({super.key});
@@ -24,6 +26,10 @@ class _MilkingRegistrationScreenState
   // Map: animalId → TextEditingController para litros
   final Map<String, TextEditingController> _controllers = {};
 
+  final TextEditingController _searchController = TextEditingController();
+  String _filterTag = '';
+  String _selectedFilterChip = 'Todas'; // 'Todas', 'Ordeño', 'Retiro'
+
   bool _isLoading = true;
   bool _isSaving = false;
   final _uuid = const Uuid();
@@ -36,10 +42,32 @@ class _MilkingRegistrationScreenState
 
   @override
   void dispose() {
+    _searchController.dispose();
     for (final c in _controllers.values) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Widget _buildShimmerLoading() {
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: 6,
+      itemBuilder: (context, index) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Shimmer.fromColors(
+          baseColor: Colors.grey.shade300,
+          highlightColor: Colors.grey.shade100,
+          child: Container(
+            height: 72,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadAnimales() async {
@@ -66,9 +94,73 @@ class _MilkingRegistrationScreenState
         _animalesEnRetiroIds = retiroIds;
         _isLoading = false;
       });
+      await _loadDraft();
     } else {
       setState(() => _isLoading = false);
     }
+  }
+
+  Future<void> _loadDraft() async {
+    final draft = await DraftStorageService.instance.getDraft('milking_registration');
+    if (draft != null && draft['values'] is Map) {
+      final values = Map<String, dynamic>.from(draft['values']);
+      values.forEach((id, val) {
+        if (_controllers.containsKey(id)) {
+          _controllers[id]!.text = val.toString();
+        }
+      });
+    }
+  }
+
+  Future<void> _saveCurrentDraft() async {
+    final values = <String, String>{};
+    _controllers.forEach((id, c) {
+      if (c.text.isNotEmpty) values[id] = c.text;
+    });
+    if (values.isNotEmpty) {
+      await DraftStorageService.instance.saveDraft('milking_registration', {'values': values});
+    }
+  }
+
+  bool _isFormDirty() {
+    return _controllers.values.any((c) => c.text.trim().isNotEmpty);
+  }
+
+  Future<bool> _confirmDiscardOrSaveDraft() async {
+    if (!_isFormDirty()) return true;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Desea salir?'),
+        content: const Text('Tiene registros de ordeño ingresados. ¿Qué desea hacer con su borrador?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: const Text('Descartar', style: TextStyle(color: Colors.red)),
+          ),
+          TextButton(
+            onPressed: () async {
+              await _saveCurrentDraft();
+              if (ctx.mounted) Navigator.of(ctx).pop('save');
+            },
+            child: const Text('Guardar borrador'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Continuar editando'),
+          ),
+        ],
+      ),
+    );
+
+    if (result == 'discard') {
+      await DraftStorageService.instance.clearDraft('milking_registration');
+      return true;
+    } else if (result == 'save') {
+      return true;
+    }
+    return false;
   }
 
   double _calcularTotalLitros() {
@@ -192,10 +284,11 @@ class _MilkingRegistrationScreenState
           ),
         );
 
-        // Limpiar campos después de guardar
+        // Limpiar campos y borrador después de guardar
         for (final c in _controllers.values) {
           c.clear();
         }
+        await DraftStorageService.instance.clearDraft('milking_registration');
         setState(() {});
       }
     } catch (e) {
@@ -214,15 +307,42 @@ class _MilkingRegistrationScreenState
     final totalLitros = _calcularTotalLitros();
     final totalKg = (totalLitros * 1.032).toStringAsFixed(1);
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.agriculture),
-          onPressed: () => context.go('/dashboard'),
-        ),
-        title: const Text('Ordeño Diario KPI',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, dynamic result) async {
+        if (didPop) return;
+        final shouldLeave = await _confirmDiscardOrSaveDraft();
+        if (shouldLeave && context.mounted) {
+          context.go('/dashboard');
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.agriculture),
+            onPressed: () async {
+              final shouldLeave = await _confirmDiscardOrSaveDraft();
+              if (shouldLeave && context.mounted) {
+                context.go('/dashboard');
+              }
+            },
+          ),
+          title: const Text('Ordeño Diario KPI',
+              style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.qr_code_scanner),
+            tooltip: 'Escanear arete',
+            onPressed: () async {
+              final scannedTag = await context.push<String>('/qr_scanner');
+              if (scannedTag != null && scannedTag.isNotEmpty) {
+                setState(() {
+                  _searchController.text = scannedTag;
+                  _filterTag = scannedTag.toLowerCase();
+                });
+              }
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.cloud_done, color: Colors.green),
             onPressed: () => context.push('/sync'),
@@ -230,7 +350,7 @@ class _MilkingRegistrationScreenState
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? _buildShimmerLoading()
           : SafeArea(
               child: Column(
                 children: [
@@ -377,14 +497,68 @@ class _MilkingRegistrationScreenState
                             ],
                           ),
                         ),
+                        const SizedBox(height: 10),
+
+                        // Buscador rápido y Filtros por Lote
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _searchController,
+                                onChanged: (v) => setState(() => _filterTag = v.trim().toLowerCase()),
+                                decoration: InputDecoration(
+                                  hintText: 'Buscar por arete / tag...',
+                                  prefixIcon: const Icon(Icons.search, size: 18),
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: ['Todas', 'Ordeño', 'Retiro'].map((chipLabel) {
+                              final isSel = _selectedFilterChip == chipLabel;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6.0),
+                                child: ChoiceChip(
+                                  label: Text(chipLabel, style: TextStyle(fontSize: 12, fontWeight: isSel ? FontWeight.bold : FontWeight.normal)),
+                                  selected: isSel,
+                                  onSelected: (sel) {
+                                    if (sel) setState(() => _selectedFilterChip = chipLabel);
+                                  },
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
                       ],
                     ),
                   ),
 
-                  // Lista de animales
+                  // Lista de animales filtrados
                   Expanded(
-                    child: _animales.isEmpty
-                        ? Center(
+                    child: Builder(
+                      builder: (context) {
+                        final animalesFiltrados = _animales.where((a) {
+                          final id = (a['identificacion'] as String? ?? '').toLowerCase();
+                          final animalId = a['id'] as String;
+                          final matchesSearch = _filterTag.isEmpty || id.contains(_filterTag);
+                          if (!matchesSearch) return false;
+                          if (_selectedFilterChip == 'Retiro') return _animalesEnRetiroIds.contains(animalId);
+                          if (_selectedFilterChip == 'Ordeño') {
+                            final txt = _controllers[animalId]?.text.trim() ?? '';
+                            return txt.isNotEmpty && (double.tryParse(txt) ?? 0.0) > 0;
+                          }
+                          return true;
+                        }).toList();
+
+                        if (_animales.isEmpty) {
+                          return Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -410,20 +584,31 @@ class _MilkingRegistrationScreenState
                                 ),
                               ],
                             ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 8),
-                            itemCount: _animales.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 12),
-                            itemBuilder: (context, index) {
-                              final animal = _animales[index];
-                              final id = animal['id'] as String;
-                              final isEnRetiro = _animalesEnRetiroIds.contains(id);
-                              return _buildAnimalInput(animal, _controllers[id]!, isEnRetiro);
-                            },
-                          ),
+                          );
+                        }
+
+                        if (animalesFiltrados.isEmpty) {
+                          return const Center(
+                            child: Text('No hay vacas que coincidan con el filtro seleccionado.'),
+                          );
+                        }
+
+                        return ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                          itemCount: animalesFiltrados.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            final animal = animalesFiltrados[index];
+                            final id = animal['id'] as String;
+                            final controller = _controllers[id]!;
+                            final isEnRetiro = _animalesEnRetiroIds.contains(id);
+
+                            return _buildAnimalInput(animal, controller, isEnRetiro);
+                          },
+                        );
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -450,7 +635,8 @@ class _MilkingRegistrationScreenState
           if (index == 0) context.go('/dashboard');
         },
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildAnimalInput(

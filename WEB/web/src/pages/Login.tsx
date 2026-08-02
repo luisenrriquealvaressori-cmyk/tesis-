@@ -47,7 +47,7 @@ const Login = () => {
       const data = await loginApi(email, clave);
       login(data.token, data.usuarioId, data.nombre, data.rol);
       setSuccess(true);
-      setTimeout(() => navigate('/'), 800);
+      setTimeout(() => navigate('/'), 700);
     } catch (err: any) {
       setError(err.message || 'Credenciales incorrectas. Verifica tu correo y contraseña.');
     } finally {
@@ -55,93 +55,112 @@ const Login = () => {
     }
   };
 
+  // Autocompletar demo
+  const handleQuickDemo = (demoEmail: string, demoClave: string) => {
+    setEmail(demoEmail);
+    setClave(demoClave);
+    setEmailError('');
+    setClaveError('');
+    setError('');
+  };
+
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden">
-      {/* Background */}
-      <div 
-        className="absolute inset-0 z-0 bg-cover bg-center"
-        style={{ backgroundImage: "url('https://images.unsplash.com/photo-1590402237895-e23f03b60dc4?q=80&w=2070&auto=format&fit=crop')" }}
-      >
-        <div className="absolute inset-0 bg-gradient-to-br from-[#012d1d]/80 via-black/50 to-[#012d1d]/70 backdrop-blur-[3px]"></div>
-      </div>
+    <div className="min-h-screen flex items-center justify-center relative overflow-hidden bg-gradient-to-br from-[#011c12] via-[#083020] to-[#041a11] text-slate-100 font-sans">
+      
+      {/* ── Luces Ambientales Orgánicas (Descanso Visual) ────────────────────── */}
+      <div className="absolute -top-32 -left-32 w-[500px] h-[500px] bg-emerald-500/10 rounded-full blur-[140px] pointer-events-none"></div>
+      <div className="absolute -bottom-32 -right-32 w-[600px] h-[600px] bg-teal-500/10 rounded-full blur-[160px] pointer-events-none"></div>
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-emerald-600/5 rounded-full blur-[180px] pointer-events-none"></div>
 
-      {/* Decorative orbs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-teal-400/10 rounded-full blur-2xl pointer-events-none"></div>
-
-      {/* Card */}
-      <div className="relative z-10 w-full max-w-md mx-4 p-8 bg-white/10 backdrop-blur-xl rounded-3xl shadow-2xl border border-white/20 animate-scale-in">
+      {/* ── Tarjeta Principal de Login Elegante ─────────────────────────────── */}
+      <div className="relative z-10 w-full max-w-md mx-4 p-8 sm:p-10 bg-[#092b1f]/80 backdrop-blur-2xl rounded-3xl shadow-2xl border border-emerald-500/20 animate-scale-in">
         
-        {/* Logo + Title */}
+        {/* Encabezado e Icono Principal */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 mb-4 shadow-lg shadow-emerald-900/40">
-            <span className="material-symbols-outlined text-white" style={{ fontSize: '30px', fontVariationSettings: "'FILL' 1" }}>agriculture</span>
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-400 via-teal-500 to-emerald-700 mb-4 shadow-xl shadow-emerald-950/60 ring-4 ring-emerald-400/20">
+            <span className="material-symbols-outlined text-slate-950 text-3xl font-black" style={{ fontVariationSettings: "'FILL' 1" }}>
+              agriculture
+            </span>
           </div>
-          <h1 className="text-3xl font-extrabold text-white tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>AgroControl</h1>
-          <p className="text-emerald-100/70 text-sm mt-1 font-medium">Portal de Supervisión Institucional</p>
-          <div className="inline-flex items-center gap-2 mt-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span className="text-emerald-300 text-xs font-semibold">Sistema en línea</span>
+          <h1 className="text-3xl font-black text-white tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
+            AgroControl
+          </h1>
+          <p className="text-emerald-200/80 text-xs sm:text-sm mt-1 font-medium">
+            Plataforma de Control Zootécnico & Logístico
+          </p>
+          <div className="inline-flex items-center gap-2 mt-3 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/30">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span className="text-emerald-300 text-xs font-bold tracking-wide uppercase">Servidor Seguro Activo</span>
           </div>
         </div>
 
-        {/* General error */}
+        {/* Alerta de Error */}
         {error && (
-          <div className="mb-5 p-3.5 rounded-xl bg-rose-500/20 text-rose-200 text-sm flex items-center gap-2 border border-rose-400/30 animate-slide-up">
-            <span className="material-symbols-outlined text-rose-300 shrink-0" style={{ fontSize: '18px' }}>error</span>
-            {error}
+          <div className="mb-5 p-4 rounded-2xl bg-rose-950/60 text-rose-200 text-xs font-semibold flex items-center gap-3 border border-rose-500/40 animate-slide-up shadow-lg">
+            <span className="material-symbols-outlined text-rose-400 text-xl shrink-0">error</span>
+            <span>{error}</span>
           </div>
         )}
 
-        {/* Success indicator */}
+        {/* Alerta de Éxito */}
         {success && (
-          <div className="mb-5 p-3.5 rounded-xl bg-emerald-500/20 text-emerald-200 text-sm flex items-center gap-2 border border-emerald-400/30 animate-scale-in">
-            <span className="material-symbols-outlined text-emerald-300 shrink-0" style={{ fontSize: '18px', fontVariationSettings: "'FILL' 1" }}>check_circle</span>
-            Acceso verificado. Redirigiendo...
+          <div className="mb-5 p-4 rounded-2xl bg-emerald-950/80 text-emerald-200 text-xs font-bold flex items-center gap-3 border border-emerald-400/40 animate-scale-in shadow-lg">
+            <span className="material-symbols-outlined text-emerald-400 text-xl shrink-0" style={{ fontVariationSettings: "'FILL' 1" }}>
+              check_circle
+            </span>
+            <span>Acceso autorizado. Cargando tablero...</span>
           </div>
         )}
 
+        {/* Formulario de Inicio de Sesión */}
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Email */}
+          {/* Correo Electrónico */}
           <div>
-            <label className="block text-sm font-semibold text-white/90 mb-1.5" htmlFor="email">
-              Correo electrónico
+            <label className="block text-xs font-bold text-emerald-100/90 uppercase tracking-wider mb-2" htmlFor="email">
+              Correo Electrónico
             </label>
             <div className="relative">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-emerald-300/70">
-                <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>mail</span>
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-emerald-400/80 pointer-events-none">
+                <span className="material-symbols-outlined text-xl">mail</span>
               </span>
               <input
                 id="email"
                 type="email"
                 value={email}
                 onChange={(e) => { setEmail(e.target.value); setEmailError(''); }}
-                className={`w-full pl-10 pr-4 py-3 bg-white/10 border rounded-xl text-white placeholder-white/30 text-sm transition-all focus:outline-none focus:bg-white/15 ${emailError ? 'border-rose-400/70 focus:border-rose-400' : 'border-white/20 focus:border-emerald-400/70'}`}
-                style={{ backdropFilter: 'blur(8px)' }}
-                placeholder="admin@ganadero.com"
+                className={`w-full pl-11 pr-4 py-3.5 bg-slate-950/50 border rounded-2xl text-white placeholder-emerald-100/30 text-sm transition-all focus:outline-none focus:ring-2 focus:ring-emerald-400/50 ${
+                  emailError ? 'border-rose-500/70 bg-rose-950/20' : 'border-emerald-500/30 focus:border-emerald-400'
+                }`}
+                placeholder="usuario@ganadero.com"
                 required
                 autoComplete="email"
               />
             </div>
-            {emailError && <p className="mt-1.5 text-rose-300 text-xs flex items-center gap-1"><span className="material-symbols-outlined" style={{ fontSize: '14px' }}>error</span>{emailError}</p>}
+            {emailError && (
+              <p className="mt-1.5 text-rose-300 text-xs font-medium flex items-center gap-1">
+                <span className="material-symbols-outlined text-sm">error</span>
+                {emailError}
+              </p>
+            )}
           </div>
 
-          {/* Password */}
+          {/* Contraseña */}
           <div>
-            <label className="block text-sm font-semibold text-white/90 mb-1.5" htmlFor="clave">
+            <label className="block text-xs font-bold text-emerald-100/90 uppercase tracking-wider mb-2" htmlFor="clave">
               Contraseña
             </label>
             <div className="relative">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-emerald-300/70">
-                <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>lock</span>
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-emerald-400/80 pointer-events-none">
+                <span className="material-symbols-outlined text-xl">lock</span>
               </span>
               <input
                 id="clave"
                 type={showPassword ? 'text' : 'password'}
                 value={clave}
                 onChange={(e) => { setClave(e.target.value); setClaveError(''); }}
-                className={`w-full pl-10 pr-11 py-3 bg-white/10 border rounded-xl text-white placeholder-white/30 text-sm transition-all focus:outline-none focus:bg-white/15 ${claveError ? 'border-rose-400/70 focus:border-rose-400' : 'border-white/20 focus:border-emerald-400/70'}`}
-                style={{ backdropFilter: 'blur(8px)' }}
+                className={`w-full pl-11 pr-11 py-3.5 bg-slate-950/50 border rounded-2xl text-white placeholder-emerald-100/30 text-sm transition-all focus:outline-none focus:ring-2 focus:ring-emerald-400/50 ${
+                  claveError ? 'border-rose-500/70 bg-rose-950/20' : 'border-emerald-500/30 focus:border-emerald-400'
+                }`}
                 placeholder="••••••••"
                 required
                 autoComplete="current-password"
@@ -149,46 +168,76 @@ const Login = () => {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-emerald-300/60 hover:text-emerald-300 transition-colors"
+                className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-emerald-300/60 hover:text-emerald-200 transition-colors"
                 tabIndex={-1}
               >
-                <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>
+                <span className="material-symbols-outlined text-xl">
                   {showPassword ? 'visibility_off' : 'visibility'}
                 </span>
               </button>
             </div>
-            {claveError && <p className="mt-1.5 text-rose-300 text-xs flex items-center gap-1"><span className="material-symbols-outlined" style={{ fontSize: '14px' }}>error</span>{claveError}</p>}
+            {claveError && (
+              <p className="mt-1.5 text-rose-300 text-xs font-medium flex items-center gap-1">
+                <span className="material-symbols-outlined text-sm">error</span>
+                {claveError}
+              </p>
+            )}
           </div>
 
-          {/* Submit */}
+          {/* Botón Iniciar Sesión */}
           <button
             type="submit"
             disabled={isLoading || success}
-            className="w-full flex items-center justify-center py-3.5 px-4 rounded-2xl font-bold text-white bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-lg shadow-emerald-900/30 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed disabled:scale-100"
+            className="w-full mt-2 py-4 px-6 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold rounded-2xl shadow-xl shadow-emerald-950/80 transition-all transform active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 text-base tracking-wide"
           >
             {isLoading ? (
-              <span className="flex items-center gap-2">
-                <span className="material-symbols-outlined animate-spin" style={{ fontSize: '20px' }}>sync</span>
-                Verificando acceso...
-              </span>
-            ) : success ? (
-              <span className="flex items-center gap-2">
-                <span className="material-symbols-outlined" style={{ fontSize: '20px', fontVariationSettings: "'FILL' 1" }}>check_circle</span>
-                Acceso concedido
-              </span>
+              <>
+                <span className="material-symbols-outlined animate-spin text-xl">progress_activity</span>
+                <span>Autenticando...</span>
+              </>
             ) : (
-              <span className="flex items-center gap-2">
-                Ingresar al Portal
-                <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>arrow_forward</span>
-              </span>
+              <>
+                <span className="material-symbols-outlined text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>
+                  login
+                </span>
+                <span>Ingresar al Sistema</span>
+              </>
             )}
           </button>
         </form>
 
+        {/* ── Acceso Rápido Demo ────────────────────────────────────────────── */}
+        <div className="mt-8 pt-6 border-t border-emerald-500/15">
+          <p className="text-center text-xs font-extrabold text-emerald-300/70 uppercase tracking-widest mb-3">
+            Acceso Rápido de Prueba
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => handleQuickDemo('admin@ganadero.com', 'Admin123!')}
+              className="py-2.5 px-3 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/20 rounded-xl text-emerald-200 text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-sm">admin_panel_settings</span>
+              Demo Admin
+            </button>
+            <button
+              type="button"
+              onClick={() => handleQuickDemo('ganadero@finca.com', 'Ganadero123!')}
+              className="py-2.5 px-3 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/20 rounded-xl text-emerald-200 text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-sm">badge</span>
+              Demo Ganadero
+            </button>
+          </div>
+        </div>
+
         {/* Footer */}
-        <p className="text-center text-white/30 text-xs mt-6 font-mono">
-          AgroControl v1.0 · Plataforma Institucional
-        </p>
+        <div className="text-center mt-6">
+          <p className="text-[11px] text-emerald-100/40 font-medium">
+            AgroControl v2.0 • Sistema Seguro de Gestión Zootécnica
+          </p>
+        </div>
+
       </div>
     </div>
   );

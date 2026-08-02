@@ -410,6 +410,50 @@ namespace API.Controllers
                             TipoEntidad = "RegistroReproductivo",
                             Accion = "Update"
                         });
+                // PRE-FETCH PESAJES
+                var pesajesIds = request.PesajesNuevos.Select(p => p.Id).ToList();
+                var existingPesajes = await _context.Pesajes.Where(p => pesajesIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+
+                foreach (var pDto in request.PesajesNuevos)
+                {
+                    if (!existingPesajes.TryGetValue(pDto.Id, out var existing))
+                    {
+                        _context.Pesajes.Add(new Pesaje
+                        {
+                            Id = pDto.Id,
+                            AnimalId = pDto.AnimalId,
+                            FechaPesaje = pDto.FechaPesaje,
+                            PesoKg = pDto.PesoKg,
+                            MetodoPesaje = pDto.MetodoPesaje,
+                            Observaciones = pDto.Observaciones,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                        
+                        var fincaDelAnimal = await _context.Animales
+                            .Where(a => a.Id == pDto.AnimalId)
+                            .Select(a => (Guid?)a.FincaId)
+                            .FirstOrDefaultAsync();
+
+                        _context.AuditoriaLogs.Add(new AuditoriaSync {
+                            UsuarioAppId = usuarioIdJwt,
+                            FincaId = fincaDelAnimal,
+                            TipoEntidad = "Pesaje",
+                            Accion = "Insert"
+                        });
+                    }
+                    else
+                    {
+                        existing.FechaPesaje = pDto.FechaPesaje;
+                        existing.PesoKg = pDto.PesoKg;
+                        existing.MetodoPesaje = pDto.MetodoPesaje;
+                        existing.Observaciones = pDto.Observaciones;
+                        
+                        _context.AuditoriaLogs.Add(new AuditoriaSync {
+                            UsuarioAppId = usuarioIdJwt,
+                            FincaId = existing.Animal?.FincaId,
+                            TipoEntidad = "Pesaje",
+                            Accion = "Update"
+                        });
                     }
                 }
 

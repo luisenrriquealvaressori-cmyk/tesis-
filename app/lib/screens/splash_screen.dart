@@ -17,18 +17,28 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
+  late Animation<double> _fadeIn;
+  late Animation<double> _scale;
   String _statusText = 'Iniciando...';
+  double _progress = 0.0;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
-      duration: const Duration(seconds: 2),
+      duration: const Duration(milliseconds: 900),
       vsync: this,
-    )..repeat();
+    );
 
-    // Pequeño delay visual
-    Future.delayed(const Duration(milliseconds: 500), _runStartupSequence);
+    _fadeIn = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
+    _scale = Tween<double>(begin: 0.85, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    );
+
+    _controller.forward();
+
+    // Pequeño delay visual antes de iniciar la secuencia
+    Future.delayed(const Duration(milliseconds: 600), _runStartupSequence);
   }
 
   Future<void> _runStartupSequence() async {
@@ -37,7 +47,8 @@ class _SplashScreenState extends State<SplashScreen>
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final syncProvider = Provider.of<SyncProvider>(context, listen: false);
 
-    // Asegurar que existan catálogos base locales
+    // Paso 1 – Catálogos base
+    _setStatus('Cargando catálogos...', 0.2);
     await CatalogSyncService.ensureBaseCatalogs();
 
     // Si no está autenticado, redirigir directo al login
@@ -46,43 +57,48 @@ class _SplashScreenState extends State<SplashScreen>
       return;
     }
 
-    // Si está autenticado con token del servidor, descargar catálogos actualizados
-    if (authProvider.token != null && !authProvider.token!.startsWith('local_token')) {
-      _setStatus('Actualizando catálogos...');
+    // Paso 2 – Catálogos del servidor
+    if (authProvider.token != null &&
+        !authProvider.token!.startsWith('local_token')) {
+      _setStatus('Actualizando catálogos...', 0.45);
       await CatalogSyncService.downloadAndCache(authProvider.token!);
     }
 
-    // Verificar si el usuario ya configuró su finca
-    _setStatus('Verificando configuración...');
+    // Paso 3 – Verificar finca
+    _setStatus('Verificando configuración...', 0.65);
     final finca = await LocalDatabase.instance.getFinca();
 
-    // Si hay token válido del servidor pero no hay finca local → teléfono nuevo
-    // o app reinstalada. Intentar descargar los datos propios del usuario.
+    // Paso 4 – Descargar datos si aplica
     if (finca == null &&
         authProvider.token != null &&
         !authProvider.token!.startsWith('local_token')) {
-      _setStatus('Descargando tus datos...');
+      _setStatus('Descargando tus datos...', 0.82);
       await syncProvider.pullUserData(authProvider.token!);
     }
+
+    _setStatus('Listo', 1.0);
 
     // Revisar nuevamente si ya hay finca (pudo haber llegado del servidor)
     final fincaFinal = await LocalDatabase.instance.getFinca();
 
     if (!mounted) return;
-    await Future.delayed(const Duration(milliseconds: 500));
+    await Future.delayed(const Duration(milliseconds: 400));
     if (!mounted) return;
 
     if (fincaFinal != null) {
-      // Usuario regresando → ir al dashboard
       context.go('/dashboard');
     } else {
-      // Primera vez o sin internet → configurar la finca / completar perfil
       context.go('/setup');
     }
   }
 
-  void _setStatus(String text) {
-    if (mounted) setState(() => _statusText = text);
+  void _setStatus(String text, double progress) {
+    if (mounted) {
+      setState(() {
+        _statusText = text;
+        _progress = progress;
+      });
+    }
   }
 
   @override
@@ -93,89 +109,163 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final size = MediaQuery.of(context).size;
 
     return Scaffold(
-      backgroundColor: colorScheme.primaryContainer,
-      body: SafeArea(
+      body: Container(
+        width: size.width,
+        height: size.height,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF012D1D), Color(0xFF0B4D34), Color(0xFF125C40)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
         child: Stack(
           children: [
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 128,
-                    height: 128,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Icon(
-                        Icons.agriculture,
-                        size: 80,
-                        color: colorScheme.primaryContainer,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Agro-UX Cattle',
-                    style: textTheme.headlineLarge?.copyWith(
-                      color: colorScheme.onPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Gestión Ganadera Profesional',
-                    style: textTheme.bodyLarge?.copyWith(
-                      color: colorScheme.onPrimary.withValues(alpha: 0.8),
-                    ),
-                  ),
-                  const SizedBox(height: 48),
-                  SizedBox(
-                    width: 96,
-                    height: 96,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        CircularProgressIndicator(
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            colorScheme.onPrimary,
-                          ),
-                          strokeWidth: 6,
-                        ),
-                        Icon(Icons.sync, size: 32, color: colorScheme.onPrimary),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 48),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    child: Text(
-                      _statusText,
-                      key: ValueKey<String>(_statusText),
-                      style: textTheme.titleLarge?.copyWith(
-                        color: colorScheme.onPrimary,
-                      ),
-                    ),
-                  ),
-                ],
+            // ── Orbes decorativos de fondo ─────────────────────
+            Positioned(
+              top: -60,
+              right: -60,
+              child: Container(
+                width: 220,
+                height: 220,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.04),
+                ),
               ),
             ),
             Positioned(
-              bottom: 32,
+              bottom: 80,
+              left: -40,
+              child: Container(
+                width: 160,
+                height: 160,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF52B788).withValues(alpha: 0.08),
+                ),
+              ),
+            ),
+
+            // ── Contenido central ─────────────────────────────
+            SafeArea(
+              child: FadeTransition(
+                opacity: _fadeIn,
+                child: ScaleTransition(
+                  scale: _scale,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      // Logo
+                      Container(
+                        width: 120,
+                        height: 120,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF40916C), Color(0xFF2C694E)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(30),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              blurRadius: 30,
+                              offset: const Offset(0, 12),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.agriculture,
+                          size: 64,
+                          color: Colors.white,
+                        ),
+                      ),
+
+                      const SizedBox(height: 28),
+
+                      // Nombre de la app
+                      const Text(
+                        'AgroStats',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 36,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
+                          fontFamily: 'Outfit',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Gestión Ganadera Profesional',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+
+                      const SizedBox(height: 64),
+
+                      // Barra de progreso
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 48),
+                        child: Column(
+                          children: [
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              child: Text(
+                                _statusText,
+                                key: ValueKey<String>(_statusText),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.75),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 400),
+                                curve: Curves.easeOut,
+                                child: LinearProgressIndicator(
+                                  value: _progress,
+                                  backgroundColor:
+                                      Colors.white.withValues(alpha: 0.15),
+                                  valueColor: const AlwaysStoppedAnimation<Color>(
+                                    Color(0xFF52B788),
+                                  ),
+                                  minHeight: 4,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            // ── Pie de página ─────────────────────────────────
+            Positioned(
+              bottom: 24,
               left: 0,
               right: 0,
-              child: Center(
-                child: Text(
-                  'SISTEMA OPERATIVO INSTITUCIONAL',
-                  style: textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onPrimary.withValues(alpha: 0.6),
-                    letterSpacing: 1.5,
-                  ),
+              child: Text(
+                'AgroStats · v1.0 · Sistema Ganadero',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.35),
+                  fontSize: 11,
+                  letterSpacing: 0.8,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),

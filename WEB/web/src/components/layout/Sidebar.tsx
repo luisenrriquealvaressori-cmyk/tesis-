@@ -1,18 +1,29 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useEffect, useState } from 'react';
+import { fetchKpis } from '../../services/api';
 
 const Sidebar = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { nombre, rol, logout } = useAuth();
+  const [alertCount, setAlertCount] = useState(0);
+
+  // Cargar el conteo de alertas sanitarias
+  useEffect(() => {
+    fetchKpis()
+      .then((data) => setAlertCount(data.alertasMedicas ?? 0))
+      .catch(() => {}); // silencioso si falla
+  }, []);
 
   const navItems = [
     // Sección principal
     { name: 'Dashboard', path: '/', icon: 'space_dashboard', fill: true, section: 'General' },
-    { name: 'Reportes', path: '/reports', icon: 'bar_chart', fill: true, section: null },
+    { name: 'Reportes y Crecimiento', path: '/reports', icon: 'bar_chart', fill: true, section: null },
     // Sección ganado
     { name: 'Mapa de Fincas', path: '/farms', icon: 'map', fill: true, section: 'Ganadería' },
     { name: 'Panel de Animales', path: '/animals', icon: 'pets', fill: true, section: null },
+    { name: 'Plan Reproductivo / Partos', path: '/reproduction', icon: 'event_upcoming', fill: true, section: null },
     { name: 'Padrón de Ganaderos', path: '/farmers', icon: 'badge', fill: true, section: null },
     // Sección sistema
     { name: 'Catálogos Maestros', path: '/catalogs', icon: 'clinical_notes', fill: true, section: 'Sistema' },
@@ -57,26 +68,32 @@ const Sidebar = () => {
               {item.section && (
                 <p className="px-md text-[9px] font-bold text-emerald-400/50 uppercase tracking-widest mt-3 mb-1">{item.section}</p>
               )}
-              <Link 
-                to={item.path}
-                style={{ animationDelay: `${idx * 50}ms` }}
-                className={`animate-slide-in-left flex items-center gap-md p-sm mx-xs rounded-xl transition-all duration-200 group relative ${
-                  isActive
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-900/30 font-bold'
-                    : 'text-emerald-100/70 hover:bg-emerald-800/40 hover:text-white'
-                }`}
-              >
-                {isActive && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-white rounded-r-full opacity-80"></span>
-                )}
-                <span 
-                  className={`material-symbols-outlined text-[22px] transition-transform group-hover:scale-110 ${isActive ? 'scale-110' : ''}`}
-                  style={{ fontVariationSettings: item.fill && isActive ? "'FILL' 1" : "" }}
+                <Link 
+                  to={item.path}
+                  style={{ animationDelay: `${idx * 50}ms` }}
+                  className={`animate-slide-in-left flex items-center gap-md p-sm mx-xs rounded-xl transition-all duration-200 group relative ${
+                    isActive
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-900/30 font-bold'
+                      : 'text-emerald-100/70 hover:bg-emerald-800/40 hover:text-white'
+                  }`}
                 >
-                  {item.icon}
-                </span>
-                <span className="font-label-md text-label-md">{item.name}</span>
-              </Link>
+                  {isActive && (
+                    <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-white rounded-r-full opacity-80"></span>
+                  )}
+                  <span 
+                    className={`material-symbols-outlined text-[22px] transition-transform group-hover:scale-110 ${isActive ? 'scale-110' : ''}`}
+                    style={{ fontVariationSettings: item.fill && isActive ? "'FILL' 1" : "" }}
+                  >
+                    {item.icon}
+                  </span>
+                  <span className="font-label-md text-label-md flex-1">{item.name}</span>
+                  {/* Badge de alertas en Panel de Animales */}
+                  {item.path === '/animals' && alertCount > 0 && (
+                    <span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-rose-500 text-white text-[10px] font-black px-1">
+                      {alertCount > 99 ? '99+' : alertCount}
+                    </span>
+                  )}
+                </Link>
             </div>
           );
         })}

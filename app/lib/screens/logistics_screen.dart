@@ -1,0 +1,367 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import '../data/local_database.dart';
+import '../theme/ios_theme.dart';
+import '../widgets/ios_widgets.dart';
+
+class LogisticsScreen extends StatefulWidget {
+  const LogisticsScreen({super.key});
+
+  @override
+  State<LogisticsScreen> createState() => _LogisticsScreenState();
+}
+
+class _LogisticsScreenState extends State<LogisticsScreen> {
+  bool _isLoading = true;
+  String _fincaNombre = 'Cargando...';
+  String _searchQuery = '';
+
+  int _totalAnimales = 0;
+  double _totalUGM = 0.0;
+  double _litrosHoy = 0.0;
+  double _kgLecheHoy = 0.0;
+
+  int _vacasOrdeno = 0;
+  int _vacasSecas = 0;
+  int _vacasGestantes = 0;
+  int _vaquillasNovillos = 0;
+  int _terneros = 0;
+  int _toros = 0;
+
+  List<Map<String, dynamic>> _animalesConRaza = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLogisticsData();
+  }
+
+  Future<void> _loadLogisticsData() async {
+    final finca = await LocalDatabase.instance.getFinca();
+    if (finca != null) {
+      final fincaId = finca['id'] as String;
+      final animales = await LocalDatabase.instance.getAnimalesConRaza(fincaId);
+      final kpis = await LocalDatabase.instance.getKPIsProduccion(fincaId);
+      final desglose = await LocalDatabase.instance.getResumenDesgloseInformativo(fincaId);
+
+      int vacasOrdenoCount = kpis['vacasOrdenadasHoy'] as int? ?? 0;
+      int vacasGestantesCount = desglose['vacasGestantes'] as int? ?? 0;
+
+      int secasCount = 0;
+      int vaquillasCount = 0;
+      int ternerosCount = 0;
+      int torosCount = 0;
+
+      final ahora = DateTime.now();
+
+      for (final a in animales) {
+        final fechaNac = DateTime.tryParse(a['fecha_nacimiento'] as String? ?? '') ?? ahora;
+        final edadMeses = (ahora.difference(fechaNac).inDays / 30.44).floor();
+        final sexo = a['sexo'] as int? ?? 1;
+
+        if (edadMeses < 12) {
+          ternerosCount++;
+        } else if (edadMeses >= 12 && edadMeses < 24) {
+          vaquillasCount++;
+        } else if (edadMeses >= 24) {
+          if (sexo == 2) {
+            torosCount++;
+          } else {
+            if (vacasOrdenoCount > 0 && (animales.indexOf(a) >= vacasOrdenoCount)) {
+              secasCount++;
+            }
+          }
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _fincaNombre = finca['nombre'] as String;
+          _totalAnimales = animales.length;
+          _animalesConRaza = animales;
+          _totalUGM = (kpis['totalUGM'] as num).toDouble();
+          _litrosHoy = (kpis['litrosHoy'] as num).toDouble();
+          _kgLecheHoy = (kpis['kgLecheHoy'] as num).toDouble();
+
+          _vacasOrdeno = vacasOrdenoCount;
+          _vacasGestantes = vacasGestantesCount;
+          _vacasSecas = secasCount;
+          _vaquillasNovillos = vaquillasCount;
+          _terneros = ternerosCount;
+          _toros = torosCount;
+
+          _isLoading = false;
+        });
+      }
+    } else {
+      if (mounted) {
+        setState(() {
+          _fincaNombre = 'Sin finca configurada';
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: IosTheme.systemGroupedBackground,
+      appBar: AppBar(
+        title: const Text('Logística del Hato', style: TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF16A34A),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.pop(),
+        ),
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF16A34A)))
+          : RefreshIndicator(
+              onRefresh: _loadLogisticsData,
+              color: IosTheme.primaryEmerald,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ── Header Card ───────────────────────────────────────
+                    IosGlassContainer(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFDCFCE7),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(CupertinoIcons.square_grid_2x2_fill, color: Color(0xFF16A34A), size: 22),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('CONTROL LOGÍSTICO Y CENSO', style: IosTheme.captionUpper),
+                                    Text(_fincaNombre, style: IosTheme.title2),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: const Color(0xFFA7F3D0)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                _buildHeaderKpi('Total Bovinos', '$_totalAnimales cab'),
+                                Container(width: 1, height: 28, color: const Color(0xFFA7F3D0)),
+                                _buildHeaderKpi('Carga UGM', '$_totalUGM UGM'),
+                                Container(width: 1, height: 28, color: const Color(0xFFA7F3D0)),
+                                _buildHeaderKpi('Leche Hoy', '$_litrosHoy L'),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // ── Distribución por Lotes Operativos ──────────────────
+                    Text('DISTRIBUCIÓN POR LOTES OPERATIVOS', style: IosTheme.captionUpper),
+                    const SizedBox(height: 8),
+
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: 1.5,
+                      children: [
+                        _buildLogisticsCard(
+                          title: 'En Ordeño',
+                          count: '$_vacasOrdeno vacas',
+                          sub: '$_kgLecheHoy kg leche hoy',
+                          color: IosTheme.systemTeal,
+                          icon: CupertinoIcons.drop_fill,
+                        ),
+                        _buildLogisticsCard(
+                          title: 'Gestantes (Preñadas)',
+                          count: '$_vacasGestantes vacas',
+                          sub: 'FEP proyectada',
+                          color: IosTheme.systemOrange,
+                          icon: CupertinoIcons.heart_fill,
+                        ),
+                        _buildLogisticsCard(
+                          title: 'Secas / Horras',
+                          count: '$_vacasSecas vacas',
+                          sub: 'Descanso pre-parto',
+                          color: IosTheme.systemGreen,
+                          icon: CupertinoIcons.sun_max_fill,
+                        ),
+                        _buildLogisticsCard(
+                          title: 'Vaquillas / Novillos',
+                          count: '$_vaquillasNovillos cabezas',
+                          sub: '12 - 24 meses',
+                          color: IosTheme.systemBlue,
+                          icon: CupertinoIcons.paw,
+                        ),
+                        _buildLogisticsCard(
+                          title: 'Terneros / Crías',
+                          count: '$_terneros cabezas',
+                          sub: '< 12 meses lactantes',
+                          color: IosTheme.systemIndigo,
+                          icon: CupertinoIcons.sparkles,
+                        ),
+                        _buildLogisticsCard(
+                          title: 'Toros Reproductores',
+                          count: '$_toros machos',
+                          sub: 'Sementales (1.2 UGM)',
+                          color: Colors.purple,
+                          icon: CupertinoIcons.shield_fill,
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // ── Buscador y Listado de Animales ─────────────────────
+                    Text('BÚSQUEDA Y CENSO COMPLETO DEL HATO', style: IosTheme.captionUpper),
+                    const SizedBox(height: 8),
+
+                    // Buscador
+                    TextField(
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                      decoration: InputDecoration(
+                        hintText: 'Buscar por arete o raza...',
+                        prefixIcon: const Icon(CupertinoIcons.search),
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Listado
+                    ..._animalesConRaza.where((a) {
+                      final tag = (a['identificacion'] as String? ?? '').toLowerCase();
+                      final raza = (a['raza_nombre'] as String? ?? '').toLowerCase();
+                      final query = _searchQuery.toLowerCase();
+                      return tag.contains(query) || raza.contains(query);
+                    }).map((a) {
+                      final arete = a['identificacion'] ?? 'Sin Arete';
+                      final raza = a['raza_nombre'] ?? 'Criollo/Mestizo';
+                      final sexo = (a['sexo'] == 2 || a['sexo'] == 'Macho') ? '♂ Macho' : '♀ Hembra';
+                      final isSynced = a['is_synced'] == 1;
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: IosGlassContainer(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: IosTheme.systemGreen.withValues(alpha: 0.12),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(CupertinoIcons.paw, color: IosTheme.systemGreen, size: 18),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('Arete #$arete', style: IosTheme.headline),
+                                      Text('$sexo • $raza', style: IosTheme.footnote),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              IosBadge(
+                                label: isSynced ? 'Sync' : 'Pendiente',
+                                color: isSynced ? IosTheme.systemGreen : IosTheme.systemOrange,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildHeaderKpi(String label, String value) {
+    return Column(
+      children: [
+        Text(label, style: IosTheme.caption),
+        const SizedBox(height: 2),
+        Text(value, style: IosTheme.headline.copyWith(color: const Color(0xFF065F46), fontWeight: FontWeight.bold)),
+      ],
+    );
+  }
+
+  Widget _buildLogisticsCard({
+    required String title,
+    required String count,
+    required String sub,
+    required Color color,
+    required IconData icon,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+        boxShadow: IosTheme.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: color, size: 18),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: IosTheme.footnote.copyWith(fontWeight: FontWeight.bold, color: const Color(0xFF1E293B)),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(count, style: IosTheme.title3.copyWith(color: color, fontWeight: FontWeight.w900)),
+          Text(sub, style: IosTheme.caption, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+  }
+}
