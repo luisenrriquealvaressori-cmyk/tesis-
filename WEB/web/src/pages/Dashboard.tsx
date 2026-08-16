@@ -52,15 +52,30 @@ interface KpiCardProps {
   borderClass: string;
   bgIconClass: string;
   delay?: string;
+  onClick?: () => void;
+  badge?: string;
 }
-const KpiCard = ({ label, value, sub, icon, colorClass, borderClass, bgIconClass, delay = '' }: KpiCardProps) => (
-  <div className={`bg-white rounded-2xl p-5 shadow-sm border ${borderClass} flex items-center justify-between hover:shadow-md card-hover-effect animate-slide-up ${delay}`}>
+const KpiCard = ({ label, value, sub, icon, colorClass, borderClass, bgIconClass, delay = '', onClick, badge }: KpiCardProps) => (
+  <div
+    onClick={onClick}
+    className={`bg-white rounded-2xl p-5 shadow-sm border ${borderClass} flex items-center justify-between hover:shadow-md card-hover-effect animate-slide-up ${delay} ${onClick ? 'cursor-pointer group' : ''}`}
+  >
     <div>
-      <p className={`text-xs font-bold uppercase tracking-wider mb-1 ${colorClass}`}>{label}</p>
-      <h3 className={`text-2xl font-black ${colorClass}`}>{value}</h3>
-      <p className={`text-xs font-medium mt-1 ${colorClass} opacity-75`}>{sub}</p>
+      <div className="flex items-center gap-2 mb-1">
+        <p className={`text-xs font-bold uppercase tracking-wider ${colorClass}`}>{label}</p>
+        {badge && (
+          <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+            {badge}
+          </span>
+        )}
+      </div>
+      <h3 className={`text-2xl font-black ${colorClass} ${onClick ? 'group-hover:translate-x-1 transition-transform' : ''}`}>{value}</h3>
+      <p className={`text-xs font-medium mt-1 ${colorClass} opacity-75 flex items-center gap-1`}>
+        {sub}
+        {onClick && <span className="material-symbols-outlined text-[14px] opacity-0 group-hover:opacity-100 transition-opacity">arrow_forward</span>}
+      </p>
     </div>
-    <div className={`w-12 h-12 rounded-xl ${bgIconClass} ${colorClass} flex items-center justify-center shrink-0`}>
+    <div className={`w-12 h-12 rounded-xl ${bgIconClass} ${colorClass} flex items-center justify-center shrink-0 shadow-sm ${onClick ? 'group-hover:scale-110 transition-transform' : ''}`}>
       <span className="material-symbols-outlined text-2xl" style={{ fontVariationSettings: "'FILL' 1" }}>{icon}</span>
     </div>
   </div>
@@ -80,6 +95,8 @@ const Dashboard = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [precioLitro, setPrecioLitro] = useState<number>(0.45); // USD o Moneda Local por Litro
+  const [moneda, setMoneda] = useState<'USD' | 'NIO'>('USD');
+  const [showUgmModal, setShowUgmModal] = useState(false);
 
   const loadData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -103,11 +120,84 @@ const Dashboard = () => {
   useEffect(() => { loadData(); }, [loadData]);
 
   const maxTendencia = tendencia.length > 0 ? Math.max(...tendencia.map(t => t.litros), 10) : 10;
+  const currencySymbol = moneda === 'USD' ? '$' : 'C$';
+  const perdidaRetiroEstimada = (kpis.alertasMedicas * kpis.promedioLitrosVaca * precioLitro).toFixed(2);
 
   return (
     <div className="flex flex-col gap-6">
       
-      {/* ── Banner ─────────────────────────────────────────── */}
+      {/* ── Modal Desglose UGM ──────────────────────────────── */}
+      {showUgmModal && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in" onClick={() => setShowUgmModal(false)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl animate-scale-in" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center font-bold">
+                  <span className="material-symbols-outlined text-[20px]">scale</span>
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-lg" style={{ fontFamily: 'Outfit, sans-serif' }}>Desglose de Carga Animal (UGM)</h3>
+                  <p className="text-xs text-slate-500">Unidad de Ganado Mayor según norma técnica FAO/IICA</p>
+                </div>
+              </div>
+              <button onClick={() => setShowUgmModal(false)} className="text-slate-400 hover:text-slate-700 p-1">
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs mb-5">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-center">
+                <div>
+                  <p className="font-bold text-slate-800">Toro Reproductor (&gt;24 meses)</p>
+                  <p className="text-[11px] text-slate-500">Factor: 1.2 UGM</p>
+                </div>
+                <span className="font-mono font-bold text-teal-700 text-sm">1.2 UGM</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-center">
+                <div>
+                  <p className="font-bold text-slate-800">Vaca Adulta (&gt;24 meses)</p>
+                  <p className="text-[11px] text-slate-500">Factor base de referencia estándar</p>
+                </div>
+                <span className="font-mono font-bold text-teal-700 text-sm">1.0 UGM</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-center">
+                <div>
+                  <p className="font-bold text-slate-800">Vaquilla / Novillo (12 - 24 meses)</p>
+                  <p className="text-[11px] text-slate-500">Ganado en crecimiento</p>
+                </div>
+                <span className="font-mono font-bold text-teal-700 text-sm">0.7 UGM</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-center">
+                <div>
+                  <p className="font-bold text-slate-800">Ternero / Cría (&lt;12 meses)</p>
+                  <p className="text-[11px] text-slate-500">Lactantes o destetes</p>
+                </div>
+                <span className="font-mono font-bold text-teal-700 text-sm">0.4 UGM</span>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-emerald-900">Total UGM Global del Sistema:</p>
+                <p className="text-[11px] text-emerald-700">Equivalencia forrajera consolidada</p>
+              </div>
+              <span className="text-xl font-black text-emerald-800 font-mono">{kpis.totalUGM} UGM</span>
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                onClick={() => { setShowUgmModal(false); navigate('/animals'); }}
+                className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl transition-all inline-flex items-center gap-1.5"
+              >
+                <span>Ver todos los animales</span>
+                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Banner Principal ─────────────────────────────────────────── */}
       <div className="rounded-2xl bg-gradient-to-r from-[#012d1d] via-[#0b4d34] to-[#125c40] p-6 text-white shadow-xl relative overflow-hidden animate-fade-in">
         <div className="absolute right-0 top-0 w-96 h-96 bg-emerald-400/10 rounded-full blur-3xl pointer-events-none"></div>
         <div className="absolute -left-8 -bottom-8 w-48 h-48 bg-teal-400/5 rounded-full blur-2xl pointer-events-none"></div>
@@ -130,7 +220,7 @@ const Dashboard = () => {
             )}
           </div>
           <div className="flex items-center gap-3">
-            <div className="bg-emerald-950/60 border border-emerald-700/50 px-4 py-2 rounded-xl text-center">
+            <div className="bg-emerald-950/60 border border-emerald-700/50 px-4 py-2 rounded-xl text-center shadow-inner">
               <p className="text-[11px] text-emerald-300 uppercase font-bold tracking-wider">Densidad Leche</p>
               <p className="text-lg font-black text-white">1.032 kg/L</p>
             </div>
@@ -147,7 +237,31 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* ── KPI Grid ─────────────────────────────────────── */}
+      {/* ── Banner Alerta Bioseguridad / Sanitaria ─────────── */}
+      {!loading && kpis.alertasMedicas > 0 && (
+        <div className="bg-rose-50 border-l-4 border-rose-600 p-4 rounded-xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-rose-600 text-2xl" style={{ fontVariationSettings: "'FILL' 1" }}>emergency</span>
+            </div>
+            <div>
+              <h4 className="font-bold text-rose-900 text-sm">Alerta Sanitaria y de Bioseguridad IPSA Activa</h4>
+              <p className="text-xs text-rose-700">Se han detectado {kpis.alertasMedicas} casos clínicos en las últimas 72 horas. Verifique animales en cuarentena o retiro lácteo.</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => navigate('/animals?estado=Enferma')}
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl transition-colors shadow-sm inline-flex items-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-[16px]">healing</span>
+              Ver {kpis.alertasMedicas} Casos Activos
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── KPI Grid con Drill-Down Interactivo ────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {loading ? (
           [1,2,3,4].map(i => <KpiSkeleton key={i} />)
@@ -156,22 +270,26 @@ const Dashboard = () => {
             <KpiCard
               label="Total Fincas"
               value={String(kpis.totalFincas)}
-              sub="Propiedades registradas"
+              sub="Ver mapa de propiedades"
               icon="landscape"
               colorClass="text-emerald-800"
-              borderClass="border-emerald-100"
+              borderClass="border-emerald-100 hover:border-emerald-300"
               bgIconClass="bg-emerald-100"
               delay="delay-75"
+              onClick={() => navigate('/farms')}
+              badge="GPS"
             />
             <KpiCard
-              label="Ganado / UGM"
+              label="Censo / UGM"
               value={`${kpis.totalVacas} cab`}
-              sub={`${kpis.totalUGM} UGM Totales`}
+              sub={`${kpis.totalUGM} UGM · Ver desglose`}
               icon="pets"
               colorClass="text-teal-700"
-              borderClass="border-teal-100"
+              borderClass="border-teal-100 hover:border-teal-300"
               bgIconClass="bg-teal-100"
               delay="delay-150"
+              onClick={() => setShowUgmModal(true)}
+              badge="FAO"
             />
             <KpiCard
               label="Producción Hoy"
@@ -179,19 +297,27 @@ const Dashboard = () => {
               sub={`${kpis.produccionHoyKg} kg · ${kpis.promedioLitrosVaca} L/vaca`}
               icon="water_drop"
               colorClass="text-blue-700"
-              borderClass="border-blue-100"
+              borderClass="border-blue-100 hover:border-blue-300"
               bgIconClass="bg-blue-100"
               delay="delay-225"
+              onClick={() => navigate('/reports')}
+              badge="Ordeño"
             />
-            <div className={`bg-white rounded-2xl p-5 shadow-sm border ${kpis.alertasMedicas > 0 ? 'border-rose-200 ring-2 ring-rose-100' : 'border-slate-100'} flex items-center justify-between hover:shadow-md card-hover-effect animate-slide-up delay-300`}>
+            <div
+              onClick={() => navigate('/animals?estado=Enferma')}
+              className={`bg-white rounded-2xl p-5 shadow-sm border ${kpis.alertasMedicas > 0 ? 'border-rose-200 ring-2 ring-rose-100 hover:border-rose-300' : 'border-slate-100 hover:border-slate-300'} flex items-center justify-between hover:shadow-md card-hover-effect animate-slide-up delay-300 cursor-pointer group`}
+            >
               <div>
-                <p className="text-xs font-bold text-rose-700 uppercase tracking-wider mb-1">Alertas Sanitarias</p>
-                <h3 className={`text-2xl font-black ${kpis.alertasMedicas > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                <p className="text-xs font-bold text-rose-700 uppercase tracking-wider mb-1">Alertas Médicas</p>
+                <h3 className={`text-2xl font-black ${kpis.alertasMedicas > 0 ? 'text-rose-600' : 'text-slate-400'} group-hover:translate-x-1 transition-transform`}>
                   {kpis.alertasMedicas}
                 </h3>
-                <p className="text-xs text-rose-600 font-medium mt-1">Casos clínicos activos (72h)</p>
+                <p className="text-xs text-rose-600 font-medium mt-1 flex items-center gap-1">
+                  Filtrar en panel de ganado
+                  <span className="material-symbols-outlined text-[14px] opacity-0 group-hover:opacity-100 transition-opacity">arrow_forward</span>
+                </p>
               </div>
-              <div className={`w-12 h-12 rounded-xl ${kpis.alertasMedicas > 0 ? 'bg-rose-100' : 'bg-slate-100'} flex items-center justify-center`}>
+              <div className={`w-12 h-12 rounded-xl ${kpis.alertasMedicas > 0 ? 'bg-rose-100' : 'bg-slate-100'} flex items-center justify-center group-hover:scale-110 transition-transform`}>
                 <span className={`material-symbols-outlined text-2xl ${kpis.alertasMedicas > 0 ? 'text-rose-600' : 'text-slate-400'}`} style={{ fontVariationSettings: "'FILL' 1" }}>
                   {kpis.alertasMedicas > 0 ? 'warning' : 'check_circle'}
                 </span>
@@ -201,7 +327,7 @@ const Dashboard = () => {
         )}
       </div>
 
-      {/* ── Tendencia + Tabla Fincas ─────────────────────── */}
+      {/* ── Tendencia + Simulador Financiero ─────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         {/* Tendencia semanal */}
@@ -264,12 +390,23 @@ const Dashboard = () => {
                   calculate
                 </span>
                 <h3 className="font-bold text-lg text-white" style={{ fontFamily: 'Outfit, sans-serif' }}>
-                  Simulador Financiero &amp; Alimento
+                  Simulador de Rentabilidad
                 </h3>
               </div>
-              <span className="text-[10px] font-extrabold px-2.5 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 rounded-full uppercase tracking-wider">
-                Herramienta Zootécnica
-              </span>
+              <div className="flex items-center gap-1 bg-white/10 p-0.5 rounded-lg border border-white/15">
+                <button
+                  onClick={() => setMoneda('USD')}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${moneda === 'USD' ? 'bg-emerald-500 text-white' : 'text-emerald-300/70 hover:text-white'}`}
+                >
+                  USD
+                </button>
+                <button
+                  onClick={() => setMoneda('NIO')}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${moneda === 'NIO' ? 'bg-emerald-500 text-white' : 'text-emerald-300/70 hover:text-white'}`}
+                >
+                  NIO
+                </button>
+              </div>
             </div>
 
             <p className="text-xs text-emerald-100/70 mb-4">
@@ -279,10 +416,10 @@ const Dashboard = () => {
             {/* Input Precio por Litro */}
             <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-xl border border-white/15 mb-4">
               <label className="block text-[11px] font-extrabold text-emerald-300 uppercase tracking-wider mb-1">
-                Precio de Leche ($ / Litro)
+                Precio de Leche ({currencySymbol} / Litro)
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-lg font-extrabold text-emerald-400">$</span>
+                <span className="text-lg font-extrabold text-emerald-400">{currencySymbol}</span>
                 <input
                   type="number"
                   step="0.01"
@@ -298,25 +435,38 @@ const Dashboard = () => {
               <div className="bg-slate-950/40 p-3 rounded-xl border border-white/10">
                 <p className="text-[10px] font-bold text-slate-400 uppercase">Ingreso Diario Leche</p>
                 <p className="text-xl font-black text-emerald-400 mt-1">
-                  ${(kpis.produccionHoyLitros * precioLitro).toFixed(2)}
+                  {currencySymbol}{(kpis.produccionHoyLitros * precioLitro).toFixed(2)}
                 </p>
-                <p className="text-[10px] text-emerald-200/60 mt-0.5">{kpis.produccionHoyLitros} Litros recolectados</p>
+                <p className="text-[10px] text-emerald-200/60 mt-0.5">{kpis.produccionHoyLitros} L recolectados</p>
               </div>
 
               <div className="bg-slate-950/40 p-3 rounded-xl border border-white/10">
                 <p className="text-[10px] font-bold text-slate-400 uppercase">Ingreso Mensual (30d)</p>
                 <p className="text-xl font-black text-teal-300 mt-1">
-                  ${(kpis.produccionHoyLitros * precioLitro * 30).toFixed(2)}
+                  {currencySymbol}{(kpis.produccionHoyLitros * precioLitro * 30).toFixed(2)}
                 </p>
                 <p className="text-[10px] text-teal-200/60 mt-0.5">Proyección sostenida</p>
               </div>
             </div>
 
+            {/* Impacto por Retiro de Medicamento */}
+            {kpis.alertasMedicas > 0 && (
+              <div className="mt-3 p-2.5 bg-rose-500/20 border border-rose-500/30 rounded-xl text-xs flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-bold text-rose-300">Descarte Sanitario Estimado (Día):</p>
+                  <p className="text-[10px] text-rose-200/70">{kpis.alertasMedicas} vaca(s) bajo tratamiento</p>
+                </div>
+                <span className="font-mono font-bold text-rose-300">
+                  -{currencySymbol}{perdidaRetiroEstimada}
+                </span>
+              </div>
+            )}
+
             {/* Requerimiento de Materia Seca */}
-            <div className="mt-4 p-3 bg-emerald-500/10 rounded-xl border border-emerald-400/20 flex items-center justify-between text-xs">
+            <div className="mt-3 p-3 bg-emerald-500/10 rounded-xl border border-emerald-400/20 flex items-center justify-between text-xs">
               <div>
                 <p className="font-bold text-emerald-200">Consumo Diario Materia Seca (MS):</p>
-                <p className="text-[11px] text-emerald-300/70">Calculado al 3% del peso vivo por UGM</p>
+                <p className="text-[11px] text-emerald-300/70">Calculado al 3% peso vivo por UGM</p>
               </div>
               <span className="text-base font-black text-emerald-300 bg-emerald-950/80 px-3 py-1 rounded-lg border border-emerald-400/30">
                 {(kpis.totalUGM * 450 * 0.03).toFixed(1)} kg MS/día

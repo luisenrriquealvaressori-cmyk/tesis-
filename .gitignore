@@ -9,8 +9,11 @@
 # Build & Output directories
 bin/
 obj/
+**/bin/
+**/obj/
 Debug/
 Release/
+.dotnet_temp/
 
 # Node & Frontend dependencies
 node_modules/

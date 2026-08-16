@@ -48,6 +48,7 @@ const FarmersManagement = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
+  const [selectedMunicipio, setSelectedMunicipio] = useState('ALL');
   const { exportToCSV, exporting } = useExport();
 
   // Reset password modal
@@ -72,11 +73,18 @@ const FarmersManagement = () => {
     load();
   }, []);
 
-  const filtered = ganaderos.filter(g =>
-    g.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    g.telefono?.includes(searchTerm) ||
-    g.municipio?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const municipiosUnicos = Array.from(
+    new Set(ganaderos.map((g) => g.municipio).filter(Boolean))
+  ).sort() as string[];
+
+  const filtered = ganaderos.filter((g) => {
+    const matchSearch =
+      g.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      g.telefono?.includes(searchTerm) ||
+      g.municipio?.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchMun = selectedMunicipio === 'ALL' || g.municipio === selectedMunicipio;
+    return matchSearch && matchMun;
+  });
   
   const totalPages = Math.ceil(filtered.length / ROWS_PER_PAGE);
   const paginated = filtered.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE);
@@ -122,6 +130,9 @@ const FarmersManagement = () => {
     }
   };
 
+  const totalFincasPadron = ganaderos.reduce((acc, g) => acc + (g.totalFincas || 0), 0);
+  const totalGanadoPadron = ganaderos.reduce((acc, g) => acc + (g.totalAnimales || 0), 0);
+
   return (
     <div className="flex flex-col gap-5 animate-fade-in">
       {/* ── Header ───────────────────────────────────────── */}
@@ -132,16 +143,27 @@ const FarmersManagement = () => {
             Padrón de Ganaderos
           </h2>
           <p className="text-slate-500 text-sm mt-0.5">
-            {loading ? 'Cargando padrón...' : `${ganaderos.length} productor${ganaderos.length !== 1 ? 'es' : ''} registrado${ganaderos.length !== 1 ? 's' : ''}`}
+            {loading ? 'Cargando padrón...' : `${ganaderos.length} productores registrados · ${totalFincasPadron} fincas · ${totalGanadoPadron} cabezas`}
           </p>
         </div>
         
-        <div className="flex items-center gap-3 w-full md:w-auto">
-          <div className="relative flex-1 md:w-72">
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          {municipiosUnicos.length > 1 && (
+            <select
+              value={selectedMunicipio}
+              onChange={(e) => { setSelectedMunicipio(e.target.value); setPage(1); }}
+              className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="ALL">Todos los Municipios</option>
+              {municipiosUnicos.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+          )}
+
+          <div className="relative flex-1 md:w-64">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[20px]">search</span>
             <input
               type="text"
-              placeholder="Buscar por nombre, municipio..."
+              placeholder="Buscar por nombre, teléfono..."
               value={searchTerm}
               onChange={(e) => handleSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
@@ -153,7 +175,7 @@ const FarmersManagement = () => {
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed shadow-sm"
           >
             <span className="material-symbols-outlined text-[18px]">{exporting ? 'sync' : 'download'}</span>
-            {exporting ? 'Exportando...' : `Exportar CSV (${filtered.length})`}
+            {exporting ? 'Exportando...' : `CSV (${filtered.length})`}
           </button>
         </div>
       </div>
@@ -165,7 +187,7 @@ const FarmersManagement = () => {
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-xs sticky top-0 z-10 backdrop-blur bg-slate-50/95 shadow-sm">
                 <th className="py-3 px-4">Ganadero</th>
-                <th className="py-3 px-4">Teléfono</th>
+                <th className="py-3 px-4">Contacto Directo</th>
                 <th className="py-3 px-4">Municipio / Comarca</th>
                 <th className="py-3 px-4 text-center">Fincas</th>
                 <th className="py-3 px-4 text-center">Ganado</th>
@@ -181,9 +203,9 @@ const FarmersManagement = () => {
                   <td colSpan={isAdmin ? 7 : 6} className="py-14 text-center">
                     <span className="material-symbols-outlined text-slate-300 text-5xl block mb-2">person_search</span>
                     <p className="text-slate-400 italic text-sm">No se encontraron ganaderos que coincidan.</p>
-                    {searchTerm && (
-                      <button onClick={() => handleSearch('')} className="mt-2 text-emerald-600 text-xs hover:underline">
-                        Limpiar búsqueda
+                    {(searchTerm || selectedMunicipio !== 'ALL') && (
+                      <button onClick={() => { handleSearch(''); setSelectedMunicipio('ALL'); }} className="mt-2 text-emerald-600 text-xs hover:underline">
+                        Limpiar todos los filtros
                       </button>
                     )}
                   </td>
@@ -202,7 +224,22 @@ const FarmersManagement = () => {
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-700 font-semibold tabular-nums">{g.telefono || '—'}</td>
+                    <td className="py-3.5 px-4 text-slate-700 font-semibold tabular-nums">
+                      <div className="flex items-center gap-2">
+                        <span>{g.telefono || '—'}</span>
+                        {g.telefono && (
+                          <a
+                            href={`https://wa.me/505${g.telefono.replace(/\D/g, '')}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-emerald-600 hover:text-emerald-700 hover:scale-110 transition-transform"
+                            title="Enviar WhatsApp"
+                          >
+                            <span className="material-symbols-outlined text-base">chat</span>
+                          </a>
+                        )}
+                      </div>
+                    </td>
                     <td className="py-3.5 px-4 text-slate-600">
                       {g.municipio}{g.comarca ? <span className="text-slate-400"> · {g.comarca}</span> : ''}
                     </td>

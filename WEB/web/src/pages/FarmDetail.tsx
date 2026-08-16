@@ -92,14 +92,27 @@ const FarmDetail = () => {
               {' · '}{detalle.municipio}{detalle.comarca ? ` · ${detalle.comarca}` : ''}
               {' · '}<span className="font-mono">{detalle.ganaderoTelefono}</span>
             </p>
-            {detalle.latitud !== 0 && (
-              <a href={`https://www.google.com/maps?q=${detalle.latitud},${detalle.longitud}`}
-                target="_blank" rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-white mt-1.5">
-                <span className="material-symbols-outlined text-[14px]" style={{ fontVariationSettings: "'FILL' 1" }}>location_on</span>
-                {detalle.latitud?.toFixed(4)}, {detalle.longitud?.toFixed(4)}
-              </a>
-            )}
+            <div className="flex flex-wrap items-center gap-3 mt-2">
+              {detalle.latitud !== 0 && (
+                <a href={`https://www.google.com/maps?q=${detalle.latitud},${detalle.longitud}`}
+                  target="_blank" rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-white bg-white/10 px-2.5 py-1 rounded-lg">
+                  <span className="material-symbols-outlined text-[14px]" style={{ fontVariationSettings: "'FILL' 1" }}>location_on</span>
+                  {detalle.latitud?.toFixed(4)}, {detalle.longitud?.toFixed(4)}
+                </a>
+              )}
+              {detalle.ganaderoTelefono && detalle.ganaderoTelefono !== '—' && (
+                <a
+                  href={`https://wa.me/505${detalle.ganaderoTelefono.replace(/\D/g, '')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs text-emerald-950 font-bold bg-emerald-400 hover:bg-emerald-300 px-3 py-1 rounded-lg transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]">chat</span>
+                  WhatsApp Ganadero
+                </a>
+              )}
+            </div>
           </div>
         </div>
       </div>

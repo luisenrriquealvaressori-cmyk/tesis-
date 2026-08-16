@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import '../data/local_database.dart';
+import '../services/draft_storage_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   String? _token;
@@ -51,9 +52,10 @@ class AuthProvider extends ChangeNotifier {
 
         // CRÍTICO: Si el usuario que inicia sesión es diferente al que
         // tenía sesión anterior, limpiar todos los datos locales SQLite
-        // para evitar que un ganadero vea datos de otro.
+        // y borradores para evitar que un ganadero vea datos de otro.
         if (prevUsuarioId != null && prevUsuarioId != nuevoUsuarioId) {
           await LocalDatabase.instance.clearUserData();
+          await DraftStorageService.instance.clearAllDrafts();
         }
 
         _token = data['token'];
@@ -137,9 +139,10 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    // Limpiar datos operativos del SQLite local antes de cerrar sesión.
+    // Limpiar datos operativos del SQLite local y borradores antes de cerrar sesión.
     // Garantiza que el siguiente usuario que ingrese no vea datos ajenos.
     await LocalDatabase.instance.clearUserData();
+    await DraftStorageService.instance.clearAllDrafts();
 
     _token = null;
     _usuarioId = null;

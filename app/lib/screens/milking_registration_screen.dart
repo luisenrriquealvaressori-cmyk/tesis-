@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../data/local_database.dart';
@@ -18,6 +19,7 @@ class _MilkingRegistrationScreenState
     extends State<MilkingRegistrationScreen> {
   // Jornada: 1=AM, 2=PM (igual que la BD)
   int _jornada = 1;
+  bool _apoyoTernero = true; // Ajuste biológico tropical nicaragüense (+1.75 L)
 
   List<Map<String, dynamic>> _animales = [];
   // Set con IDs de animales en período de retiro de leche por medicamentos
@@ -59,10 +61,10 @@ class _MilkingRegistrationScreenState
           baseColor: Colors.grey.shade300,
           highlightColor: Colors.grey.shade100,
           child: Container(
-            height: 72,
+            height: 90,
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(16),
             ),
           ),
         ),
@@ -81,7 +83,7 @@ class _MilkingRegistrationScreenState
 
       // Solo hembras (sexo=1) pueden producir leche
       final todos = await LocalDatabase.instance.getAnimalesByFinca(fincaId);
-      final hembras = todos.where((a) => (a['sexo'] as int) == 1).toList();
+      final hembras = todos.where((a) => (a['sexo'] as int) == 1 || a['sexo'] == 'Hembra').toList();
 
       // Crear un controller por cada animal hembra
       for (final animal in hembras) {
@@ -102,28 +104,46 @@ class _MilkingRegistrationScreenState
 
   Future<void> _loadDraft() async {
     final draft = await DraftStorageService.instance.getDraft('milking_registration');
-    if (draft != null && draft['values'] is Map) {
-      final values = Map<String, dynamic>.from(draft['values']);
-      values.forEach((id, val) {
-        if (_controllers.containsKey(id)) {
-          _controllers[id]!.text = val.toString();
-        }
-      });
+    if (draft != null) {
+      final registros = draft['registros'] as Map<String, dynamic>?;
+      if (registros != null) {
+        registros.forEach((animalId, litros) {
+          if (_controllers.containsKey(animalId)) {
+            _controllers[animalId]!.text = litros.toString();
+          }
+        });
+      }
+      if (draft['jornada'] != null) {
+        _jornada = draft['jornada'] as int;
+      }
+      if (draft['apoyo_ternero'] != null) {
+        _apoyoTernero = draft['apoyo_ternero'] as bool;
+      }
+      if (mounted) setState(() {});
     }
   }
 
   Future<void> _saveCurrentDraft() async {
-    final values = <String, String>{};
-    _controllers.forEach((id, c) {
-      if (c.text.isNotEmpty) values[id] = c.text;
-    });
-    if (values.isNotEmpty) {
-      await DraftStorageService.instance.saveDraft('milking_registration', {'values': values});
+    final draftData = <String, String>{};
+    for (final entry in _controllers.entries) {
+      final text = entry.value.text.trim();
+      if (text.isNotEmpty && (double.tryParse(text.replaceAll(',', '.')) ?? 0) > 0) {
+        draftData[entry.key] = text;
+      }
     }
+    if (draftData.isEmpty) return;
+
+    await DraftStorageService.instance.saveDraft('milking_registration', {
+      'jornada': _jornada,
+      'apoyo_ternero': _apoyoTernero,
+      'registros': draftData,
+      'saved_at': DateTime.now().toIso8601String(),
+    });
   }
 
   bool _isFormDirty() {
-    return _controllers.values.any((c) => c.text.trim().isNotEmpty);
+    return _controllers.values.any((c) =>
+        c.text.trim().isNotEmpty && (double.tryParse(c.text.replaceAll(',', '.')) ?? 0) > 0);
   }
 
   Future<bool> _confirmDiscardOrSaveDraft() async {
@@ -132,8 +152,10 @@ class _MilkingRegistrationScreenState
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('¿Desea salir?'),
-        content: const Text('Tiene registros de ordeño ingresados. ¿Qué desea hacer con su borrador?'),
+        title: const Text('¿Desea salir del ordeño?'),
+        content: const Text(
+          'Tienes datos de ordeño ingresados. ¿Deseas guardar un borrador para continuar luego o descartar?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop('discard'),
@@ -148,7 +170,7 @@ class _MilkingRegistrationScreenState
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop('cancel'),
-            child: const Text('Continuar editando'),
+            child: const Text('Continuar en ordeño'),
           ),
         ],
       ),
@@ -157,65 +179,43 @@ class _MilkingRegistrationScreenState
     if (result == 'discard') {
       await DraftStorageService.instance.clearDraft('milking_registration');
       return true;
-    } else if (result == 'save') {
-      return true;
     }
-    return false;
+    return result == 'save';
   }
 
   double _calcularTotalLitros() {
     double total = 0.0;
-    for (final controller in _controllers.values) {
-      total += double.tryParse(controller.text.trim()) ?? 0.0;
+    for (final c in _controllers.values) {
+      final v = double.tryParse(c.text.replaceAll(',', '.').trim()) ?? 0.0;
+      total += v;
     }
     return total;
   }
 
-  Future<void> _guardarProduccion() async {
-    // Validar valores numéricos erróneos o fuera de límites biológicos reales (> 60L por ordeño)
-    for (final entry in _controllers.entries) {
-      final text = entry.value.text.trim();
-      if (text.isNotEmpty) {
-        final val = double.tryParse(text);
-        if (val == null || val < 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Ingresa un valor numérico válido para la producción de leche'),
-              backgroundColor: Colors.red,
-            ),
-          );
-          return;
-        }
-        if (val > 60.0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('El valor ingresado supera el límite biológico real (máximo 60 L por ordeño)'),
-              backgroundColor: Colors.red,
-            ),
-          );
-          return;
-        }
-      }
-    }
+  int _contarVacasConLitros() {
+    return _controllers.values.where((c) {
+      final v = double.tryParse(c.text.replaceAll(',', '.').trim()) ?? 0.0;
+      return v > 0;
+    }).length;
+  }
 
-    // Verificar que al menos un animal tenga litros > 0
+  Future<void> _guardarProduccion() async {
     final registros = _animales.where((a) {
       final id = a['id'] as String;
-      final litros = double.tryParse(_controllers[id]?.text ?? '') ?? 0.0;
+      final litros = double.tryParse(_controllers[id]?.text.replaceAll(',', '.').trim() ?? '') ?? 0.0;
       return litros > 0;
     }).toList();
 
     if (registros.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Ingresa la producción de al menos un animal (litros mayor a 0)'),
+          content: Text('Ingresa la producción de al menos una vaca (litros mayor a 0)'),
           backgroundColor: Colors.orange,
         ),
       );
       return;
     }
 
-    // Verificar si se incluyeron vacas en retiro de leche y advertir
     final vacasRetiroIngresadas = registros
         .where((a) => _animalesEnRetiroIds.contains(a['id'] as String))
         .toList();
@@ -228,12 +228,12 @@ class _MilkingRegistrationScreenState
             children: [
               Icon(Icons.warning_amber_rounded, color: Colors.red),
               SizedBox(width: 8),
-              Text('⚠️ Alerta de Leche de Descarte'),
+              Text('⚠️ Alerta de Retiro Sanitario'),
             ],
           ),
           content: Text(
-            'Has ingresado producción para ${vacasRetiroIngresadas.length} vaca(s) bajo tratamiento médico (retiro sanitario por medicamentos).\n\n'
-            '¿Deseas registrar esta producción? Recuerda que esta leche debe ser descartada y NO mezclarse en el tanque de comercialización.',
+            'Has ingresado producción para ${vacasRetiroIngresadas.length} vaca(s) bajo tratamiento médico.\n\n'
+            '¿Deseas registrar esta producción? Recuerda que esta leche debe ser descartada y NO comercializarse.',
           ),
           actions: [
             TextButton(
@@ -243,7 +243,7 @@ class _MilkingRegistrationScreenState
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Confirmar y Registrar', style: TextStyle(color: Colors.white)),
+              child: const Text('Confirmar y Guardar', style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
@@ -258,7 +258,7 @@ class _MilkingRegistrationScreenState
 
       for (final animal in registros) {
         final id = animal['id'] as String;
-        final litros = double.parse(_controllers[id]!.text);
+        final litros = double.parse(_controllers[id]!.text.replaceAll(',', '.').trim());
         await LocalDatabase.instance.insertProduccionLeche({
           'id': _uuid.v4(),
           'animal_id': id,
@@ -278,13 +278,12 @@ class _MilkingRegistrationScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '✅ Producción guardada: ${totalLitros.toStringAsFixed(1)} L ($totalKg kg) en ${registros.length} animales',
+              '✅ Producción registrada: ${totalLitros.toStringAsFixed(1)} L ($totalKg kg) en ${registros.length} vacas',
             ),
             backgroundColor: Colors.green,
           ),
         );
 
-        // Limpiar campos y borrador después de guardar
         for (final c in _controllers.values) {
           c.clear();
         }
@@ -302,10 +301,30 @@ class _MilkingRegistrationScreenState
     }
   }
 
+  void _incrementVolume(String animalId, double delta) {
+    HapticFeedback.selectionClick();
+    final c = _controllers[animalId];
+    if (c == null) return;
+    final current = double.tryParse(c.text.replaceAll(',', '.').trim()) ?? 0.0;
+    final updated = (current + delta).clamp(0.0, 99.0);
+    c.text = updated == 0.0 ? '' : updated.toStringAsFixed(1);
+    setState(() {});
+  }
+
+  void _setVolumePreset(String animalId, double value) {
+    HapticFeedback.lightImpact();
+    final c = _controllers[animalId];
+    if (c == null) return;
+    c.text = value.toStringAsFixed(1);
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final totalLitros = _calcularTotalLitros();
     final totalKg = (totalLitros * 1.032).toStringAsFixed(1);
+    final vacasOrdeñadas = _contarVacasConLitros();
+    final totalBiologico = totalLitros + (_apoyoTernero ? vacasOrdeñadas * 1.75 : 0.0);
 
     return PopScope(
       canPop: false,
@@ -319,7 +338,7 @@ class _MilkingRegistrationScreenState
       child: Scaffold(
         appBar: AppBar(
           leading: IconButton(
-            icon: const Icon(Icons.agriculture),
+            icon: const Icon(Icons.arrow_back),
             onPressed: () async {
               final shouldLeave = await _confirmDiscardOrSaveDraft();
               if (shouldLeave && context.mounted) {
@@ -327,407 +346,479 @@ class _MilkingRegistrationScreenState
               }
             },
           ),
-          title: const Text('Ordeño Diario KPI',
+          title: const Text('Ordeño Veloz de Campo',
               style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.qr_code_scanner),
-            tooltip: 'Escanear arete',
-            onPressed: () async {
-              final scannedTag = await context.push<String>('/qr_scanner');
-              if (scannedTag != null && scannedTag.isNotEmpty) {
-                setState(() {
-                  _searchController.text = scannedTag;
-                  _filterTag = scannedTag.toLowerCase();
-                });
-              }
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.cloud_done, color: Colors.green),
-            onPressed: () => context.push('/sync'),
-          ),
-        ],
-      ),
-      body: _isLoading
-          ? _buildShimmerLoading()
-          : SafeArea(
-              child: Column(
-                children: [
-                  // Selector de Jornada AM/PM y Resumen en vivo
-                  Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Column(
-                      children: [
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerLowest,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .outlineVariant,
-                                width: 2),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => setState(() => _jornada = 1),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: _jornada == 1
-                                          ? Theme.of(context)
-                                              .colorScheme
-                                              .primaryContainer
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(Icons.light_mode,
-                                            color: _jornada == 1
-                                                ? Colors.white
-                                                : Theme.of(context)
-                                                    .colorScheme
-                                                    .onSurfaceVariant),
-                                        const SizedBox(width: 8),
-                                        Text('Jornada AM',
-                                            style: TextStyle(
-                                                color: _jornada == 1
-                                                    ? Colors.white
-                                                    : Theme.of(context)
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                                fontWeight: FontWeight.bold)),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => setState(() => _jornada = 2),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: _jornada == 2
-                                          ? Theme.of(context)
-                                              .colorScheme
-                                              .primaryContainer
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(Icons.dark_mode,
-                                            color: _jornada == 2
-                                                ? Colors.white
-                                                : Theme.of(context)
-                                                    .colorScheme
-                                                    .onSurfaceVariant),
-                                        const SizedBox(width: 8),
-                                        Text('Jornada PM',
-                                            style: TextStyle(
-                                                color: _jornada == 2
-                                                    ? Colors.white
-                                                    : Theme.of(context)
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                                fontWeight: FontWeight.bold)),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Barra resumen en vivo (Litros + Kg + Retiro)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Theme.of(context).colorScheme.primaryContainer),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('TOTAL REGISTRADO', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
-                                  Text(
-                                    '${totalLitros.toStringAsFixed(1)} L  ($totalKg kg)',
-                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF1B4332)),
-                                  ),
-                                ],
-                              ),
-                              if (_animalesEnRetiroIds.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.amber.shade100,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: Colors.amber.shade800),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(Icons.warning, color: Colors.amber, size: 14),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '${_animalesEnRetiroIds.length} en Retiro',
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Buscador rápido y Filtros por Lote
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _searchController,
-                                onChanged: (v) => setState(() => _filterTag = v.trim().toLowerCase()),
-                                decoration: InputDecoration(
-                                  hintText: 'Buscar por arete / tag...',
-                                  prefixIcon: const Icon(Icons.search, size: 18),
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                ),
-                              ),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.qr_code_scanner),
+              tooltip: 'Escanear arete',
+              onPressed: () async {
+                final scannedTag = await context.push<String>('/qr_scanner');
+                if (scannedTag != null && scannedTag.isNotEmpty) {
+                  setState(() {
+                    _searchController.text = scannedTag;
+                    _filterTag = scannedTag.toLowerCase();
+                  });
+                }
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.cloud_done, color: Colors.green),
+              onPressed: () => context.push('/sync'),
+            ),
+          ],
+        ),
+        body: _isLoading
+            ? _buildShimmerLoading()
+            : SafeArea(
+                child: Column(
+                  children: [
+                    // Panel de Configuración y Resumen de Ordeño
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      child: Column(
+                        children: [
+                          // Selector AM / PM
+                          Container(
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: ['Todas', 'Ordeño', 'Retiro'].map((chipLabel) {
-                              final isSel = _selectedFilterChip == chipLabel;
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 6.0),
-                                child: ChoiceChip(
-                                  label: Text(chipLabel, style: TextStyle(fontSize: 12, fontWeight: isSel ? FontWeight.bold : FontWeight.normal)),
-                                  selected: isSel,
-                                  onSelected: (sel) {
-                                    if (sel) setState(() => _selectedFilterChip = chipLabel);
-                                  },
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Lista de animales filtrados
-                  Expanded(
-                    child: Builder(
-                      builder: (context) {
-                        final animalesFiltrados = _animales.where((a) {
-                          final id = (a['identificacion'] as String? ?? '').toLowerCase();
-                          final animalId = a['id'] as String;
-                          final matchesSearch = _filterTag.isEmpty || id.contains(_filterTag);
-                          if (!matchesSearch) return false;
-                          if (_selectedFilterChip == 'Retiro') return _animalesEnRetiroIds.contains(animalId);
-                          if (_selectedFilterChip == 'Ordeño') {
-                            final txt = _controllers[animalId]?.text.trim() ?? '';
-                            return txt.isNotEmpty && (double.tryParse(txt) ?? 0.0) > 0;
-                          }
-                          return true;
-                        }).toList();
-
-                        if (_animales.isEmpty) {
-                          return Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            child: Row(
                               children: [
-                                Icon(Icons.cruelty_free,
-                                    size: 64,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'No hay hembras registradas.',
-                                  style: Theme.of(context).textTheme.bodyLarge,
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: () => setState(() => _jornada = 1),
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: _jornada == 1
+                                            ? const Color(0xFF1B4332)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.light_mode,
+                                              size: 18,
+                                              color: _jornada == 1 ? Colors.white : Colors.grey.shade700),
+                                          const SizedBox(width: 6),
+                                          Text('Jornada AM',
+                                              style: TextStyle(
+                                                  color: _jornada == 1 ? Colors.white : Colors.grey.shade700,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                                Text(
-                                  'Registra animales hembra para comenzar.',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodyMedium
-                                      ?.copyWith(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurfaceVariant),
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: () => setState(() => _jornada = 2),
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: _jornada == 2
+                                            ? const Color(0xFF1B4332)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.dark_mode,
+                                              size: 18,
+                                              color: _jornada == 2 ? Colors.white : Colors.grey.shade700),
+                                          const SizedBox(width: 6),
+                                          Text('Jornada PM',
+                                              style: TextStyle(
+                                                  color: _jornada == 2 ? Colors.white : Colors.grey.shade700,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
-                          );
-                        }
+                          ),
+                          const SizedBox(height: 10),
 
-                        if (animalesFiltrados.isEmpty) {
-                          return const Center(
-                            child: Text('No hay vacas que coincidan con el filtro seleccionado.'),
-                          );
-                        }
+                          // Barra de Resumen en Vivo
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFE8F5E9), Color(0xFFC8E6C9)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: Colors.green.shade300),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('LECHE EN BALDE ($vacasOrdeñadas vacas)',
+                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.green.shade900)),
+                                    Text(
+                                      '${totalLitros.toStringAsFixed(1)} L  ($totalKg kg)',
+                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: Color(0xFF1B4332)),
+                                    ),
+                                  ],
+                                ),
+                                if (_apoyoTernero && vacasOrdeñadas > 0)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.8),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        const Text('BIOLÓGICO REAL', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.teal)),
+                                        Text('${totalBiologico.toStringAsFixed(1)} L', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.teal)),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
 
-                        return ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                          itemCount: animalesFiltrados.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (context, index) {
-                            final animal = animalesFiltrados[index];
-                            final id = animal['id'] as String;
-                            final controller = _controllers[id]!;
-                            final isEnRetiro = _animalesEnRetiroIds.contains(id);
+                          // Switch de Apoyo de Ternero (Doble Propósito)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.child_care, size: 16, color: Colors.teal.shade700),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Ordeño con apoyo de ternero (+1.75 L bio)',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+                                  ),
+                                ],
+                              ),
+                              Switch(
+                                value: _apoyoTernero,
+                                activeColor: const Color(0xFF1B4332),
+                                onChanged: (v) => setState(() => _apoyoTernero = v),
+                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ],
+                          ),
 
-                            return _buildAnimalInput(animal, controller, isEnRetiro);
-                          },
-                        );
-                      },
+                          // Buscador y Chips de Filtro
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchController,
+                                  onChanged: (v) => setState(() => _filterTag = v.trim().toLowerCase()),
+                                  decoration: InputDecoration(
+                                    hintText: 'Buscar arete...',
+                                    prefixIcon: const Icon(Icons.search, size: 18),
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ...['Todas', 'Ordeño', 'Retiro'].map((chipLabel) {
+                                final isSel = _selectedFilterChip == chipLabel;
+                                return Padding(
+                                  padding: const EdgeInsets.only(left: 4.0),
+                                  child: ChoiceChip(
+                                    label: Text(chipLabel, style: TextStyle(fontSize: 11, fontWeight: isSel ? FontWeight.bold : FontWeight.normal)),
+                                    selected: isSel,
+                                    onSelected: (sel) {
+                                      if (sel) setState(() => _selectedFilterChip = chipLabel);
+                                    },
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+
+                    // Lista de vacas con controles táctiles rápidos
+                    Expanded(
+                      child: Builder(
+                        builder: (context) {
+                          final animalesFiltrados = _animales.where((a) {
+                            final id = (a['identificacion'] as String? ?? '').toLowerCase();
+                            final animalId = a['id'] as String;
+                            final matchesSearch = _filterTag.isEmpty || id.contains(_filterTag);
+                            if (!matchesSearch) return false;
+                            if (_selectedFilterChip == 'Retiro') return _animalesEnRetiroIds.contains(animalId);
+                            if (_selectedFilterChip == 'Ordeño') {
+                              final txt = _controllers[animalId]?.text.trim() ?? '';
+                              return txt.isNotEmpty && (double.tryParse(txt) ?? 0.0) > 0;
+                            }
+                            return true;
+                          }).toList();
+
+                          if (_animales.isEmpty) {
+                            return Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.cruelty_free, size: 64, color: Colors.grey.shade400),
+                                  const SizedBox(height: 16),
+                                  const Text('No hay hembras registradas.', style: TextStyle(fontWeight: FontWeight.bold)),
+                                  const Text('Registra animales hembra para habilitar el ordeño.'),
+                                ],
+                              ),
+                            );
+                          }
+
+                          if (animalesFiltrados.isEmpty) {
+                            return const Center(
+                              child: Text('No hay vacas que coincidan con el filtro.'),
+                            );
+                          }
+
+                          return ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                            itemCount: animalesFiltrados.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final animal = animalesFiltrados[index];
+                              final id = animal['id'] as String;
+                              final controller = _controllers[id]!;
+                              final isEnRetiro = _animalesEnRetiroIds.contains(id);
+
+                              return _buildAnimalInput(animal, controller, isEnRetiro);
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _isSaving ? null : _guardarProduccion,
-        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-        icon: _isSaving
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.white),
-              )
-            : const Icon(Icons.save, color: Colors.white),
-        label: Text(
-          _isSaving ? 'Guardando...' : 'Guardar Producción Total (${totalLitros.toStringAsFixed(1)} L)',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _isSaving ? null : _guardarProduccion,
+          backgroundColor: const Color(0xFF1B4332),
+          icon: _isSaving
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Icon(Icons.save, color: Colors.white),
+          label: Text(
+            _isSaving ? 'Guardando...' : 'Guardar Producción (${totalLitros.toStringAsFixed(1)} L)',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+        ),
+        bottomNavigationBar: BottomNavBar(
+          currentIndex: 1,
+          onTap: (index) {
+            if (index == 0) context.go('/dashboard');
+          },
         ),
       ),
-      bottomNavigationBar: BottomNavBar(
-        currentIndex: 1,
-        onTap: (index) {
-          if (index == 0) context.go('/dashboard');
-        },
-      ),
-    ),
-  );
+    );
   }
 
   Widget _buildAnimalInput(
       Map<String, dynamic> animal, TextEditingController controller, bool isEnRetiro) {
+    final animalId = animal['id'] as String;
+    final currentVal = double.tryParse(controller.text.replaceAll(',', '.')) ?? 0.0;
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isEnRetiro ? Colors.red.shade50 : Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(8),
+        color: isEnRetiro ? Colors.red.shade50 : (currentVal > 0 ? Colors.green.shade50.withValues(alpha: 0.5) : Colors.white),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isEnRetiro ? Colors.red.shade400 : Theme.of(context).colorScheme.outlineVariant,
-          width: isEnRetiro ? 1.5 : 1.0,
+          color: isEnRetiro
+              ? Colors.red.shade300
+              : (currentVal > 0 ? Colors.green.shade400 : Colors.grey.shade200),
+          width: currentVal > 0 ? 1.5 : 1.0,
         ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isEnRetiro ? Colors.red.shade100 : Theme.of(context).colorScheme.tertiaryContainer,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              isEnRetiro ? Icons.medical_services : Icons.cruelty_free,
-              color: isEnRetiro ? Colors.red.shade900 : Theme.of(context).colorScheme.onTertiaryContainer,
-            ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: isEnRetiro ? Colors.red.shade100 : Colors.green.shade100,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  isEnRetiro ? Icons.medical_services : Icons.cruelty_free,
+                  size: 20,
+                  color: isEnRetiro ? Colors.red.shade900 : const Color(0xFF1B4332),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      animal['identificacion'] as String,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16),
+                    Row(
+                      children: [
+                        Text(
+                          animal['identificacion'] as String,
+                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                        ),
+                        if (isEnRetiro) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade600,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'RETIRO',
+                              style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    if (isEnRetiro) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade600,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          'RETIRO',
-                          style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
-                        ),
+                    Text(
+                      isEnRetiro ? '⚠️ Bajo Medicamento (Descarte)' : (animal['raza'] ?? 'Bovino'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isEnRetiro ? Colors.red.shade900 : Colors.grey.shade600,
+                        fontWeight: isEnRetiro ? FontWeight.bold : FontWeight.normal,
                       ),
-                    ],
+                    ),
                   ],
                 ),
-                Text(
-                  isEnRetiro ? '⚠️ Bajo Medicamento - Descarte' : '♀ Hembra en Ordeño',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isEnRetiro ? Colors.red.shade900 : Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: isEnRetiro ? FontWeight.w600 : FontWeight.normal,
+              ),
+              SizedBox(
+                width: 105,
+                child: TextFormField(
+                  controller: controller,
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  decoration: InputDecoration(
+                    hintText: '0.0',
+                    suffixText: ' L',
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: isEnRetiro ? Colors.red.shade400 : Colors.grey.shade300),
+                    ),
                   ),
                 ),
+              ),
+            ],
+          ),
+
+          // ── Botones Rápidos de Litraje (Speed-Milking) ────────
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _buildQuickButton(
+                  label: '+0.5L',
+                  onTap: () => _incrementVolume(animalId, 0.5),
+                  color: Colors.teal.shade50,
+                  textColor: Colors.teal.shade800,
+                ),
+                _buildQuickButton(
+                  label: '+1.0L',
+                  onTap: () => _incrementVolume(animalId, 1.0),
+                  color: Colors.teal.shade50,
+                  textColor: Colors.teal.shade800,
+                ),
+                _buildQuickButton(
+                  label: '4.0 L',
+                  onTap: () => _setVolumePreset(animalId, 4.0),
+                  color: Colors.grey.shade100,
+                  textColor: Colors.grey.shade800,
+                ),
+                _buildQuickButton(
+                  label: '6.0 L',
+                  onTap: () => _setVolumePreset(animalId, 6.0),
+                  color: Colors.grey.shade100,
+                  textColor: Colors.grey.shade800,
+                ),
+                _buildQuickButton(
+                  label: '8.0 L',
+                  onTap: () => _setVolumePreset(animalId, 8.0),
+                  color: Colors.grey.shade100,
+                  textColor: Colors.grey.shade800,
+                ),
+                if (currentVal > 0)
+                  _buildQuickButton(
+                    label: 'Borrar',
+                    onTap: () {
+                      controller.clear();
+                      setState(() {});
+                    },
+                    color: Colors.red.shade50,
+                    textColor: Colors.red.shade700,
+                  ),
               ],
             ),
           ),
-          SizedBox(
-            width: 110,
-            child: TextFormField(
-              controller: controller,
-              onChanged: (_) => setState(() {}),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              textAlign: TextAlign.right,
-              decoration: InputDecoration(
-                hintText: '0.0',
-                suffixText: ' L',
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerLowest,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(
-                      color: isEnRetiro ? Colors.red.shade400 : Theme.of(context).colorScheme.outlineVariant),
-                ),
-              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickButton({
+    required String label,
+    required VoidCallback onTap,
+    required Color color,
+    required Color textColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 6.0),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: color == Colors.grey.shade100 ? Colors.grey.shade300 : textColor.withValues(alpha: 0.3)),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: textColor,
             ),
           ),
-        ],
+        ),
       ),
     );
   }

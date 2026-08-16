@@ -110,3 +110,18 @@ $$\text{UGM Total} = \sum (\text{Cantidad por Categoría} \times \text{Factor UG
 - `GET/POST /api/catalogos/enfermedades`: Catálogo de enfermedades y síntomas.
 - `GET/POST /api/catalogos/medicamentos`: Catálogo de medicamentos y tiempo de carencia.
 - `GET /api/catalogos/razas`: Catálogo de razas bovinas.
+
+---
+
+## 🚀 7. Próximas Actualizaciones y Hoja de Ruta (Versión 2.0)
+
+La versión 2.0 incorpora la **tropicalización normativa y operativa para Nicaragua**, detallada exhaustivamente en el archivo de especificaciones:
+➡️ [DOCUMENTACION_PROXIMAS_ACTUALIZACIONES.md](file:///c:/PROYECTOS/PROYECTO%20TESIS/Ganadero/DOCUMENTACION_PROXIMAS_ACTUALIZACIONES.md)
+
+### Principales Ejes de la Versión 2.0:
+1. **Trazabilidad IPSA / SNITB**: Registro de Arete Electrónico Oficial de 14 dígitos (`152 XXXXXXXXXXX`), Guías de Traslado IPSA, Carta de Venta Municipal y foto del Fierro registrado.
+2. **Doble Propósito**: Flag `ordeño_con_ternero` con ajuste biológico (+1.75 L) y cálculo de **Peso Ajustado al Destete a 205 Días**.
+3. **Gestión de Tierras y Clima**: Expresión de áreas en **Manzanas (mz)**, densidad en **UGM/mz**, módulo de **Potreros y Rotación**, y suplementación de verano.
+4. **Nuevos KPIs Zootécnicos**: Intervalo Entre Partos (IEP), Días Abiertos y Tasa de Natalidad (%).
+5. **Innovación UX en Campo**: Modo Sol Intenso (alto contraste), escaneo Bluetooth EID (IoT), dictado por voz y reportes semanales por WhatsApp.
+

@@ -22,6 +22,58 @@ const ReportsPage = () => {
     fetchReportes().then(setData).catch(console.error).finally(() => setLoading(false));
   }, []);
 
+  const exportCensoCSV = () => {
+    if (!data?.censoGanadero) return;
+    const c = data.censoGanadero;
+    const rows = [
+      ['Reporte', 'Censo Ganadero y Distribucion Racial'],
+      ['Fecha Emision', new Date().toLocaleString()],
+      ['Total Hembras', c.totalHembras],
+      ['Total Machos', c.totalMachos],
+      ['Adultos', c.adultos],
+      ['Jovenes', c.jovenes],
+      ['Crias', c.crias],
+      [''],
+      ['Raza', 'Total Animales'],
+      ...c.porRaza.map((r: any) => [r.raza, r.total])
+    ];
+
+    const csvContent = 'data:text/csv;charset=utf-8,' + rows.map(e => e.join(',')).join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `censo_ganadero_${new Date().toISOString().slice(0,10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const exportProduccionCSV = () => {
+    if (!data?.produccionMensual) return;
+    const rows = [
+      ['Reporte', 'Historico de Produccion Lactea'],
+      ['Fecha Emision', new Date().toLocaleString()],
+      ['Mes', 'Litros Totales'],
+      ...data.produccionMensual.map((p: any) => [p.mes, p.litros]),
+      [''],
+      ['Ranking Fincas', 'Ganadero', 'Total Animales', 'Litros Acumulados'],
+      ...(data.rankingFincas || []).map((r: any) => [r.finca, r.ganadero, r.totalAnimales, r.litrosTotales])
+    ];
+
+    const csvContent = 'data:text/csv;charset=utf-8,' + rows.map(e => e.join(',')).join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `produccion_ganadera_${new Date().toISOString().slice(0,10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col gap-6 animate-fade-in">
@@ -37,10 +89,24 @@ const ReportsPage = () => {
   const totalCenso = censo ? censo.totalHembras + censo.totalMachos : 0;
 
   return (
-    <div className="flex flex-col gap-6 animate-fade-in">
+    <div className="flex flex-col gap-6 animate-fade-in print:p-0">
 
-      {/* ── Header ──────────────────────────────────────── */}
-      <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* ── Encabezado Membretado para Impresión ─────────────────── */}
+      <div className="hidden print:block border-b-2 border-emerald-800 pb-4 mb-4">
+        <div className="flex justify-between items-center">
+          <div>
+            <h1 className="text-xl font-black text-emerald-950 uppercase tracking-wide">AgroStats Pro · Informe Ejecutivo Nacional</h1>
+            <p className="text-xs text-slate-600">Sistema Integral de Trazabilidad Bovina y Gestión Zootécnica</p>
+          </div>
+          <div className="text-right text-xs text-slate-500">
+            <p>Fecha de Expedición: <span className="font-bold text-slate-900">{new Date().toLocaleDateString('es-NI', { dateStyle: 'long' })}</span></p>
+            <p>Estado: Documento Certificado</p>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Header Web ──────────────────────────────────────── */}
+      <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
         <div>
           <h2 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
             <span className="material-symbols-outlined text-emerald-600 text-3xl" style={{ fontVariationSettings: "'FILL' 1" }}>trending_up</span>
@@ -48,11 +114,28 @@ const ReportsPage = () => {
           </h2>
           <p className="text-slate-500 text-sm mt-0.5">Análisis consolidado de crecimiento del hato en UGM, producción láctea y sanidad ganadera.</p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-700 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            Actualizado en Tiempo Real
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={exportCensoCSV}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 inline-flex items-center gap-1.5 transition-colors"
+          >
+            <span className="material-symbols-outlined text-base">table_view</span>
+            CSV Censo
+          </button>
+          <button
+            onClick={exportProduccionCSV}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 inline-flex items-center gap-1.5 transition-colors"
+          >
+            <span className="material-symbols-outlined text-base">download</span>
+            CSV Producción
+          </button>
+          <button
+            onClick={handlePrint}
+            className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 shadow-sm inline-flex items-center gap-1.5 transition-colors"
+          >
+            <span className="material-symbols-outlined text-base">print</span>
+            Imprimir Informe
+          </button>
         </div>
       </div>
 

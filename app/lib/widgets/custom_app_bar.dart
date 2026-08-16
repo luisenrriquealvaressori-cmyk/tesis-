@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../providers/sync_provider.dart';
@@ -15,6 +16,60 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.title = 'AgroStats',
   });
 
+  void _showQuickSyncDialog(BuildContext context, SyncProvider syncProvider) {
+    HapticFeedback.mediumImpact();
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (BuildContext ctx) => CupertinoActionSheet(
+        title: Text(
+          'Estado de Sincronización',
+          style: IosTheme.title3.copyWith(fontWeight: FontWeight.w800),
+        ),
+        message: Text(
+          syncProvider.pendingCount > 0
+              ? 'Tienes ${syncProvider.pendingCount} registro(s) locales pendientes de respaldo en la nube.'
+              : 'Todos tus registros están al día con la nube.',
+        ),
+        actions: <CupertinoActionSheetAction>[
+          if (syncProvider.pendingCount > 0 && syncProvider.isServerOnline)
+            CupertinoActionSheetAction(
+              onPressed: () {
+                Navigator.pop(ctx);
+                syncProvider.syncAll();
+              },
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(CupertinoIcons.arrow_2_circlepath, color: IosTheme.systemGreen),
+                  SizedBox(width: 8),
+                  Text('Sincronizar Ahora Mismo', style: TextStyle(fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              context.push('/sync');
+            },
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(CupertinoIcons.cloud_upload_fill, color: IosTheme.systemBlue),
+                SizedBox(width: 8),
+                Text('Abrir Centro de Sincronización'),
+              ],
+            ),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cerrar'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ClipRect(
@@ -22,7 +77,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
         filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.80),
+            color: Colors.white.withValues(alpha: 0.85),
             border: Border(
               bottom: BorderSide(
                 color: Colors.black.withValues(alpha: 0.06),
@@ -69,61 +124,63 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
               ],
             ),
             actions: [
-              // ── Indicador de Sync ─────────────────────────────────────
+              // ── Chip Interactivo de Sync ──────────────────────────────
               Consumer<SyncProvider>(
                 builder: (context, syncProvider, child) {
-                  IconData cloudIcon;
-                  Color iconColor;
+                  final isOnline = syncProvider.isServerOnline;
+                  final count = syncProvider.pendingCount;
 
-                  if (syncProvider.isServerOnline) {
-                    cloudIcon = syncProvider.pendingCount > 0
-                        ? CupertinoIcons.cloud_upload_fill
-                        : CupertinoIcons.cloud_fill;
-                    iconColor = syncProvider.pendingCount > 0
-                        ? IosTheme.systemOrange
-                        : IosTheme.systemGreen;
-                  } else {
-                    cloudIcon = Icons.cloud_off;
+                  Color pillBg;
+                  Color pillBorder;
+                  Color iconColor;
+                  IconData icon;
+
+                  if (!isOnline) {
+                    pillBg = Colors.grey.shade100;
+                    pillBorder = Colors.grey.shade300;
                     iconColor = IosTheme.labelSecondary;
+                    icon = Icons.cloud_off;
+                  } else if (count > 0) {
+                    pillBg = Colors.orange.shade50;
+                    pillBorder = Colors.orange.shade200;
+                    iconColor = IosTheme.systemOrange;
+                    icon = CupertinoIcons.cloud_upload_fill;
+                  } else {
+                    pillBg = Colors.green.shade50;
+                    pillBorder = Colors.green.shade200;
+                    iconColor = IosTheme.systemGreen;
+                    icon = CupertinoIcons.checkmark_seal_fill;
                   }
 
-                  return Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      IconButton(
-                        icon: Icon(cloudIcon, color: iconColor, size: 22),
-                        tooltip: syncProvider.pendingCount > 0
-                            ? '${syncProvider.pendingCount} cambios pendientes'
-                            : 'Sincronización al día',
-                        onPressed: () => context.push('/sync'),
+                  return GestureDetector(
+                    onTap: () => _showQuickSyncDialog(context, syncProvider),
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: pillBg,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: pillBorder, width: 1.2),
                       ),
-                      if (syncProvider.currentState == SyncState.pending &&
-                          syncProvider.pendingCount > 0)
-                        Positioned(
-                          right: 8,
-                          top: 8,
-                          child: Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: const BoxDecoration(
-                              color: IosTheme.systemRed,
-                              shape: BoxShape.circle,
-                            ),
-                            constraints: const BoxConstraints(
-                              minWidth: 16,
-                              minHeight: 16,
-                            ),
-                            child: Text(
-                              '${syncProvider.pendingCount}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, color: iconColor, size: 16),
+                          if (count > 0) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              '+$count',
+                              style: TextStyle(
+                                color: iconColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
                               ),
-                              textAlign: TextAlign.center,
                             ),
-                          ),
-                        ),
-                    ],
+                          ],
+                        ],
+                      ),
+                    ),
                   );
                 },
               ),
@@ -140,7 +197,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                       .join();
 
                   return Padding(
-                    padding: const EdgeInsets.only(right: 12),
+                    padding: const EdgeInsets.only(right: 12, left: 4),
                     child: PopupMenuButton<String>(
                       offset: const Offset(0, 48),
                       shape: RoundedRectangleBorder(
@@ -263,4 +320,3 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
 }
-

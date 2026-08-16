@@ -87,6 +87,7 @@ namespace API.DTOs
         public required string Comarca { get; set; }
         public double Lat { get; set; }
         public double Lng { get; set; }
+        public bool IsDeleted { get; set; } = false;
     }
 
     public class AnimalPushDto
@@ -98,6 +99,7 @@ namespace API.DTOs
         public SexoAnimal Sexo { get; set; }
         public DateTime FechaNacimiento { get; set; }
         public EstadoSalud Estado { get; set; }
+        public bool IsDeleted { get; set; } = false;
     }
 
     public class ProduccionLechePushDto
@@ -107,6 +109,7 @@ namespace API.DTOs
         public DateTime Fecha { get; set; }
         public JornadaOrdeno Jornada { get; set; }
         public decimal VolumenLitros { get; set; }
+        public bool IsDeleted { get; set; } = false;
     }
 
     public class RegistroSaludPushDto
@@ -116,6 +119,7 @@ namespace API.DTOs
         public Guid EnfermedadId { get; set; }
         public DateTime FechaDeteccion { get; set; }
         public string? Observaciones { get; set; }
+        public bool IsDeleted { get; set; } = false;
         
         public List<Guid> SintomasIdsMarcados { get; set; } = new List<Guid>();
         public List<TratamientoPushDto> TratamientosNuevos { get; set; } = new List<TratamientoPushDto>();
@@ -136,20 +140,32 @@ namespace API.DTOs
         public DateTime FechaEvento { get; set; }
         public Guid? ToroId { get; set; }
         public string? Observaciones { get; set; }
+        public bool IsDeleted { get; set; } = false;
+    }
+
+    public class PesajePushDto
+    {
+        public Guid Id { get; set; }
+        public Guid AnimalId { get; set; }
+        public DateTime FechaPesaje { get; set; }
+        public decimal PesoKg { get; set; }
+        public string MetodoPesaje { get; set; } = "Báscula Digital";
+        public string? Observaciones { get; set; }
+        public bool IsDeleted { get; set; } = false;
     }
 
     // =========================================================================
     // DTOs de respuesta: Descarga de datos propios del usuario (Pull User Data)
     // =========================================================================
 
-    /// Respuesta al endpoint GET /api/sync/pull-user-data
-    /// Contiene todos los datos operativos del usuario autenticado.
     public class UserDataPullResponse
     {
         public List<FincaPullDto> Fincas { get; set; } = new();
         public List<AnimalPullDto> Animales { get; set; } = new();
         public List<ProduccionLechePullDto> Produccion { get; set; } = new();
         public List<RegistroReproductivoPullDto> Reproduccion { get; set; } = new();
+        public List<PesajePullDto> Pesajes { get; set; } = new();
+        public List<RegistroSaludPullDto> Salud { get; set; } = new();
     }
 
     public class FincaPullDto
@@ -161,6 +177,7 @@ namespace API.DTOs
         public double Latitud { get; set; }
         public double Longitud { get; set; }
         public DateTime CreatedAt { get; set; }
+        public bool IsDeleted { get; set; }
     }
 
     public class AnimalPullDto
@@ -173,6 +190,7 @@ namespace API.DTOs
         public DateTime FechaNacimiento { get; set; }
         public int Estado { get; set; }
         public DateTime CreatedAt { get; set; }
+        public bool IsDeleted { get; set; }
     }
 
     public class ProduccionLechePullDto
@@ -182,6 +200,7 @@ namespace API.DTOs
         public DateTime Fecha { get; set; }
         public int Jornada { get; set; }
         public decimal VolumenLitros { get; set; }
+        public bool IsDeleted { get; set; }
     }
 
     public class RegistroReproductivoPullDto
@@ -192,9 +211,10 @@ namespace API.DTOs
         public DateTime FechaEvento { get; set; }
         public Guid? ToroId { get; set; }
         public string? Observaciones { get; set; }
+        public bool IsDeleted { get; set; }
     }
 
-    public class PesajePushDto
+    public class PesajePullDto
     {
         public Guid Id { get; set; }
         public Guid AnimalId { get; set; }
@@ -202,5 +222,55 @@ namespace API.DTOs
         public decimal PesoKg { get; set; }
         public string MetodoPesaje { get; set; } = "Báscula Digital";
         public string? Observaciones { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public bool IsDeleted { get; set; }
+    }
+
+    public class RegistroSaludPullDto
+    {
+        public Guid Id { get; set; }
+        public Guid AnimalId { get; set; }
+        public Guid EnfermedadId { get; set; }
+        public DateTime FechaDeteccion { get; set; }
+        public string? Observaciones { get; set; }
+        public bool IsDeleted { get; set; }
+        public List<Guid> SintomasIds { get; set; } = new();
+        public List<TratamientoPullDto> Tratamientos { get; set; } = new();
+    }
+
+    public class TratamientoPullDto
+    {
+        public Guid Id { get; set; }
+        public Guid MedicamentoId { get; set; }
+        public decimal DosisAplicada { get; set; }
+    }
+
+    // =========================================================================
+    // DTOs de Respaldo Completo (Backup & Disaster Recovery)
+    // =========================================================================
+
+    public class BackupMetadataDto
+    {
+        public string VersionSistema { get; set; } = "AgroStats 2.0 (PostgreSQL + Neon)";
+        public DateTime FechaExportacionUtc { get; set; } = DateTime.UtcNow;
+        public Guid UsuarioId { get; set; }
+        public int TotalFincas { get; set; }
+        public int TotalAnimales { get; set; }
+        public int TotalRegistrosProduccion { get; set; }
+        public int TotalRegistrosSalud { get; set; }
+        public int TotalRegistrosReproductivos { get; set; }
+        public int TotalPesajes { get; set; }
+    }
+
+    public class BackupExportResponse
+    {
+        public BackupMetadataDto Metadata { get; set; } = new();
+        public UserDataPullResponse Data { get; set; } = new();
+    }
+
+    public class BackupRestoreRequest
+    {
+        public BackupMetadataDto? Metadata { get; set; }
+        public UserDataPullResponse Data { get; set; } = new();
     }
 }

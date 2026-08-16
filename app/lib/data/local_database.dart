@@ -941,13 +941,32 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     final db = await instance.database;
     int count = 0;
 
-    final tables = ['fincas', 'animales', 'produccion_leche', 'registros_salud', 'tratamientos', 'registros_reproductivos'];
+    final tables = [
+      'fincas',
+      'animales',
+      'produccion_leche',
+      'registros_salud',
+      'tratamientos',
+      'registros_reproductivos',
+      'pesajes'
+    ];
     for (final table in tables) {
       final result = await db.rawQuery('SELECT COUNT(*) FROM $table WHERE is_synced = 0');
       count += Sqflite.firstIntValue(result) ?? 0;
     }
 
     return count;
+  }
+
+  /// Verifica si una identificación/arete ya existe en la misma finca (evitar duplicados locales)
+  Future<bool> existeIdentificacion(String fincaId, String identificacion) async {
+    final db = await instance.database;
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) FROM animales WHERE finca_id = ? AND LOWER(identificacion) = LOWER(?) AND is_deleted = 0',
+      [fincaId, identificacion.trim()],
+    );
+    final count = Sqflite.firstIntValue(result) ?? 0;
+    return count > 0;
   }
 
   /// Marca un registro como sincronizado
@@ -963,22 +982,14 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   }
 
   // =========================================================================
-  // HELPERS: Métodos genéricos y filtrados adicionales
-  // =========================================================================
-
-  // =========================================================================
   // GESTIÓN DE SESIÓN: Limpieza de datos al cambiar de usuario
   // =========================================================================
 
   /// Borra **únicamente los datos operativos** del usuario (Bloque B):
-  /// fincas, animales, producción de leche, registros de salud y tratamientos.
+  /// fincas, animales, producción de leche, registros de salud, tratamientos, reproducción y pesajes.
   ///
   /// Los catálogos (razas, enfermedades, medicamentos, geografía) se conservan
   /// ya que son datos globales del sistema, no pertenecen a ningún usuario.
-  ///
-  /// Debe llamarse en dos casos:
-  /// 1. Al hacer logout (para que el siguiente usuario no vea datos ajenos).
-  /// 2. Al detectar que el usuarioId del token nuevo ≠ al del token guardado.
   Future<void> clearUserData() async {
     final db = await instance.database;
     await db.transaction((txn) async {
@@ -987,6 +998,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
       await txn.delete('tratamientos');
       await txn.delete('registros_salud');
       await txn.delete('registros_reproductivos');
+      await txn.delete('pesajes');
       await txn.delete('produccion_leche');
       await txn.delete('animales');
       await txn.delete('fincas');

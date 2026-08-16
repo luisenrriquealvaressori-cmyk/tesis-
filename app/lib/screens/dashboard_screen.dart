@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../widgets/custom_app_bar.dart';
@@ -98,6 +99,101 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  String _generarTextoReporteWhatsApp() {
+    final now = DateTime.now();
+    final fechaStr = '${now.day}/${now.month}/${now.year}';
+    final vacasSecas = (_hembrasCount - _vacasOrdenadasHoy).clamp(0, 9999);
+    final materiaSeca = (_totalUGM * 450 * 0.03).toStringAsFixed(1);
+
+    return '''
+🌾 *REPORTE DIARIO GANADERO - AGROSTATS*
+📍 *Finca:* $_fincaNombre
+👤 *Responsable:* $_nombreGanadero
+📅 *Fecha:* $fechaStr
+
+🥛 *PRODUCCIÓN LÁCTEA DEL DÍA:*
+• Total recolectado: ${_litrosHoy.toStringAsFixed(1)} L (${_kgLecheHoy.toStringAsFixed(1)} kg)
+• Vacas ordeñadas: $_vacasOrdenadasHoy cabezas
+• Promedio: ${_promedioVacaDia.toStringAsFixed(1)} L / vaca / día
+• Vacas en descanso/secas: $vacasSecas hembras
+
+🩺 *BIOSEGURIDAD & SANIDAD:*
+• Vacas bajo retiro de leche: $_vacasEnRetiroCount ${_vacasEnRetiroCount > 0 ? "⚠️ (Leche de descarte)" : "✅ (Sin retiros)"}
+• Casos clínicos activos: $_animalesEnfermosCount
+
+🧬 *COMPOSICIÓN DEL HATO:*
+• Censo Total: $_totalAnimales cabezas
+• Carga Zootécnica: $_totalUGM UGM
+• Vacas Preñadas: $_vacasGestantesCount
+• Terneros / Crías: $_ternerosCriasCount
+• Consumo diario de forraje estimado: $materiaSeca kg MS/día
+
+_Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
+  }
+
+  void _mostrarDialogoWhatsApp() {
+    HapticFeedback.mediumImpact();
+    final reporte = _generarTextoReporteWhatsApp();
+
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(
+          'Reporte Diario para WhatsApp',
+          style: IosTheme.title3.copyWith(fontWeight: FontWeight.w800),
+        ),
+        message: Column(
+          children: [
+            const Text('Se ha preparado el resumen zootécnico del día listo para enviar por WhatsApp:'),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Text(
+                reporte,
+                style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: Colors.black87),
+                maxLines: 10,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: reporte));
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('📋 Reporte copiado al portapapeles. Pégalo en tu chat de WhatsApp.'),
+                  backgroundColor: Color(0xFF25D366), // WhatsApp Green
+                  duration: Duration(seconds: 4),
+                ),
+              );
+            },
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(CupertinoIcons.doc_on_clipboard_fill, color: Color(0xFF25D366)),
+                SizedBox(width: 8),
+                Text('Copiar Reporte a WhatsApp', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF25D366))),
+              ],
+            ),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cerrar'),
+        ),
+      ),
+    );
+  }
+
   Widget _buildShimmerDashboard() {
     return SafeArea(
       child: SingleChildScrollView(
@@ -172,6 +268,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // ── Header Card estilo iOS Glass ────────────────────────────
                 _buildIosHeaderCard(),
 
+                const SizedBox(height: 14),
+
+                // ── Carrusel de Insights Zootécnicos ────────────────────────
+                _buildInsightsCarousel(),
+
                 const SizedBox(height: 16),
 
                 // ── Resumen Informativo Zootécnico del Hato ─────────
@@ -188,6 +289,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // ── Grid 2x2 de KPIs Ganaderos estilo iOS Glass ──────────────
                 _buildKpiGrid(),
 
+                const SizedBox(height: 20),
+
+                // ── Botón WhatsApp Reporte Rápido ────────────────────────────
+                GestureDetector(
+                  onTap: _mostrarDialogoWhatsApp,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF25D366), Color(0xFF128C7E)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF25D366).withValues(alpha: 0.3),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(CupertinoIcons.share_solid, color: Colors.white, size: 18),
+                        SizedBox(width: 8),
+                        Text(
+                          'Generar Reporte Diario para WhatsApp',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
                 const SizedBox(height: 24),
 
                 // ── Gráfica estilo Apple Health ─────────────────────────────
@@ -199,7 +336,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
                   child: Text(
-                    'ACCIONES RÁPIDAS',
+                    'ACCIONES RÁPIDAS DE CAMPO',
                     style: IosTheme.captionUpper,
                   ),
                 ),
@@ -207,19 +344,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   margin: EdgeInsets.zero,
                   children: [
                     IosListTile(
-                      title: 'Registrar Nuevo Animal',
-                      subtitle: 'Ficha individual bovina con código de arete',
-                      leading: _buildIconBox(
-                          CupertinoIcons.add_circled_solid, IosTheme.systemGreen),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/register_animal');
-                        _loadDashboardData();
-                      },
-                    ),
-                    IosListTile(
                       title: 'Registrar Ordeño Diario',
-                      subtitle: 'Control de volumen AM/PM en litros y Kg',
+                      subtitle: 'Modo veloz con teclado táctil rápido y presets',
                       leading: _buildIconBox(
                           CupertinoIcons.drop_fill, IosTheme.systemTeal),
                       showChevron: true,
@@ -229,30 +355,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       },
                     ),
                     IosListTile(
-                      title: 'Reportar Evento Sanitario',
-                      subtitle: 'Registro de diagnósticos y tratamientos',
-                      leading: _buildIconBox(
-                          CupertinoIcons.heart_fill, IosTheme.systemRed),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/health_record');
-                        _loadDashboardData();
-                      },
-                    ),
-                    IosListTile(
-                      title: 'Evento Reproductivo',
-                      subtitle: 'Inseminación, celo y diagnóstico de gestación',
-                      leading: _buildIconBox(
-                          CupertinoIcons.sparkles, IosTheme.systemIndigo),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/reproductive_record');
-                        _loadDashboardData();
-                      },
-                    ),
-                    IosListTile(
-                      title: 'Control de Pesaje Corporal (GDP)',
-                      subtitle: 'Registro de peso y Ganancia Media Diaria en kg/día',
+                      title: 'Control de Pesaje Corporal (GMD)',
+                      subtitle: 'Báscula y cálculo biométrico por Cinta Torácica',
                       leading: _buildIconBox(
                           CupertinoIcons.speedometer, IosTheme.systemBlue),
                       showChevron: true,
@@ -262,19 +366,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       },
                     ),
                     IosListTile(
-                      title: 'Panel Logístico y Distribución',
-                      subtitle: 'Censo por lotes, vacas secas, ordeño y UGM',
+                      title: 'Plan Reproductivo y Celos',
+                      subtitle: 'Inseminación, monta, partos y días de gestación',
                       leading: _buildIconBox(
-                          CupertinoIcons.chart_pie_fill, IosTheme.systemGreen),
+                          CupertinoIcons.sparkles, IosTheme.systemIndigo),
                       showChevron: true,
                       onTap: () async {
-                        await context.push('/logistics');
+                        await context.push('/reproductive_record');
+                        _loadDashboardData();
+                      },
+                    ),
+                    IosListTile(
+                      title: 'Reportar Evento Sanitario',
+                      subtitle: 'Registro de diagnósticos y medicamentos',
+                      leading: _buildIconBox(
+                          CupertinoIcons.heart_fill, IosTheme.systemRed),
+                      showChevron: true,
+                      onTap: () async {
+                        await context.push('/health_record');
+                        _loadDashboardData();
+                      },
+                    ),
+                    IosListTile(
+                      title: 'Registrar Nuevo Bovino',
+                      subtitle: 'Ficha individual, raza y arete oficial',
+                      leading: _buildIconBox(
+                          CupertinoIcons.add_circled_solid, IosTheme.systemGreen),
+                      showChevron: true,
+                      onTap: () async {
+                        await context.push('/register_animal');
                         _loadDashboardData();
                       },
                     ),
                     IosListTile(
                       title: 'Centro de Sincronización',
-                      subtitle: 'Sincronizar cambios offline con el servidor',
+                      subtitle: 'Subir cambios locales SQLite a la nube',
                       leading: _buildIconBox(
                           CupertinoIcons.cloud_upload_fill, IosTheme.systemOrange),
                       showChevron: true,
@@ -379,6 +505,100 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _loadDashboardData();
           }
         },
+      ),
+    );
+  }
+
+  // ── Carrusel de Insights Zootécnicos ───────────────────────────────────────
+  Widget _buildInsightsCarousel() {
+    final materiaSeca = (_totalUGM * 450 * 0.03).toStringAsFixed(1);
+
+    return SizedBox(
+      height: 105,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        children: [
+          _buildInsightCard(
+            title: 'Eficiencia Láctea',
+            highlight: '$_promedioVacaDia L/vaca',
+            subtitle: '$_vacasOrdenadasHoy vacas ordeñadas hoy',
+            icon: CupertinoIcons.drop_fill,
+            gradient: const [Color(0xFF0F5132), Color(0xFF198754)],
+            badgeText: 'Ordeño',
+          ),
+          const SizedBox(width: 10),
+          _buildInsightCard(
+            title: 'Maternidad & Crías',
+            highlight: '$_vacasGestantesCount Preñadas',
+            subtitle: '$_ternerosCriasCount terneros en crecimiento',
+            icon: CupertinoIcons.heart_fill,
+            gradient: const [Color(0xFF3B1E54), Color(0xFF5856D6)],
+            badgeText: 'Gestación',
+          ),
+          const SizedBox(width: 10),
+          _buildInsightCard(
+            title: 'Carga Forrajera',
+            highlight: '$materiaSeca kg MS',
+            subtitle: '$_totalUGM UGM totales estimadas',
+            icon: CupertinoIcons.leaf_arrow_circlepath,
+            gradient: const [Color(0xFF003049), Color(0xFF2A9D8F)],
+            badgeText: 'Nutrición',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInsightCard({
+    required String title,
+    required String highlight,
+    required String subtitle,
+    required IconData icon,
+    required List<Color> gradient,
+    required String badgeText,
+  }) {
+    return Container(
+      width: 220,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: gradient, begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: gradient.first.withValues(alpha: 0.3),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(title, style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(badgeText, style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900)),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Icon(icon, color: Colors.white, size: 18),
+              const SizedBox(width: 6),
+              Text(highlight, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          Text(subtitle, style: const TextStyle(color: Colors.white70, fontSize: 10), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ],
       ),
     );
   }
@@ -869,7 +1089,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          // Censo de sexo sin desbordamiento (Flexible & TextOverflow.ellipsis)
+          // Censo de sexo sin desbordamiento
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(

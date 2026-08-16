@@ -141,6 +141,7 @@ class SyncProvider extends ChangeNotifier {
           await LocalDatabase.instance.getUnsyncedRegistrosSalud();
       final registrosReproductivos =
           await LocalDatabase.instance.getUnsyncedRegistrosReproductivos();
+      final pesajes = await LocalDatabase.instance.getUnsyncedPesajes();
 
       // 2. Construir el payload para POST /api/sync/push
       final payload = {
@@ -150,6 +151,7 @@ class SyncProvider extends ChangeNotifier {
         'produccionLecheNuevos': produccion.map(_mapProduccion).toList(),
         'registrosSaludNuevos': registrosSalud.map(_mapRegistroSalud).toList(),
         'registrosReproductivosNuevos': registrosReproductivos.map(_mapRegistroReproductivo).toList(),
+        'pesajesNuevos': pesajes.map(_mapPesaje).toList(),
       };
 
       // 3. Enviar al servidor con backoff exponencial
@@ -185,6 +187,9 @@ class SyncProvider extends ChangeNotifier {
         for (final rr in registrosReproductivos) {
           await LocalDatabase.instance
               .markAsSynced('registros_reproductivos', rr['id'] as String);
+        }
+        for (final ps in pesajes) {
+          await LocalDatabase.instance.markAsSynced('pesajes', ps['id'] as String);
         }
 
         await refreshPendingCount();
@@ -248,15 +253,6 @@ class SyncProvider extends ChangeNotifier {
   }
 
   /// Descarga los datos propios del usuario desde el servidor.
-  ///
-  /// Se usa en dos escenarios:
-  /// 1. Teléfono nuevo: el SQLite está vacío pero el usuario ya tiene datos en el servidor.
-  /// 2. Reinstalación de la app: misma situación.
-  ///
-  /// Los registros descargados se insertan en SQLite con [is_synced = 1]
-  /// porque ya están sincronizados con el servidor.
-  ///
-  /// Retorna `true` si la descarga fue exitosa.
   Future<bool> pullUserData(String token) async {
     if (!_isConnected) return false;
 
@@ -336,6 +332,58 @@ class SyncProvider extends ChangeNotifier {
           });
         }
 
+        // Insertar pesajes del servidor
+        final pesajes = (data['pesajes'] as List<dynamic>?) ?? [];
+        for (final ps in pesajes) {
+          await LocalDatabase.instance.insertPesaje({
+            'id': ps['id'],
+            'animal_id': ps['animalId'],
+            'fecha_pesaje': ps['fechaPesaje'],
+            'peso_kg': (ps['pesoKg'] as num?)?.toDouble() ?? 0.0,
+            'metodo_pesaje': ps['metodoPesaje'] ?? 'Báscula Digital',
+            'observaciones': ps['observaciones'],
+            'created_at': ps['createdAt'] ?? DateTime.now().toIso8601String(),
+            'is_deleted': 0,
+            'is_synced': 1, // Ya está en el servidor
+          });
+        }
+
+        // Insertar registros de salud del servidor
+        final salud = (data['salud'] as List<dynamic>?) ?? [];
+        for (final s in salud) {
+          final sintomasIds = (s['sintomasIds'] as List<dynamic>?)
+                  ?.map((e) => e.toString())
+                  .toList() ??
+              <String>[];
+          final tratamientos = (s['tratamientos'] as List<dynamic>?)
+                  ?.map((t) => {
+                        'id': t['id'],
+                        'registro_salud_id': s['id'],
+                        'medicamento_id': t['medicamentoId'],
+                        'dosis_aplicada':
+                            (t['dosisAplicada'] as num?)?.toDouble() ?? 0.0,
+                        'created_at': DateTime.now().toIso8601String(),
+                        'is_synced': 1,
+                      })
+                  .toList() ??
+              <Map<String, dynamic>>[];
+
+          await LocalDatabase.instance.insertRegistroSalud(
+            {
+              'id': s['id'],
+              'animal_id': s['animalId'],
+              'enfermedad_id': s['enfermedadId'],
+              'fecha_deteccion': s['fechaDeteccion'],
+              'observaciones': s['observaciones'],
+              'created_at': DateTime.now().toIso8601String(),
+              'is_deleted': 0,
+              'is_synced': 1,
+            },
+            sintomasIds,
+            tratamientos,
+          );
+        }
+
         await refreshPendingCount();
         return true;
       }
@@ -345,7 +393,6 @@ class SyncProvider extends ChangeNotifier {
       return false;
     }
   }
-
 
   // =========================================================================
   // Mappers: SQLite row → API DTO
@@ -401,6 +448,15 @@ class SyncProvider extends ChangeNotifier {
         'fechaEvento': rr['fecha_evento'],
         'toroId': rr['toro_id'],
         'observaciones': rr['observaciones'],
+      };
+
+  Map<String, dynamic> _mapPesaje(Map<String, dynamic> p) => {
+        'id': p['id'],
+        'animalId': p['animal_id'],
+        'fechaPesaje': p['fecha_pesaje'],
+        'pesoKg': p['peso_kg'],
+        'metodoPesaje': p['metodo_pesaje'] ?? 'Báscula Digital',
+        'observaciones': p['observaciones'],
       };
 
   @override

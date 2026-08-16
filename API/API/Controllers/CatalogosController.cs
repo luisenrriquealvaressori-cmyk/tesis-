@@ -95,6 +95,56 @@ namespace API.Controllers
             }
         }
 
+        [HttpPut("enfermedades/{id:guid}")]
+        public async Task<IActionResult> ActualizarEnfermedad(Guid id, [FromBody] ActualizarEnfermedadDto dto)
+        {
+            var enfermedad = await _context.Enfermedades
+                .Include(e => e.EnfermedadSintomas)
+                .FirstOrDefaultAsync(e => e.Id == id);
+
+            if (enfermedad == null) return NotFound(new { error = "Enfermedad no encontrada" });
+
+            var nombreNormalizado = dto.Nombre.Trim();
+            var existeOtra = await _context.Enfermedades
+                .AnyAsync(e => e.Id != id && e.Nombre.ToLower() == nombreNormalizado.ToLower());
+            if (existeOtra)
+                return BadRequest(new { error = $"Ya existe otra enfermedad registrada con el nombre '{nombreNormalizado}'." });
+
+            enfermedad.Nombre = nombreNormalizado;
+            enfermedad.Descripcion = dto.Descripcion.Trim();
+            enfermedad.NotificacionObligatoria = dto.NotificacionObligatoria;
+
+            _context.EnfermedadSintomas.RemoveRange(enfermedad.EnfermedadSintomas);
+
+            foreach (var nombreSintoma in dto.Sintomas)
+            {
+                if (!string.IsNullOrWhiteSpace(nombreSintoma))
+                {
+                    var sintomaNombre = nombreSintoma.Trim();
+                    var sintoma = await _context.Sintomas.FirstOrDefaultAsync(s => s.Nombre.ToLower() == sintomaNombre.ToLower());
+
+                    if (sintoma == null)
+                    {
+                        sintoma = new Sintoma
+                        {
+                            Id = Guid.NewGuid(),
+                            Nombre = sintomaNombre
+                        };
+                        _context.Sintomas.Add(sintoma);
+                    }
+
+                    _context.EnfermedadSintomas.Add(new EnfermedadSintoma
+                    {
+                        EnfermedadId = enfermedad.Id,
+                        SintomaId = sintoma.Id
+                    });
+                }
+            }
+
+            await _context.SaveChangesAsync();
+            return Ok(new { message = "Enfermedad actualizada correctamente." });
+        }
+
         [HttpGet("medicamentos")]
         public async Task<IActionResult> GetMedicamentos()
         {
@@ -116,10 +166,15 @@ namespace API.Controllers
         [HttpPost("medicamentos")]
         public async Task<IActionResult> CrearMedicamento([FromBody] CrearMedicamentoDto dto)
         {
+            var nombre = dto.NombreComercial.Trim();
+            var existe = await _context.Medicamentos.AnyAsync(m => m.NombreComercial.ToLower() == nombre.ToLower());
+            if (existe)
+                return BadRequest(new { error = $"Ya existe un medicamento registrado con el nombre comercial '{nombre}'." });
+
             var med = new Medicamento
             {
                 Id = Guid.NewGuid(),
-                NombreComercial = dto.NombreComercial.Trim(),
+                NombreComercial = nombre,
                 PrincipioActivo = dto.PrincipioActivo?.Trim(),
                 ViaAdministracion = dto.ViaAdministracion?.Trim() ?? "Inyectable",
                 DiasRetiroLeche = dto.DiasRetiroLeche
@@ -129,6 +184,26 @@ namespace API.Controllers
             await _context.SaveChangesAsync();
 
             return Ok(new { message = "Medicamento registrado correctamente.", id = med.Id });
+        }
+
+        [HttpPut("medicamentos/{id:guid}")]
+        public async Task<IActionResult> ActualizarMedicamento(Guid id, [FromBody] ActualizarMedicamentoDto dto)
+        {
+            var med = await _context.Medicamentos.FirstOrDefaultAsync(m => m.Id == id);
+            if (med == null) return NotFound(new { error = "Medicamento no encontrado" });
+
+            var nombre = dto.NombreComercial.Trim();
+            var existeOtro = await _context.Medicamentos.AnyAsync(m => m.Id != id && m.NombreComercial.ToLower() == nombre.ToLower());
+            if (existeOtro)
+                return BadRequest(new { error = $"Ya existe otro medicamento registrado con el nombre comercial '{nombre}'." });
+
+            med.NombreComercial = nombre;
+            med.PrincipioActivo = dto.PrincipioActivo?.Trim();
+            med.ViaAdministracion = dto.ViaAdministracion?.Trim() ?? "Inyectable";
+            med.DiasRetiroLeche = dto.DiasRetiroLeche;
+
+            await _context.SaveChangesAsync();
+            return Ok(new { message = "Medicamento actualizado correctamente." });
         }
 
         [HttpGet("razas")]
@@ -147,6 +222,26 @@ namespace API.Controllers
                 .ToListAsync();
 
             return Ok(razas);
+        }
+
+        [HttpPut("razas/{id:guid}")]
+        public async Task<IActionResult> ActualizarRaza(Guid id, [FromBody] ActualizarRazaDto dto)
+        {
+            var raza = await _context.Razas.FirstOrDefaultAsync(r => r.Id == id);
+            if (raza == null) return NotFound(new { error = "Raza no encontrada" });
+
+            var nombre = dto.Nombre.Trim();
+            var existeOtra = await _context.Razas.AnyAsync(r => r.Id != id && r.Nombre.ToLower() == nombre.ToLower());
+            if (existeOtra)
+                return BadRequest(new { error = $"Ya existe otra raza con el nombre '{nombre}'." });
+
+            raza.Nombre = nombre;
+            raza.OrigenGenetico = dto.OrigenGenetico.Trim();
+            raza.Proposito = (PropositoRaza)dto.Proposito;
+            raza.Descripcion = dto.Descripcion?.Trim();
+
+            await _context.SaveChangesAsync();
+            return Ok(new { message = "Raza actualizada correctamente." });
         }
     }
 }

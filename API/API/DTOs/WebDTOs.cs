@@ -11,6 +11,14 @@ namespace API.DTOs
         public List<string> Sintomas { get; set; } = new List<string>();
     }
 
+    public class ActualizarEnfermedadDto
+    {
+        public required string Nombre { get; set; }
+        public required string Descripcion { get; set; }
+        public bool NotificacionObligatoria { get; set; }
+        public List<string> Sintomas { get; set; } = new List<string>();
+    }
+
     public class EnfermedadResponseDto
     {
         public Guid Id { get; set; }
@@ -28,6 +36,14 @@ namespace API.DTOs
         public int DiasRetiroLeche { get; set; }
     }
 
+    public class ActualizarMedicamentoDto
+    {
+        public required string NombreComercial { get; set; }
+        public string? PrincipioActivo { get; set; }
+        public string? ViaAdministracion { get; set; }
+        public int DiasRetiroLeche { get; set; }
+    }
+
     public class MedicamentoResponseDto
     {
         public Guid Id { get; set; }
@@ -35,6 +51,14 @@ namespace API.DTOs
         public string? PrincipioActivo { get; set; }
         public string? ViaAdministracion { get; set; }
         public int DiasRetiroLeche { get; set; }
+    }
+
+    public class ActualizarRazaDto
+    {
+        public required string Nombre { get; set; }
+        public required string OrigenGenetico { get; set; }
+        public int Proposito { get; set; }
+        public string? Descripcion { get; set; }
     }
 
     public class RazaResponseDto

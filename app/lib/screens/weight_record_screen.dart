@@ -1,11 +1,11 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dropdown_search/dropdown_search.dart';
 import 'package:uuid/uuid.dart';
 import '../data/local_database.dart';
 import '../theme/ios_theme.dart';
-import '../widgets/ios_widgets.dart';
 
 class WeightRecordScreen extends StatefulWidget {
   final String? initialAnimalId;
@@ -18,6 +18,7 @@ class WeightRecordScreen extends StatefulWidget {
 class _WeightRecordScreenState extends State<WeightRecordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _pesoController = TextEditingController();
+  final _perimetroController = TextEditingController(text: '175');
   final _observacionesController = TextEditingController();
   final _uuid = const Uuid();
 
@@ -25,18 +26,14 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
   Map<String, dynamic>? _selectedAnimal;
   Map<String, dynamic>? _ultimoPesaje;
 
+  int _modoPesaje = 0; // 0 = Báscula Digital / Manual, 1 = Cinta Torácica (Crevat)
   String _metodoPesaje = 'Báscula Digital';
   DateTime _fechaPesaje = DateTime.now();
   bool _isLoading = true;
   bool _isSaving = false;
 
   double? _gdpCalculado; // Ganancia Media Diaria (Kg/día)
-
-  final List<String> _metodos = [
-    'Báscula Digital',
-    'Cinta Pesadora Torácica',
-    'Estimación Visual'
-  ];
+  double _perimetroCm = 175.0;
 
   @override
   void initState() {
@@ -47,6 +44,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
   @override
   void dispose() {
     _pesoController.dispose();
+    _perimetroController.dispose();
     _observacionesController.dispose();
     super.dispose();
   }
@@ -95,11 +93,21 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
     setState(() => _gdpCalculado = null);
   }
 
+  void _actualizarPesoDesdeCinta(double pt) {
+    if (pt >= 50) {
+      // Fórmula zootécnica Crevat para ganado tropical: Peso = (PT^3) / 10800
+      final peso = (pt * pt * pt) / 10800;
+      _pesoController.text = peso.toStringAsFixed(1);
+      _metodoPesaje = 'Cinta Pesadora Torácica (${pt.toInt()} cm)';
+      _calcularGdp();
+    }
+  }
+
   Future<void> _guardarPesaje() async {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedAnimal == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor selecciona un animal.')),
+        const SnackBar(content: Text('Por favor selecciona un animal.'), backgroundColor: Colors.orange),
       );
       return;
     }
@@ -125,10 +133,11 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
       await LocalDatabase.instance.insertPesaje(pesajeData);
 
       if (mounted) {
+        HapticFeedback.heavyImpact();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ Control de pesaje registrado exitosamente.'),
-            backgroundColor: Color(0xFF16A34A),
+          SnackBar(
+            content: Text('✅ Pesaje de $pesoKg Kg guardado con éxito.'),
+            backgroundColor: const Color(0xFF16A34A),
           ),
         );
         context.pop();
@@ -136,7 +145,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al guardar pesaje: $e')),
+          SnackBar(content: Text('Error al guardar pesaje: $e'), backgroundColor: Colors.red),
         );
       }
     } finally {
@@ -149,7 +158,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
     return Scaffold(
       backgroundColor: IosTheme.systemGroupedBackground,
       appBar: AppBar(
-        title: const Text('Control de Pesaje (GDP)', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Control de Pesaje & GMD', style: TextStyle(fontWeight: FontWeight.w800)),
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF16A34A),
         elevation: 0,
@@ -161,52 +170,104 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: Color(0xFF16A34A)))
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(16),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Banner Guiado
+                    // Selector de Modo (Báscula vs Cinta Biométrica)
                     Container(
-                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDF4),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFBBF7D0)),
+                        color: Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(14),
                       ),
+                      padding: const EdgeInsets.all(3),
                       child: Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFDCFCE7),
-                              shape: BoxShape.circle,
+                          Expanded(
+                            child: InkWell(
+                              onTap: () {
+                                setState(() {
+                                  _modoPesaje = 0;
+                                  _metodoPesaje = 'Báscula Digital';
+                                });
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: _modoPesaje == 0 ? Colors.white : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: _modoPesaje == 0
+                                      ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))]
+                                      : null,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(CupertinoIcons.speedometer, size: 16, color: _modoPesaje == 0 ? const Color(0xFF16A34A) : Colors.grey.shade600),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Báscula Directa',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: _modoPesaje == 0 ? const Color(0xFF16A34A) : Colors.grey.shade600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                            child: const Icon(CupertinoIcons.speedometer, color: Color(0xFF16A34A), size: 24),
                           ),
-                          const SizedBox(width: 12),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Control de Desarrollo y GDP', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF166534))),
-                                SizedBox(height: 2),
-                                Text('Registra el peso en Kg para evaluar la Ganancia Media Diaria de peso.', style: TextStyle(fontSize: 12, color: Color(0xFF15803D))),
-                              ],
+                          Expanded(
+                            child: InkWell(
+                              onTap: () {
+                                setState(() {
+                                  _modoPesaje = 1;
+                                  _actualizarPesoDesdeCinta(_perimetroCm);
+                                });
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: _modoPesaje == 1 ? Colors.white : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: _modoPesaje == 1
+                                      ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))]
+                                      : null,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(CupertinoIcons.scissors, size: 16, color: _modoPesaje == 1 ? const Color(0xFF16A34A) : Colors.grey.shade600),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Cinta Torácica',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: _modoPesaje == 1 ? const Color(0xFF16A34A) : Colors.grey.shade600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
 
-                    // Selector de Animal
-                    const Text('Seleccionar Bovino (Arete)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    const SizedBox(height: 8),
+                    // Selector de Bovino
+                    const Text('Bovino a Pesar (Arete)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
                     DropdownSearch<Map<String, dynamic>>(
                       items: _animales,
-                      itemAsString: (a) => '${a['identificacion']} - ${a['raza_nombre'] ?? 'Criollo'}',
+                      itemAsString: (a) => '${a['identificacion']} · ${a['raza_nombre'] ?? 'Bovino'}',
                       selectedItem: _selectedAnimal,
                       onChanged: (val) {
                         setState(() => _selectedAnimal = val);
@@ -214,16 +275,17 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                       },
                       dropdownDecoratorProps: DropDownDecoratorProps(
                         dropdownSearchDecoration: InputDecoration(
-                          hintText: 'Buscar arete...',
+                          hintText: 'Seleccionar arete...',
                           filled: true,
                           fillColor: Colors.white,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                          prefixIcon: const Icon(CupertinoIcons.paw_solid, color: Colors.green),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                          prefixIcon: const Icon(CupertinoIcons.paw_solid, color: Color(0xFF16A34A), size: 18),
                         ),
                       ),
                       popupProps: const PopupProps.menu(showSearchBox: true),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
 
                     // Historial del Último Pesaje si existe
                     if (_ultimoPesaje != null) ...[
@@ -236,7 +298,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(CupertinoIcons.info_circle_fill, color: Colors.blue, size: 20),
+                            const Icon(CupertinoIcons.clock_fill, color: Colors.blue, size: 18),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
@@ -246,19 +308,84 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                     'Último Pesaje: ${_ultimoPesaje!['peso_kg']} kg (${_ultimoPesaje!['fecha_pesaje']})',
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.blue),
                                   ),
-                                  Text('Método: ${_ultimoPesaje!['metodo_pesaje']}', style: const TextStyle(fontSize: 11, color: Colors.blue)),
+                                  Text('Método: ${_ultimoPesaje!['metodo_pesaje']}', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
                                 ],
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
                     ],
 
-                    // Peso Actual en Kg
-                    const Text('Peso Corporal Actual (Kg)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    const SizedBox(height: 8),
+                    // ── MODO CINTA TORÁCICA (Calculadora Crevat Integrada) ──
+                    if (_modoPesaje == 1) ...[
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFF0FDF4), Color(0xFFDCFCE7)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFF86EFAC)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(CupertinoIcons.scissors, color: Color(0xFF166534), size: 18),
+                                    SizedBox(width: 6),
+                                    Text('Perímetro Torácico (PT)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF166534))),
+                                  ],
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: const Color(0xFF86EFAC)),
+                                  ),
+                                  child: Text(
+                                    '${_perimetroCm.toInt()} cm',
+                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: Color(0xFF166534)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Slider(
+                              value: _perimetroCm,
+                              min: 80,
+                              max: 240,
+                              divisions: 160,
+                              activeColor: const Color(0xFF16A34A),
+                              label: '${_perimetroCm.toInt()} cm',
+                              onChanged: (val) {
+                                setState(() {
+                                  _perimetroCm = val;
+                                  _actualizarPesoDesdeCinta(val);
+                                });
+                              },
+                            ),
+                            const Text(
+                              'Mide el contorno del pecho justo detrás de las paletas / patas delanteras.',
+                              style: TextStyle(fontSize: 11, color: Color(0xFF15803D)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+
+                    // Input de Peso Actual
+                    const Text('Peso Actual Resultante (Kg)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
                     TextFormField(
                       controller: _pesoController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -269,58 +396,43 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                         if (n == null || n <= 0) return 'Ingresa un peso mayor a 0.';
                         return null;
                       },
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF166534)),
                       decoration: InputDecoration(
-                        hintText: 'Ej. 450.5',
+                        hintText: '0.0',
                         suffixText: 'kg',
-                        suffixStyle: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green),
+                        suffixStyle: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF16A34A)),
                         filled: true,
                         fillColor: Colors.white,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                        prefixIcon: const Icon(CupertinoIcons.square_grid_2x2, color: Colors.green),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                        prefixIcon: const Icon(Icons.scale, color: Color(0xFF16A34A)),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
 
-                    // Método de Pesaje
-                    const Text('Método de Medición', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      value: _metodoPesaje,
-                      items: _metodos.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
-                      onChanged: (val) {
-                        if (val != null) setState(() => _metodoPesaje = val);
-                      },
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                        prefixIcon: const Icon(Icons.fitness_center, color: Colors.green),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Cálculo GDP si está disponible
+                    // Cálculo GDP (Ganancia Media Diaria)
                     if (_gdpCalculado != null) ...[
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: _gdpCalculado! >= 0.8
+                          color: _gdpCalculado! >= 0.7
                               ? const Color(0xFFECFDF5)
-                              : (_gdpCalculado! >= 0.4 ? const Color(0xFFFEF3C7) : const Color(0xFFFEE2E2)),
+                              : (_gdpCalculado! >= 0.3 ? const Color(0xFFFEF3C7) : const Color(0xFFFEE2E2)),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: _gdpCalculado! >= 0.8
+                            color: _gdpCalculado! >= 0.7
                                 ? const Color(0xFFA7F3D0)
-                                : (_gdpCalculado! >= 0.4 ? const Color(0xFFFDE68A) : const Color(0xFFFCA5A5)),
+                                : (_gdpCalculado! >= 0.3 ? const Color(0xFFFDE68A) : const Color(0xFFFCA5A5)),
                           ),
                         ),
                         child: Row(
                           children: [
                             Icon(
-                              _gdpCalculado! >= 0.8
+                              _gdpCalculado! >= 0.7
                                   ? CupertinoIcons.arrow_up_right_circle_fill
-                                  : (_gdpCalculado! >= 0.4 ? CupertinoIcons.minus_circle_fill : CupertinoIcons.arrow_down_right_circle_fill),
-                              color: _gdpCalculado! >= 0.8 ? Colors.emerald : (_gdpCalculado! >= 0.4 ? Colors.amber : Colors.rose),
+                                  : (_gdpCalculado! >= 0.3 ? CupertinoIcons.equal_circle_fill : CupertinoIcons.arrow_down_right_circle_fill),
+                              color: _gdpCalculado! >= 0.7
+                                  ? const Color(0xFF16A34A)
+                                  : (_gdpCalculado! >= 0.3 ? Colors.orange : Colors.red),
                               size: 24,
                             ),
                             const SizedBox(width: 12),
@@ -329,14 +441,18 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Ganancia Media Diaria (GDP): ${_gdpCalculado! > 0 ? "+$_gdpCalculado" : "$_gdpCalculado"} kg/día',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                    'Ganancia Media Diaria: ${_gdpCalculado! > 0 ? "+$_gdpCalculado" : "$_gdpCalculado"} kg/día',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 13,
+                                      color: _gdpCalculado! >= 0.7 ? const Color(0xFF166534) : Colors.brown,
+                                    ),
                                   ),
                                   Text(
-                                    _gdpCalculado! >= 0.8
-                                        ? '🟢 Desarrollo excelente. Nutrición adecuada.'
-                                        : (_gdpCalculado! >= 0.4 ? '🟠 Desarrollo moderado.' : '🔴 Bajo incremento de peso.'),
-                                    style: const TextStyle(fontSize: 11),
+                                    _gdpCalculado! >= 0.7
+                                        ? 'Excelente desarrollo corporal en pastoreo'
+                                        : 'Desarrollo moderado, revisar suplementación',
+                                    style: const TextStyle(fontSize: 11, color: Colors.grey),
                                   ),
                                 ],
                               ),
@@ -344,39 +460,43 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
                     ],
 
                     // Observaciones
-                    const Text('Observaciones', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    const SizedBox(height: 8),
+                    const Text('Observaciones / Lote', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
                     TextFormField(
                       controller: _observacionesController,
                       maxLines: 2,
                       decoration: InputDecoration(
-                        hintText: 'Ej. Estado de condición corporal, dieta...',
+                        hintText: 'Ej. Pesaje al destete, lote potrero #3...',
                         filled: true,
                         fillColor: Colors.white,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
                       ),
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 24),
 
                     // Botón Guardar
                     SizedBox(
                       width: double.infinity,
-                      height: 54,
+                      height: 52,
                       child: ElevatedButton.icon(
                         onPressed: _isSaving ? null : _guardarPesaje,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF16A34A),
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          elevation: 2,
                         ),
                         icon: _isSaving
                             ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                             : const Icon(Icons.save),
-                        label: Text(_isSaving ? 'Guardando...' : 'Guardar Control de Peso', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        label: Text(
+                          _isSaving ? 'Guardando...' : 'Guardar Pesaje Oficial',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                        ),
                       ),
                     ),
                   ],

@@ -109,7 +109,7 @@ namespace API.Models
         PM = 2
     }
 
-    public class RegistroSalud
+    public class RegistroSalud : IAuditableEntity
     {
         public Guid Id { get; set; } = Guid.NewGuid();
         public Guid AnimalId { get; set; }

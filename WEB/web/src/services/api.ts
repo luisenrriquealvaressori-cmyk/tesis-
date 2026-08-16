@@ -136,6 +136,13 @@ export const createEnfermedad = async (enfermedad: any) =>
         body: JSON.stringify(enfermedad)
     });
 
+export const updateEnfermedad = async (id: string, enfermedad: any) =>
+    fetchWithAuth(`/catalogos/enfermedades/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(enfermedad)
+    });
+
 export const fetchMedicamentos = async () =>
     fetchWithAuth('/catalogos/medicamentos');
 
@@ -146,5 +153,35 @@ export const createMedicamento = async (medicamento: any) =>
         body: JSON.stringify(medicamento)
     });
 
+export const updateMedicamento = async (id: string, medicamento: any) =>
+    fetchWithAuth(`/catalogos/medicamentos/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(medicamento)
+    });
+
 export const fetchRazas = async () =>
     fetchWithAuth('/catalogos/razas');
+
+export const updateRaza = async (id: string, raza: any) =>
+    fetchWithAuth(`/catalogos/razas/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(raza)
+    });
+
+// ── Reproducción y Gestación ───────────────────────────────────────────────────
+export const fetchPlanificacionReproductivaGlobal = async () =>
+    fetchWithAuth('/reproduccion/planificacion-global');
+
+export const fetchReproduccionFinca = async (fincaId: string) =>
+    fetchWithAuth(`/reproduccion/finca/${fincaId}`);
+
+export const crearEventoReproductivoApi = async (data: { animalId: string; tipoEvento: string; fechaEvento: string; toroId?: string; observaciones?: string }) =>
+    fetchWithAuth('/reproduccion/evento', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    });
+
+

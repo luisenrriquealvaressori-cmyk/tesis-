@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace API.Models
 {
-    public class RegistroReproductivo
+    public class RegistroReproductivo : IAuditableEntity
     {
         [Key]
         public Guid Id { get; set; } = Guid.NewGuid();
@@ -24,7 +24,7 @@ namespace API.Models
         public string? Observaciones { get; set; }
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-
+        public DateTime? UpdatedAt { get; set; }
         public bool IsDeleted { get; set; } = false;
 
         // Propiedad de navegación

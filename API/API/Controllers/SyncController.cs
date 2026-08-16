@@ -62,20 +62,16 @@ namespace API.Controllers
         /// <summary>
         /// Descarga todos los datos operativos del usuario autenticado.
         /// Usado cuando el usuario inicia sesión en un teléfono nuevo o reinstala la app.
-        /// El usuarioId se extrae del JWT (no del body) para garantizar aislamiento.
-        /// La producción de leche se limita a los últimos 60 días para evitar payloads enormes.
         /// </summary>
         [HttpGet("pull-user-data")]
         public async Task<ActionResult<UserDataPullResponse>> PullUserData()
         {
-            // Extraer usuarioId del JWT - garantiza que solo se devuelven datos propios
             var usuarioIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier)
                                ?? User.FindFirstValue("sub");
 
             if (string.IsNullOrEmpty(usuarioIdStr) || !Guid.TryParse(usuarioIdStr, out var usuarioId))
                 return Unauthorized(new { error = "Token inválido o sin usuario identificado." });
 
-            // Fincas del usuario
             var fincas = await _context.Fincas
                 .Where(f => f.UsuarioAppId == usuarioId && !f.IsDeleted)
                 .AsNoTracking()
@@ -83,7 +79,6 @@ namespace API.Controllers
 
             var fincaIds = fincas.Select(f => f.Id).ToList();
 
-            // Animales de sus fincas
             var animales = await _context.Animales
                 .Where(a => fincaIds.Contains(a.FincaId) && !a.IsDeleted)
                 .AsNoTracking()
@@ -91,16 +86,26 @@ namespace API.Controllers
 
             var animalIds = animales.Select(a => a.Id).ToList();
 
-            // Producción de los últimos 60 días (evitar payloads enormes)
             var desde = DateTime.UtcNow.AddDays(-60);
             var produccion = await _context.ProduccionLeche
                 .Where(p => animalIds.Contains(p.AnimalId) && p.Fecha >= desde && !p.IsDeleted)
                 .AsNoTracking()
                 .ToListAsync();
 
-            // Registros Reproductivos
             var reproduccion = await _context.RegistrosReproductivos
                 .Where(r => animalIds.Contains(r.AnimalId) && !r.IsDeleted)
+                .AsNoTracking()
+                .ToListAsync();
+
+            var pesajes = await _context.Pesajes
+                .Where(p => animalIds.Contains(p.AnimalId) && !p.IsDeleted)
+                .AsNoTracking()
+                .ToListAsync();
+
+            var salud = await _context.RegistrosSalud
+                .Include(rs => rs.SintomasPresentados)
+                .Include(rs => rs.Tratamientos)
+                .Where(rs => animalIds.Contains(rs.AnimalId) && !rs.IsDeleted)
                 .AsNoTracking()
                 .ToListAsync();
 
@@ -114,7 +119,8 @@ namespace API.Controllers
                     Comarca = f.Comarca,
                     Latitud = f.Latitud,
                     Longitud = f.Longitud,
-                    CreatedAt = f.CreatedAt
+                    CreatedAt = f.CreatedAt,
+                    IsDeleted = f.IsDeleted
                 }).ToList(),
 
                 Animales = animales.Select(a => new AnimalPullDto
@@ -126,7 +132,8 @@ namespace API.Controllers
                     Sexo = (int)a.Sexo,
                     FechaNacimiento = a.FechaNacimiento,
                     Estado = (int)a.Estado,
-                    CreatedAt = a.CreatedAt
+                    CreatedAt = a.CreatedAt,
+                    IsDeleted = a.IsDeleted
                 }).ToList(),
 
                 Produccion = produccion.Select(p => new ProduccionLechePullDto
@@ -135,7 +142,8 @@ namespace API.Controllers
                     AnimalId = p.AnimalId,
                     Fecha = p.Fecha,
                     Jornada = (int)p.Jornada,
-                    VolumenLitros = p.VolumenLitros
+                    VolumenLitros = p.VolumenLitros,
+                    IsDeleted = p.IsDeleted
                 }).ToList(),
 
                 Reproduccion = reproduccion.Select(r => new RegistroReproductivoPullDto
@@ -145,27 +153,55 @@ namespace API.Controllers
                     TipoEvento = r.TipoEvento,
                     FechaEvento = r.FechaEvento,
                     ToroId = r.ToroId,
-                    Observaciones = r.Observaciones
+                    Observaciones = r.Observaciones,
+                    IsDeleted = r.IsDeleted
+                }).ToList(),
+
+                Pesajes = pesajes.Select(p => new PesajePullDto
+                {
+                    Id = p.Id,
+                    AnimalId = p.AnimalId,
+                    FechaPesaje = p.FechaPesaje,
+                    PesoKg = p.PesoKg,
+                    MetodoPesaje = p.MetodoPesaje,
+                    Observaciones = p.Observaciones,
+                    CreatedAt = p.CreatedAt,
+                    IsDeleted = p.IsDeleted
+                }).ToList(),
+
+                Salud = salud.Select(s => new RegistroSaludPullDto
+                {
+                    Id = s.Id,
+                    AnimalId = s.AnimalId,
+                    EnfermedadId = s.EnfermedadId,
+                    FechaDeteccion = s.FechaDeteccion,
+                    Observaciones = s.Observaciones,
+                    IsDeleted = s.IsDeleted,
+                    SintomasIds = s.SintomasPresentados.Select(sp => sp.SintomaId).ToList(),
+                    Tratamientos = s.Tratamientos.Select(t => new TratamientoPullDto
+                    {
+                        Id = t.Id,
+                        MedicamentoId = t.MedicamentoId,
+                        DosisAplicada = t.DosisAplicada
+                    }).ToList()
                 }).ToList()
             };
 
             return Ok(response);
         }
 
+        /// <summary>
+        /// Sincronización Push con soporte de Idempotencia y Soft-Deletes.
+        /// </summary>
         [HttpPost("push")]
         public async Task<IActionResult> Push([FromBody] SyncPushRequest request)
         {
-            // CRÍTICO: Usar el usuarioId del JWT, nunca del body del request.
-            // El body puede ser manipulado por un cliente malicioso;
-            // el JWT es firmado y verificado por el servidor.
             var usuarioIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier)
                                ?? User.FindFirstValue("sub");
 
             if (string.IsNullOrEmpty(usuarioIdStr) || !Guid.TryParse(usuarioIdStr, out var usuarioIdJwt))
                 return Unauthorized(new { error = "Token inválido o sin usuario identificado." });
 
-            // Validar que ninguna finca del request le pertenezca a OTRO usuario.
-            // Previene que un ganadero inyecte datos en la finca de otro ganadero.
             var fincasIds = request.FincasNuevas.Select(f => f.Id).ToList();
             if (fincasIds.Any())
             {
@@ -180,7 +216,7 @@ namespace API.Controllers
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
-                // PRE-FETCH FINCAS
+                // 1. FINCAS
                 var existingFincas = await _context.Fincas.Where(f => fincasIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id);
 
                 foreach (var fDto in request.FincasNuevas)
@@ -195,14 +231,15 @@ namespace API.Controllers
                             Nombre = fDto.Nombre,
                             Comarca = fDto.Comarca,
                             Latitud = fDto.Lat,
-                            Longitud = fDto.Lng
+                            Longitud = fDto.Lng,
+                            IsDeleted = fDto.IsDeleted
                         });
                         
                         _context.AuditoriaLogs.Add(new AuditoriaSync {
                             UsuarioAppId = usuarioIdJwt,
                             FincaId = fDto.Id,
                             TipoEntidad = "Finca",
-                            Accion = "Insert",
+                            Accion = fDto.IsDeleted ? "SoftDelete" : "Insert",
                             Latitud = fDto.Lat,
                             Longitud = fDto.Lng
                         });
@@ -213,19 +250,20 @@ namespace API.Controllers
                         existing.Comarca = fDto.Comarca;
                         existing.Latitud = fDto.Lat;
                         existing.Longitud = fDto.Lng;
+                        existing.IsDeleted = fDto.IsDeleted;
                         
                         _context.AuditoriaLogs.Add(new AuditoriaSync {
                             UsuarioAppId = usuarioIdJwt,
                             FincaId = existing.Id,
                             TipoEntidad = "Finca",
-                            Accion = "Update",
+                            Accion = fDto.IsDeleted ? "SoftDelete" : "Update",
                             Latitud = fDto.Lat,
                             Longitud = fDto.Lng
                         });
                     }
                 }
 
-                // PRE-FETCH ANIMALES
+                // 2. ANIMALES
                 var animalesIds = request.AnimalesNuevos.Select(a => a.Id).ToList();
                 var existingAnimales = await _context.Animales.Where(a => animalesIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
 
@@ -241,7 +279,8 @@ namespace API.Controllers
                             Identificacion = aDto.Identificacion,
                             Sexo = aDto.Sexo,
                             FechaNacimiento = aDto.FechaNacimiento,
-                            Estado = aDto.Estado
+                            Estado = aDto.Estado,
+                            IsDeleted = aDto.IsDeleted
                         });
                     }
                     else
@@ -251,10 +290,11 @@ namespace API.Controllers
                         existing.Sexo = aDto.Sexo;
                         existing.FechaNacimiento = aDto.FechaNacimiento;
                         existing.Estado = aDto.Estado;
+                        existing.IsDeleted = aDto.IsDeleted;
                     }
                 }
 
-                // PRE-FETCH PRODUCCION LECHE
+                // 3. PRODUCCION LECHE
                 var produccionIds = request.ProduccionLecheNuevos.Select(p => p.Id).ToList();
                 var existingProduccion = await _context.ProduccionLeche.Where(p => produccionIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
 
@@ -268,7 +308,8 @@ namespace API.Controllers
                             AnimalId = pDto.AnimalId,
                             Fecha = pDto.Fecha,
                             Jornada = pDto.Jornada,
-                            VolumenLitros = pDto.VolumenLitros
+                            VolumenLitros = pDto.VolumenLitros,
+                            IsDeleted = pDto.IsDeleted
                         });
                     }
                     else
@@ -276,10 +317,11 @@ namespace API.Controllers
                         existing.Fecha = pDto.Fecha;
                         existing.Jornada = pDto.Jornada;
                         existing.VolumenLitros = pDto.VolumenLitros;
+                        existing.IsDeleted = pDto.IsDeleted;
                     }
                 }
 
-                // PRE-FETCH REGISTROS SALUD
+                // 4. REGISTROS SALUD
                 var rsIds = request.RegistrosSaludNuevos.Select(rs => rs.Id).ToList();
                 var existingRS = await _context.RegistrosSalud
                     .Include(rs => rs.SintomasPresentados)
@@ -297,7 +339,8 @@ namespace API.Controllers
                             AnimalId = rsDto.AnimalId,
                             EnfermedadId = rsDto.EnfermedadId,
                             FechaDeteccion = rsDto.FechaDeteccion,
-                            Observaciones = rsDto.Observaciones
+                            Observaciones = rsDto.Observaciones,
+                            IsDeleted = rsDto.IsDeleted
                         };
                         _context.RegistrosSalud.Add(nuevoRegistro);
 
@@ -320,22 +363,12 @@ namespace API.Controllers
                                 DosisAplicada = tDto.Dosis
                             });
                         }
-                        
-                        var fincaDelAnimal = await _context.Animales
-                            .Where(a => a.Id == rsDto.AnimalId)
-                            .Select(a => (Guid?)a.FincaId)
-                            .FirstOrDefaultAsync();
-                        _context.AuditoriaLogs.Add(new AuditoriaSync {
-                            UsuarioAppId = usuarioIdJwt,
-                            FincaId = fincaDelAnimal,
-                            TipoEntidad = "RegistroSalud",
-                            Accion = "Insert"
-                        });
                     }
                     else
                     {
                         existing.FechaDeteccion = rsDto.FechaDeteccion;
                         existing.Observaciones = rsDto.Observaciones;
+                        existing.IsDeleted = rsDto.IsDeleted;
 
                         _context.RegistroSaludSintomas.RemoveRange(existing.SintomasPresentados);
                         foreach (var sintomaId in rsDto.SintomasIdsMarcados)
@@ -358,17 +391,10 @@ namespace API.Controllers
                                 DosisAplicada = tDto.Dosis
                             });
                         }
-                        
-                        _context.AuditoriaLogs.Add(new AuditoriaSync {
-                            UsuarioAppId = usuarioIdJwt,
-                            FincaId = existing.Animal?.FincaId,
-                            TipoEntidad = "RegistroSalud",
-                            Accion = "Update"
-                        });
                     }
                 }
 
-                // PRE-FETCH REGISTROS REPRODUCTIVOS
+                // 5. REGISTROS REPRODUCTIVOS
                 var rrIds = request.RegistrosReproductivosNuevos.Select(r => r.Id).ToList();
                 var existingRR = await _context.RegistrosReproductivos.Where(r => rrIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id);
 
@@ -383,18 +409,8 @@ namespace API.Controllers
                             TipoEvento = rrDto.TipoEvento,
                             FechaEvento = rrDto.FechaEvento,
                             ToroId = rrDto.ToroId,
-                            Observaciones = rrDto.Observaciones
-                        });
-                        
-                        var fincaDelAnimal = await _context.Animales
-                            .Where(a => a.Id == rrDto.AnimalId)
-                            .Select(a => (Guid?)a.FincaId)
-                            .FirstOrDefaultAsync();
-                        _context.AuditoriaLogs.Add(new AuditoriaSync {
-                            UsuarioAppId = usuarioIdJwt,
-                            FincaId = fincaDelAnimal,
-                            TipoEntidad = "RegistroReproductivo",
-                            Accion = "Insert"
+                            Observaciones = rrDto.Observaciones,
+                            IsDeleted = rrDto.IsDeleted
                         });
                     }
                     else
@@ -403,14 +419,11 @@ namespace API.Controllers
                         existing.FechaEvento = rrDto.FechaEvento;
                         existing.ToroId = rrDto.ToroId;
                         existing.Observaciones = rrDto.Observaciones;
-                        
-                        _context.AuditoriaLogs.Add(new AuditoriaSync {
-                            UsuarioAppId = usuarioIdJwt,
-                            FincaId = existing.Animal?.FincaId,
-                            TipoEntidad = "RegistroReproductivo",
-                            Accion = "Update"
-                        });
-                // PRE-FETCH PESAJES
+                        existing.IsDeleted = rrDto.IsDeleted;
+                    }
+                }
+
+                // 6. PESAJES
                 var pesajesIds = request.PesajesNuevos.Select(p => p.Id).ToList();
                 var existingPesajes = await _context.Pesajes.Where(p => pesajesIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
 
@@ -426,19 +439,8 @@ namespace API.Controllers
                             PesoKg = pDto.PesoKg,
                             MetodoPesaje = pDto.MetodoPesaje,
                             Observaciones = pDto.Observaciones,
-                            CreatedAt = DateTime.UtcNow
-                        });
-                        
-                        var fincaDelAnimal = await _context.Animales
-                            .Where(a => a.Id == pDto.AnimalId)
-                            .Select(a => (Guid?)a.FincaId)
-                            .FirstOrDefaultAsync();
-
-                        _context.AuditoriaLogs.Add(new AuditoriaSync {
-                            UsuarioAppId = usuarioIdJwt,
-                            FincaId = fincaDelAnimal,
-                            TipoEntidad = "Pesaje",
-                            Accion = "Insert"
+                            CreatedAt = DateTime.UtcNow,
+                            IsDeleted = pDto.IsDeleted
                         });
                     }
                     else
@@ -447,13 +449,7 @@ namespace API.Controllers
                         existing.PesoKg = pDto.PesoKg;
                         existing.MetodoPesaje = pDto.MetodoPesaje;
                         existing.Observaciones = pDto.Observaciones;
-                        
-                        _context.AuditoriaLogs.Add(new AuditoriaSync {
-                            UsuarioAppId = usuarioIdJwt,
-                            FincaId = existing.Animal?.FincaId,
-                            TipoEntidad = "Pesaje",
-                            Accion = "Update"
-                        });
+                        existing.IsDeleted = pDto.IsDeleted;
                     }
                 }
 
@@ -469,6 +465,250 @@ namespace API.Controllers
                 _logger.LogError(ex, "Fallo en sincronización. Detalle: {Error}", errorMsg);
                 return StatusCode(500, new { error = "Fallo en sincronización", detail = errorMsg });
             }
+        }
+
+        // =========================================================================
+        // RESPALDO Y RECUPERACIÓN ANTE DESASTRES (BACKUP & RESTORE)
+        // =========================================================================
+
+        /// <summary>
+        /// Exporta un respaldo completo del usuario autenticado en formato JSON.
+        /// </summary>
+        [HttpGet("backup-export")]
+        public async Task<ActionResult<BackupExportResponse>> BackupExport()
+        {
+            var usuarioIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier)
+                               ?? User.FindFirstValue("sub");
+
+            if (string.IsNullOrEmpty(usuarioIdStr) || !Guid.TryParse(usuarioIdStr, out var usuarioId))
+                return Unauthorized(new { error = "Token inválido o sin usuario identificado." });
+
+            var fincas = await _context.Fincas
+                .Where(f => f.UsuarioAppId == usuarioId)
+                .AsNoTracking()
+                .ToListAsync();
+
+            var fincaIds = fincas.Select(f => f.Id).ToList();
+
+            var animales = await _context.Animales
+                .Where(a => fincaIds.Contains(a.FincaId))
+                .AsNoTracking()
+                .ToListAsync();
+
+            var animalIds = animales.Select(a => a.Id).ToList();
+
+            var produccion = await _context.ProduccionLeche
+                .Where(p => animalIds.Contains(p.AnimalId))
+                .AsNoTracking()
+                .ToListAsync();
+
+            var reproduccion = await _context.RegistrosReproductivos
+                .Where(r => animalIds.Contains(r.AnimalId))
+                .AsNoTracking()
+                .ToListAsync();
+
+            var pesajes = await _context.Pesajes
+                .Where(p => animalIds.Contains(p.AnimalId))
+                .AsNoTracking()
+                .ToListAsync();
+
+            var salud = await _context.RegistrosSalud
+                .Include(rs => rs.SintomasPresentados)
+                .Include(rs => rs.Tratamientos)
+                .Where(rs => animalIds.Contains(rs.AnimalId))
+                .AsNoTracking()
+                .ToListAsync();
+
+            var data = new UserDataPullResponse
+            {
+                Fincas = fincas.Select(f => new FincaPullDto
+                {
+                    Id = f.Id,
+                    Nombre = f.Nombre,
+                    MunicipioId = f.MunicipioId,
+                    Comarca = f.Comarca,
+                    Latitud = f.Latitud,
+                    Longitud = f.Longitud,
+                    CreatedAt = f.CreatedAt,
+                    IsDeleted = f.IsDeleted
+                }).ToList(),
+
+                Animales = animales.Select(a => new AnimalPullDto
+                {
+                    Id = a.Id,
+                    FincaId = a.FincaId,
+                    RazaId = a.RazaId,
+                    Identificacion = a.Identificacion,
+                    Sexo = (int)a.Sexo,
+                    FechaNacimiento = a.FechaNacimiento,
+                    Estado = (int)a.Estado,
+                    CreatedAt = a.CreatedAt,
+                    IsDeleted = a.IsDeleted
+                }).ToList(),
+
+                Produccion = produccion.Select(p => new ProduccionLechePullDto
+                {
+                    Id = p.Id,
+                    AnimalId = p.AnimalId,
+                    Fecha = p.Fecha,
+                    Jornada = (int)p.Jornada,
+                    VolumenLitros = p.VolumenLitros,
+                    IsDeleted = p.IsDeleted
+                }).ToList(),
+
+                Reproduccion = reproduccion.Select(r => new RegistroReproductivoPullDto
+                {
+                    Id = r.Id,
+                    AnimalId = r.AnimalId,
+                    TipoEvento = r.TipoEvento,
+                    FechaEvento = r.FechaEvento,
+                    ToroId = r.ToroId,
+                    Observaciones = r.Observaciones,
+                    IsDeleted = r.IsDeleted
+                }).ToList(),
+
+                Pesajes = pesajes.Select(p => new PesajePullDto
+                {
+                    Id = p.Id,
+                    AnimalId = p.AnimalId,
+                    FechaPesaje = p.FechaPesaje,
+                    PesoKg = p.PesoKg,
+                    MetodoPesaje = p.MetodoPesaje,
+                    Observaciones = p.Observaciones,
+                    CreatedAt = p.CreatedAt,
+                    IsDeleted = p.IsDeleted
+                }).ToList(),
+
+                Salud = salud.Select(s => new RegistroSaludPullDto
+                {
+                    Id = s.Id,
+                    AnimalId = s.AnimalId,
+                    EnfermedadId = s.EnfermedadId,
+                    FechaDeteccion = s.FechaDeteccion,
+                    Observaciones = s.Observaciones,
+                    IsDeleted = s.IsDeleted,
+                    SintomasIds = s.SintomasPresentados.Select(sp => sp.SintomaId).ToList(),
+                    Tratamientos = s.Tratamientos.Select(t => new TratamientoPullDto
+                    {
+                        Id = t.Id,
+                        MedicamentoId = t.MedicamentoId,
+                        DosisAplicada = t.DosisAplicada
+                    }).ToList()
+                }).ToList()
+            };
+
+            var response = new BackupExportResponse
+            {
+                Metadata = new BackupMetadataDto
+                {
+                    VersionSistema = "AgroStats 2.0 (Neon PostgreSQL Cloud)",
+                    FechaExportacionUtc = DateTime.UtcNow,
+                    UsuarioId = usuarioId,
+                    TotalFincas = fincas.Count,
+                    TotalAnimales = animales.Count,
+                    TotalRegistrosProduccion = produccion.Count,
+                    TotalRegistrosSalud = salud.Count,
+                    TotalRegistrosReproductivos = reproduccion.Count,
+                    TotalPesajes = pesajes.Count
+                },
+                Data = data
+            };
+
+            return Ok(response);
+        }
+
+        /// <summary>
+        /// Restaura un respaldo completo para el usuario autenticado.
+        /// </summary>
+        [HttpPost("backup-restore")]
+        public async Task<IActionResult> BackupRestore([FromBody] BackupRestoreRequest request)
+        {
+            var usuarioIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier)
+                               ?? User.FindFirstValue("sub");
+
+            if (string.IsNullOrEmpty(usuarioIdStr) || !Guid.TryParse(usuarioIdStr, out var usuarioIdJwt))
+                return Unauthorized(new { error = "Token inválido o sin usuario identificado." });
+
+            if (request.Data == null)
+                return BadRequest(new { error = "El payload no contiene datos de respaldo válidos." });
+
+            var pushRequest = new SyncPushRequest
+            {
+                UsuarioId = usuarioIdJwt,
+                FincasNuevas = request.Data.Fincas.Select(f => new FincaPushDto
+                {
+                    Id = f.Id,
+                    Nombre = f.Nombre,
+                    MunicipioId = f.MunicipioId,
+                    Comarca = f.Comarca,
+                    Lat = f.Latitud,
+                    Lng = f.Longitud,
+                    IsDeleted = f.IsDeleted
+                }).ToList(),
+
+                AnimalesNuevos = request.Data.Animales.Select(a => new AnimalPushDto
+                {
+                    Id = a.Id,
+                    FincaId = a.FincaId,
+                    RazaId = a.RazaId,
+                    Identificacion = a.Identificacion,
+                    Sexo = (SexoAnimal)a.Sexo,
+                    FechaNacimiento = a.FechaNacimiento,
+                    Estado = (EstadoSalud)a.Estado,
+                    IsDeleted = a.IsDeleted
+                }).ToList(),
+
+                ProduccionLecheNuevos = request.Data.Produccion.Select(p => new ProduccionLechePushDto
+                {
+                    Id = p.Id,
+                    AnimalId = p.AnimalId,
+                    Fecha = p.Fecha,
+                    Jornada = (JornadaOrdeno)p.Jornada,
+                    VolumenLitros = p.VolumenLitros,
+                    IsDeleted = p.IsDeleted
+                }).ToList(),
+
+                RegistrosReproductivosNuevos = request.Data.Reproduccion.Select(r => new RegistroReproductivoPushDto
+                {
+                    Id = r.Id,
+                    AnimalId = r.AnimalId,
+                    TipoEvento = r.TipoEvento,
+                    FechaEvento = r.FechaEvento,
+                    ToroId = r.ToroId,
+                    Observaciones = r.Observaciones,
+                    IsDeleted = r.IsDeleted
+                }).ToList(),
+
+                PesajesNuevos = request.Data.Pesajes.Select(p => new PesajePushDto
+                {
+                    Id = p.Id,
+                    AnimalId = p.AnimalId,
+                    FechaPesaje = p.FechaPesaje,
+                    PesoKg = p.PesoKg,
+                    MetodoPesaje = p.MetodoPesaje,
+                    Observaciones = p.Observaciones,
+                    IsDeleted = p.IsDeleted
+                }).ToList(),
+
+                RegistrosSaludNuevos = request.Data.Salud.Select(s => new RegistroSaludPushDto
+                {
+                    Id = s.Id,
+                    AnimalId = s.AnimalId,
+                    EnfermedadId = s.EnfermedadId,
+                    FechaDeteccion = s.FechaDeteccion,
+                    Observaciones = s.Observaciones,
+                    IsDeleted = s.IsDeleted,
+                    SintomasIdsMarcados = s.SintomasIds,
+                    TratamientosNuevos = s.Tratamientos.Select(t => new TratamientoPushDto
+                    {
+                        Id = t.Id,
+                        MedicamentoId = t.MedicamentoId,
+                        Dosis = t.DosisAplicada
+                    }).ToList()
+                }).ToList()
+            };
+
+            return await Push(pushRequest);
         }
     }
 }

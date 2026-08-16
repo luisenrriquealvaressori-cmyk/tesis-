@@ -156,6 +156,8 @@ namespace API.Data
             modelBuilder.Entity<Animal>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<ProduccionLeche>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<RegistroSalud>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<RegistroReproductivo>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Pesaje>().HasQueryFilter(e => !e.IsDeleted);
         }
 
         public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
