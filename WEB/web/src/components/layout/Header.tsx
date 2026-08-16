@@ -68,11 +68,16 @@ const Header = () => {
         <button className="md:hidden p-sm text-on-surface-variant hover:bg-surface-container-low rounded-full transition-colors">
           <span className="material-symbols-outlined">menu</span>
         </button>
-        <h1 className="md:hidden font-headline-lg-mobile text-headline-lg-mobile font-black text-primary ml-sm" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>AgroControl</h1>
+        <div className="md:hidden flex items-center gap-2">
+          <img src="/logo.png" alt="AgroStats Web Logo" className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 shadow-sm" />
+          <h1 className="font-headline-lg-mobile text-headline-lg-mobile font-black text-primary" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
+            AgroStats <span className="text-xs text-emerald-600 font-bold">Web</span>
+          </h1>
+        </div>
         
         {/* Breadcrumb (desktop only) */}
         <div className="hidden md:flex items-center gap-2 text-sm">
-          <span className="text-on-surface-variant font-medium">AgroControl</span>
+          <span className="text-on-surface-variant font-bold text-emerald-800">AgroStats Web</span>
           <span className="text-outline">/</span>
           <span className="font-semibold text-on-surface">{currentLabel}</span>
         </div>

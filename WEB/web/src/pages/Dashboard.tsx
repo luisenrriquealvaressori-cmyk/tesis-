@@ -202,22 +202,27 @@ const Dashboard = () => {
         <div className="absolute right-0 top-0 w-96 h-96 bg-emerald-400/10 rounded-full blur-3xl pointer-events-none"></div>
         <div className="absolute -left-8 -bottom-8 w-48 h-48 bg-teal-400/5 rounded-full blur-2xl pointer-events-none"></div>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold mb-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              Plataforma Institucional de Monitoreo Ganadero
+          <div className="flex items-start gap-4">
+            <div className="hidden sm:flex w-16 h-16 rounded-2xl bg-white p-1.5 shadow-xl shadow-emerald-950/80 shrink-0 ring-2 ring-emerald-400/40">
+              <img src="/logo.png" alt="AgroStats Web Logo" className="w-full h-full object-contain rounded-xl" />
             </div>
-            <h2 className="text-3xl font-extrabold tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
-              {getGreeting(nombre)}
-            </h2>
-            <p className="text-emerald-100/80 text-sm mt-1">
-              Centro de control · Producción láctea, censo bovino y bioseguridad en tiempo real.
-            </p>
-            {lastUpdated && (
-              <p className="text-emerald-300/50 text-xs mt-2 font-mono">
-                Última actualización: {lastUpdated.toLocaleTimeString('es-NI')}
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold mb-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                AgroStats Web · Control Zootécnico & Trazabilidad Bovina
+              </div>
+              <h2 className="text-3xl font-extrabold tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
+                {getGreeting(nombre)}
+              </h2>
+              <p className="text-emerald-100/80 text-sm mt-1">
+                Centro de control ejecutivo · Producción láctea, censo bovino, pesajes y bioseguridad en tiempo real.
               </p>
-            )}
+              {lastUpdated && (
+                <p className="text-emerald-300/50 text-xs mt-2 font-mono">
+                  Última actualización: {lastUpdated.toLocaleTimeString('es-NI')}
+                </p>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-3">
             <div className="bg-emerald-950/60 border border-emerald-700/50 px-4 py-2 rounded-xl text-center shadow-inner">
