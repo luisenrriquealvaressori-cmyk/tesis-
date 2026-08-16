@@ -80,8 +80,9 @@ const Login = () => {
           <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-white p-2 mb-4 shadow-xl shadow-emerald-950/60 ring-4 ring-emerald-400/20">
             <img src="/logo.png" alt="AgroStats Logo" className="w-full h-full object-contain rounded-xl" />
           </div>
-          <h1 className="text-3xl font-black text-white tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
+          <h1 className="text-3xl font-black text-white tracking-tight flex items-center justify-center gap-2" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
             AgroStats
+            <span className="text-emerald-400 font-extrabold">Web</span>
           </h1>
           <p className="text-emerald-200/80 text-xs sm:text-sm mt-1 font-medium">
             Plataforma de Control Zootécnico & Logístico

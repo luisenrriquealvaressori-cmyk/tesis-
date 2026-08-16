@@ -50,7 +50,10 @@ const Sidebar = () => {
           <img src="/logo.png" alt="AgroStats Logo" className="w-full h-full object-contain rounded-lg" />
         </div>
         <div>
-          <h1 className="font-headline-lg text-headline-lg font-extrabold text-white tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>AgroStats</h1>
+          <h1 className="font-headline-lg text-headline-lg font-extrabold text-white tracking-tight flex items-center gap-1.5" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
+            AgroStats
+            <span className="text-[10px] uppercase font-bold tracking-widest px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Web</span>
+          </h1>
           <div className="flex items-center gap-1.5 mt-0.5">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             <p className="font-label-sm text-label-sm text-emerald-200/80 font-medium">Control Tower Live</p>
