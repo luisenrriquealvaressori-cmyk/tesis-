@@ -28,7 +28,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
 
   int _modoPesaje = 0; // 0 = Báscula Digital / Manual, 1 = Cinta Torácica (Crevat)
   String _metodoPesaje = 'Báscula Digital';
-  DateTime _fechaPesaje = DateTime.now();
+  final DateTime _fechaPesaje = DateTime.now();
   bool _isLoading = true;
   bool _isSaving = false;
 

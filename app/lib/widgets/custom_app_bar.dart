@@ -17,6 +17,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   void _showQuickSyncDialog(BuildContext context, SyncProvider syncProvider) {
+    final auth = Provider.of<AuthProvider>(context, listen: false);
     HapticFeedback.mediumImpact();
     showCupertinoModalPopup<void>(
       context: context,
@@ -31,11 +32,14 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
               : 'Todos tus registros están al día con la nube.',
         ),
         actions: <CupertinoActionSheetAction>[
-          if (syncProvider.pendingCount > 0 && syncProvider.isServerOnline)
+          if (syncProvider.pendingCount > 0 &&
+              syncProvider.isServerOnline &&
+              auth.usuarioId != null &&
+              auth.token != null)
             CupertinoActionSheetAction(
               onPressed: () {
                 Navigator.pop(ctx);
-                syncProvider.syncAll();
+                syncProvider.syncFullBidirectional(auth.usuarioId!, auth.token!);
               },
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,

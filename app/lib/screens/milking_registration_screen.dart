@@ -323,8 +323,8 @@ class _MilkingRegistrationScreenState
   Widget build(BuildContext context) {
     final totalLitros = _calcularTotalLitros();
     final totalKg = (totalLitros * 1.032).toStringAsFixed(1);
-    final vacasOrdeñadas = _contarVacasConLitros();
-    final totalBiologico = totalLitros + (_apoyoTernero ? vacasOrdeñadas * 1.75 : 0.0);
+    final vacasOrdenadas = _contarVacasConLitros();
+    final totalBiologico = totalLitros + (_apoyoTernero ? vacasOrdenadas * 1.75 : 0.0);
 
     return PopScope(
       canPop: false,
@@ -467,7 +467,7 @@ class _MilkingRegistrationScreenState
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('LECHE EN BALDE ($vacasOrdeñadas vacas)',
+                                    Text('LECHE EN BALDE ($vacasOrdenadas vacas)',
                                         style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.green.shade900)),
                                     Text(
                                       '${totalLitros.toStringAsFixed(1)} L  ($totalKg kg)',
@@ -475,7 +475,7 @@ class _MilkingRegistrationScreenState
                                     ),
                                   ],
                                 ),
-                                if (_apoyoTernero && vacasOrdeñadas > 0)
+                                if (_apoyoTernero && vacasOrdenadas > 0)
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                     decoration: BoxDecoration(
@@ -511,7 +511,8 @@ class _MilkingRegistrationScreenState
                               ),
                               Switch(
                                 value: _apoyoTernero,
-                                activeColor: const Color(0xFF1B4332),
+                                activeTrackColor: const Color(0xFF81C784),
+                                activeThumbColor: const Color(0xFF1B4332),
                                 onChanged: (v) => setState(() => _apoyoTernero = v),
                                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
