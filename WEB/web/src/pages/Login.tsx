@@ -77,13 +77,11 @@ const Login = () => {
         
         {/* Encabezado e Icono Principal */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-400 via-teal-500 to-emerald-700 mb-4 shadow-xl shadow-emerald-950/60 ring-4 ring-emerald-400/20">
-            <span className="material-symbols-outlined text-slate-950 text-3xl font-black" style={{ fontVariationSettings: "'FILL' 1" }}>
-              agriculture
-            </span>
+          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-white p-2 mb-4 shadow-xl shadow-emerald-950/60 ring-4 ring-emerald-400/20">
+            <img src="/logo.png" alt="AgroStats Logo" className="w-full h-full object-contain rounded-xl" />
           </div>
           <h1 className="text-3xl font-black text-white tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
-            AgroControl
+            AgroStats
           </h1>
           <p className="text-emerald-200/80 text-xs sm:text-sm mt-1 font-medium">
             Plataforma de Control Zootécnico & Logístico

@@ -92,26 +92,24 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [IosTheme.primaryEmerald, IosTheme.systemGreen],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(9),
-                    boxShadow: [
-                      BoxShadow(
-                        color: IosTheme.systemGreen.withValues(alpha: 0.3),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.asset(
+                    'assets/images/logo.png',
+                    width: 28,
+                    height: 28,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: IosTheme.primaryEmerald,
+                        borderRadius: BorderRadius.circular(8),
                       ),
-                    ],
+                      child: const Icon(CupertinoIcons.leaf_arrow_circlepath,
+                          color: Colors.white, size: 16),
+                    ),
                   ),
-                  child: const Icon(CupertinoIcons.leaf_arrow_circlepath,
-                      color: Colors.white, size: 18),
                 ),
                 const SizedBox(width: 8),
                 Text(

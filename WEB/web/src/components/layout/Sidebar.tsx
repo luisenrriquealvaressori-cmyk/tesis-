@@ -46,11 +46,11 @@ const Sidebar = () => {
       
       {/* ── Logo ─────────────────────────────────────────── */}
       <div className="px-md mb-xl flex items-center gap-md animate-slide-up">
-        <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shrink-0 shadow-lg shadow-emerald-900/40">
-          <span className="material-symbols-outlined text-white text-[26px]" style={{ fontVariationSettings: "'FILL' 1" }}>agriculture</span>
+        <div className="w-11 h-11 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-lg shadow-emerald-950/40">
+          <img src="/logo.png" alt="AgroStats Logo" className="w-full h-full object-contain rounded-lg" />
         </div>
         <div>
-          <h1 className="font-headline-lg text-headline-lg font-extrabold text-white tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>AgroControl</h1>
+          <h1 className="font-headline-lg text-headline-lg font-extrabold text-white tracking-tight" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>AgroStats</h1>
           <div className="flex items-center gap-1.5 mt-0.5">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             <p className="font-label-sm text-label-sm text-emerald-200/80 font-medium">Control Tower Live</p>

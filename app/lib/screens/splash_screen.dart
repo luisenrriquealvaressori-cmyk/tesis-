@@ -159,32 +159,38 @@ class _SplashScreenState extends State<SplashScreen>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Logo
+                      // Logo Oficial AgroStats
                       Container(
-                        width: 120,
-                        height: 120,
+                        width: 130,
+                        height: 130,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF40916C), Color(0xFF2C694E)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(30),
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(32),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.25),
-                              blurRadius: 30,
+                              color: Colors.black.withValues(alpha: 0.3),
+                              blurRadius: 32,
                               offset: const Offset(0, 12),
                             ),
                           ],
                         ),
-                        child: const Icon(
-                          Icons.agriculture,
-                          size: 64,
-                          color: Colors.white,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(32),
+                          child: Image.asset(
+                            'assets/images/logo.png',
+                            width: 130,
+                            height: 130,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Center(
+                              child: Icon(
+                                Icons.agriculture,
+                                size: 64,
+                                color: Color(0xFF2C694E),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-
                       const SizedBox(height: 28),
 
                       // Nombre de la app
