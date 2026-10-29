@@ -33,6 +33,9 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
   bool _isSaving = false;
 
   double? _gdpCalculado; // Ganancia Media Diaria (Kg/día)
+  int? _diasTranscurridos;
+  int? _edadDias;
+  double? _pesoAjustado205; // Peso proyectado al destete a 205 días
   double _perimetroCm = 175.0;
 
   @override
@@ -79,6 +82,8 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
 
   void _calcularGdp() {
     final nuevoPeso = double.tryParse(_pesoController.text.replaceAll(',', '.'));
+    
+    // 1. Cálculo de GDP respecto al último pesaje
     if (_ultimoPesaje != null && nuevoPeso != null && nuevoPeso > 0) {
       final pesoAnterior = (_ultimoPesaje!['peso_kg'] as num).toDouble();
       final fechaAnterior = DateTime.tryParse(_ultimoPesaje!['fecha_pesaje'] ?? '') ?? _fechaPesaje;
@@ -86,11 +91,39 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
 
       if (dias > 0) {
         final gdp = (nuevoPeso - pesoAnterior) / dias;
-        setState(() => _gdpCalculado = double.parse(gdp.toStringAsFixed(2)));
-        return;
+        _diasTranscurridos = dias;
+        _gdpCalculado = double.parse(gdp.toStringAsFixed(2));
+      } else {
+        _diasTranscurridos = 0;
+        _gdpCalculado = null;
+      }
+    } else {
+      _diasTranscurridos = null;
+      _gdpCalculado = null;
+    }
+
+    // 2. Cálculo de Peso Ajustado al Destete a 205 Días
+    _pesoAjustado205 = null;
+    _edadDias = null;
+    if (_selectedAnimal != null && nuevoPeso != null && nuevoPeso > 0) {
+      final fNacStr = _selectedAnimal!['fecha_nacimiento']?.toString();
+      if (fNacStr != null && fNacStr.isNotEmpty) {
+        final fNac = DateTime.tryParse(fNacStr);
+        if (fNac != null) {
+          final edad = _fechaPesaje.difference(fNac).inDays;
+          if (edad >= 60 && edad <= 365) {
+            const pesoNacimiento = 32.0; // Promedio estándar zootécnico al nacer
+            if (nuevoPeso > pesoNacimiento) {
+              final p205 = ((nuevoPeso - pesoNacimiento) / edad) * 205 + pesoNacimiento;
+              _pesoAjustado205 = double.parse(p205.toStringAsFixed(1));
+              _edadDias = edad;
+            }
+          }
+        }
       }
     }
-    setState(() => _gdpCalculado = null);
+
+    setState(() {});
   }
 
   void _actualizarPesoDesdeCinta(double pt) {
@@ -242,7 +275,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(CupertinoIcons.scissors, size: 16, color: _modoPesaje == 1 ? const Color(0xFF16A34A) : Colors.grey.shade600),
+                                    Icon(Icons.straighten, size: 16, color: _modoPesaje == 1 ? const Color(0xFF16A34A) : Colors.grey.shade600),
                                     const SizedBox(width: 6),
                                     Text(
                                       'Cinta Torácica',
@@ -339,7 +372,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                               children: [
                                 const Row(
                                   children: [
-                                    Icon(CupertinoIcons.scissors, color: Color(0xFF166534), size: 18),
+                                    Icon(Icons.straighten, color: Color(0xFF166534), size: 18),
                                     SizedBox(width: 6),
                                     Text('Perímetro Torácico (PT)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF166534))),
                                   ],
@@ -407,6 +440,75 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                         prefixIcon: const Icon(Icons.scale, color: Color(0xFF16A34A)),
                       ),
                     ),
+                    const SizedBox(height: 8),
+
+                    // ── Botones Rápidos de Ajuste de Peso ────────
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          if (_ultimoPesaje != null)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6.0),
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  final p = (_ultimoPesaje!['peso_kg'] as num).toDouble();
+                                  _pesoController.text = p.toStringAsFixed(1);
+                                  _calcularGdp();
+                                },
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE0F2FE),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.3)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.bolt, size: 14, color: Color(0xFF0284C7)),
+                                      const SizedBox(width: 3),
+                                      Text('Repetir (${_ultimoPesaje!['peso_kg']} kg)',
+                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0284C7))),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ...[
+                            {'lbl': '+5 kg', 'val': 5.0},
+                            {'lbl': '+10 kg', 'val': 10.0},
+                            {'lbl': '+25 kg', 'val': 25.0},
+                            {'lbl': '-5 kg', 'val': -5.0},
+                          ].map((btn) => Padding(
+                            padding: const EdgeInsets.only(right: 6.0),
+                            child: InkWell(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                final cur = double.tryParse(_pesoController.text.replaceAll(',', '.')) ?? 0.0;
+                                final next = (cur + (btn['val'] as double)).clamp(0.0, 1500.0);
+                                _pesoController.text = next.toStringAsFixed(1);
+                                _calcularGdp();
+                              },
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: Colors.grey.shade300),
+                                ),
+                                child: Text(
+                                  btn['lbl'] as String,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF166534)),
+                                ),
+                              ),
+                            ),
+                          )),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 14),
 
                     // Cálculo GDP (Ganancia Media Diaria)
@@ -440,19 +542,101 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    'Ganancia Media Diaria: ${_gdpCalculado! > 0 ? "+$_gdpCalculado" : "$_gdpCalculado"} kg/día',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 13,
-                                      color: _gdpCalculado! >= 0.7 ? const Color(0xFF166534) : Colors.brown,
-                                    ),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'Ganancia Diaria: ${_gdpCalculado! > 0 ? "+$_gdpCalculado" : "$_gdpCalculado"} kg/día',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 13,
+                                          color: _gdpCalculado! >= 0.7 ? const Color(0xFF166534) : Colors.brown,
+                                        ),
+                                      ),
+                                      if (_diasTranscurridos != null && _diasTranscurridos! > 0)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.8),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            'en $_diasTranscurridos días',
+                                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blueGrey),
+                                          ),
+                                        ),
+                                    ],
                                   ),
+                                  Row(
+                                    children: [
+                                      if (_gdpCalculado! < 0.3) ...[
+                                        Icon(CupertinoIcons.exclamationmark_triangle_fill, size: 12, color: Colors.red.shade800),
+                                        const SizedBox(width: 4),
+                                      ],
+                                      Expanded(
+                                        child: Text(
+                                          _gdpCalculado! >= 0.7
+                                              ? 'Excelente desarrollo corporal en pastoreo'
+                                              : (_gdpCalculado! >= 0.3
+                                                  ? 'Desarrollo moderado, revisar suplementación'
+                                                  : 'Alerta: Pérdida o estancamiento de peso'),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: _gdpCalculado! < 0.3 ? FontWeight.bold : FontWeight.normal,
+                                            color: _gdpCalculado! < 0.3 ? Colors.red.shade900 : Colors.grey.shade700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+
+                    // ── Proyección de Peso Ajustado al Destete (205 días) ──
+                    if (_pesoAjustado205 != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0FDF4),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFF86EFAC)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.workspace_premium, color: Color(0xFF16A34A), size: 26),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      const Text(
+                                        'PESO AJUSTADO AL DESTETE (205 DÍAS)',
+                                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 10, color: Color(0xFF166534)),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(6)),
+                                        child: Text('Edad: $_edadDias d', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF15803D))),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    _gdpCalculado! >= 0.7
-                                        ? 'Excelente desarrollo corporal en pastoreo'
-                                        : 'Desarrollo moderado, revisar suplementación',
-                                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                    '$_pesoAjustado205 Kg',
+                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: Color(0xFF166534)),
+                                  ),
+                                  const Text(
+                                    'Proyección de eficiencia biológica materna al destete según fórmula zootécnica.',
+                                    style: TextStyle(fontSize: 11, color: Colors.black54),
                                   ),
                                 ],
                               ),

@@ -15,6 +15,8 @@ class IosGlassContainer extends StatelessWidget {
   final double blurSigma;
   final List<BoxShadow>? boxShadow;
   final VoidCallback? onTap;
+  /// Si es false se dibuja una tarjeta sólida (sin BackdropFilter): más fluido.
+  final bool blur;
 
   const IosGlassContainer({
     super.key,
@@ -27,12 +29,27 @@ class IosGlassContainer extends StatelessWidget {
     this.blurSigma = 16.0,
     this.boxShadow,
     this.onTap,
+    this.blur = true,
   });
 
   @override
   Widget build(BuildContext context) {
-    final effectiveBg = backgroundColor ?? IosTheme.glassBackground;
-    final effectiveBorder = borderColor ?? Colors.white.withValues(alpha: 0.4);
+    final effectiveBg = backgroundColor ??
+        (blur ? IosTheme.glassBackground : Colors.white);
+    final effectiveBorder = borderColor ??
+        (blur
+            ? Colors.white.withValues(alpha: 0.4)
+            : Colors.black.withValues(alpha: 0.06));
+
+    final inner = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: effectiveBg,
+        borderRadius: BorderRadius.circular(borderRadius),
+        border: Border.all(color: effectiveBorder, width: 1.2),
+      ),
+      child: child,
+    );
 
     Widget content = Container(
       margin: margin,
@@ -42,18 +59,12 @@ class IosGlassContainer extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: effectiveBg,
-              borderRadius: BorderRadius.circular(borderRadius),
-              border: Border.all(color: effectiveBorder, width: 1.2),
-            ),
-            child: child,
-          ),
-        ),
+        child: blur
+            ? BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                child: inner,
+              )
+            : inner,
       ),
     );
 
@@ -482,10 +493,16 @@ class IosPrimaryButton extends StatelessWidget {
     final bg = backgroundColor ?? IosTheme.systemGreen;
     final fg = textColor ?? Colors.white;
 
-    return BouncingButton(
+    return Semantics(
+      button: true,
+      enabled: !isLoading,
+      label: text,
+      excludeSemantics: true,
+      child: BouncingButton(
       onTap: isLoading ? () {} : onPressed,
       child: Container(
         width: double.infinity,
+        constraints: const BoxConstraints(minHeight: 52),
         padding: const EdgeInsets.symmetric(vertical: 16),
         decoration: BoxDecoration(
           color: bg,
@@ -518,6 +535,7 @@ class IosPrimaryButton extends StatelessWidget {
                   ],
                 ),
         ),
+      ),
       ),
     );
   }
@@ -557,7 +575,7 @@ class IosBadge extends StatelessWidget {
             style: IosTheme.footnote.copyWith(
               color: color,
               fontWeight: FontWeight.w700,
-              fontSize: 11,
+              fontSize: 12,
             ),
           ),
         ],
@@ -567,7 +585,7 @@ class IosBadge extends StatelessWidget {
 }
 
 /// 10. ── Campo de Texto Redondeado iOS ─────────────────────────────────
-class IosTextField extends StatelessWidget {
+class IosTextField extends StatefulWidget {
   final TextEditingController controller;
   final String label;
   final String? placeholder;
@@ -576,6 +594,9 @@ class IosTextField extends StatelessWidget {
   final TextInputType keyboardType;
   final String? Function(String?)? validator;
   final VoidCallback? onClear;
+  final TextInputAction? textInputAction;
+  final Iterable<String>? autofillHints;
+  final ValueChanged<String>? onFieldSubmitted;
 
   const IosTextField({
     super.key,
@@ -587,17 +608,78 @@ class IosTextField extends StatelessWidget {
     this.keyboardType = TextInputType.text,
     this.validator,
     this.onClear,
+    this.textInputAction,
+    this.autofillHints,
+    this.onFieldSubmitted,
   });
 
   @override
+  State<IosTextField> createState() => _IosTextFieldState();
+}
+
+class _IosTextFieldState extends State<IosTextField> {
+  late bool _obscured;
+
+  @override
+  void initState() {
+    super.initState();
+    _obscured = widget.obscureText;
+    widget.controller.addListener(_onTextChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant IosTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      widget.controller.addListener(_onTextChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onTextChanged);
+    super.dispose();
+  }
+
+  void _onTextChanged() {
+    // Refresca el botón de limpiar cuando cambia el texto.
+    if (widget.onClear != null && mounted) setState(() {});
+  }
+
+  Widget? _buildSuffix() {
+    if (widget.obscureText) {
+      return IconButton(
+        tooltip: _obscured ? 'Mostrar contraseña' : 'Ocultar contraseña',
+        icon: Icon(
+          _obscured ? CupertinoIcons.eye : CupertinoIcons.eye_slash,
+          size: 22,
+          color: IosTheme.labelSecondary,
+        ),
+        onPressed: () => setState(() => _obscured = !_obscured),
+      );
+    }
+    if (widget.controller.text.isNotEmpty && widget.onClear != null) {
+      return IconButton(
+        tooltip: 'Borrar',
+        icon: const Icon(CupertinoIcons.clear_thick_circled,
+            size: 20, color: IosTheme.labelSecondary),
+        onPressed: widget.onClear,
+      );
+    }
+    return null;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final borderColor = Colors.black.withValues(alpha: 0.28);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 6),
           child: Text(
-            label,
+            widget.label,
             style: IosTheme.footnote.copyWith(
               color: IosTheme.labelPrimary,
               fontWeight: FontWeight.w600,
@@ -605,43 +687,44 @@ class IosTextField extends StatelessWidget {
           ),
         ),
         TextFormField(
-          controller: controller,
-          obscureText: obscureText,
-          keyboardType: keyboardType,
-          validator: validator,
+          controller: widget.controller,
+          obscureText: _obscured,
+          keyboardType: widget.keyboardType,
+          textInputAction: widget.textInputAction,
+          autofillHints: widget.autofillHints,
+          onFieldSubmitted: widget.onFieldSubmitted,
+          validator: widget.validator,
           style: IosTheme.body,
           decoration: InputDecoration(
-            hintText: placeholder,
-            hintStyle: IosTheme.subheadline.copyWith(color: IosTheme.labelSecondary),
+            hintText: widget.placeholder,
+            hintStyle: IosTheme.subheadline.copyWith(color: IosTheme.labelTertiary),
             filled: true,
             fillColor: Colors.white,
-            prefixIcon: prefixIcon != null
-                ? Icon(prefixIcon, color: IosTheme.labelSecondary, size: 20)
+            prefixIcon: widget.prefixIcon != null
+                ? Icon(widget.prefixIcon, color: IosTheme.labelSecondary, size: 20)
                 : null,
-            suffixIcon: controller.text.isNotEmpty && onClear != null
-                ? IconButton(
-                    icon: const Icon(CupertinoIcons.clear_thick_circled,
-                        size: 18, color: IosTheme.labelSecondary),
-                    onPressed: onClear,
-                  )
-                : null,
+            suffixIcon: _buildSuffix(),
             contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
+              borderSide: BorderSide(color: borderColor),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
+              borderSide: BorderSide(color: borderColor),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: IosTheme.systemGreen, width: 2),
+              borderSide: const BorderSide(color: IosTheme.primaryEmerald, width: 2),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(color: IosTheme.systemRed),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: IosTheme.systemRed, width: 2),
             ),
           ),
         ),

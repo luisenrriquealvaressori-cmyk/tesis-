@@ -25,12 +25,13 @@ class LocalDatabase {
 
     return await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
       // CRÍTICO: Habilitar integridad referencial en SQLite
       onOpen: (db) async {
         await db.execute('PRAGMA foreign_keys = ON;');
+        await _ensureCriticalTablesExist(db);
       },
     );
   }
@@ -260,7 +261,9 @@ CREATE TABLE IF NOT EXISTS pesajes (
     // Índices para acelerar consultas frecuentes
     await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_id ON animales(finca_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_is_synced ON animales(is_synced)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_deleted ON animales(finca_id, is_deleted)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_animal_id ON produccion_leche(animal_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_animal_fecha ON produccion_leche(animal_id, fecha DESC)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_fecha ON produccion_leche(fecha)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_registros_salud_animal_id ON registros_salud(animal_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_tratamientos_registro_id ON tratamientos(registro_salud_id)');
@@ -268,7 +271,9 @@ CREATE TABLE IF NOT EXISTS pesajes (
     await db.execute('CREATE INDEX IF NOT EXISTS idx_municipios_depto_id ON municipios(departamento_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_comarcas_municipio_id ON comarcas(municipio_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_id ON registros_reproductivos(animal_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_evento ON registros_reproductivos(animal_id, tipo_evento, fecha_evento DESC)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_id ON pesajes(animal_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_fecha ON pesajes(animal_id, fecha_pesaje DESC)');
   }
 
   // =========================================================================
@@ -333,6 +338,65 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
 ''');
       await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_id ON registros_reproductivos(animal_id)');
     }
+
+    if (oldVersion < 6) {
+      await db.execute('''
+CREATE TABLE IF NOT EXISTS pesajes (
+  id             TEXT PRIMARY KEY,
+  animal_id      TEXT NOT NULL,
+  fecha_pesaje   TEXT NOT NULL,
+  peso_kg        REAL NOT NULL,
+  metodo_pesaje  TEXT NOT NULL DEFAULT 'Báscula Digital',
+  observaciones  TEXT,
+  created_at     TEXT NOT NULL,
+  is_deleted     INTEGER NOT NULL DEFAULT 0,
+  is_synced      INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (animal_id) REFERENCES animales(id)
+    ON DELETE CASCADE ON UPDATE NO ACTION
+)
+''');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_id ON pesajes(animal_id)');
+    }
+  }
+
+  /// Verifica defensivamente que todas las tablas operativas existan
+  Future<void> _ensureCriticalTablesExist(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS pesajes (
+  id             TEXT PRIMARY KEY,
+  animal_id      TEXT NOT NULL,
+  fecha_pesaje   TEXT NOT NULL,
+  peso_kg        REAL NOT NULL,
+  metodo_pesaje  TEXT NOT NULL DEFAULT 'Báscula Digital',
+  observaciones  TEXT,
+  created_at     TEXT NOT NULL,
+  is_deleted     INTEGER NOT NULL DEFAULT 0,
+  is_synced      INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (animal_id) REFERENCES animales(id)
+    ON DELETE CASCADE ON UPDATE NO ACTION
+)
+''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_id ON pesajes(animal_id)');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS registros_reproductivos (
+  id             TEXT PRIMARY KEY,
+  animal_id      TEXT NOT NULL,
+  tipo_evento    TEXT NOT NULL,
+  fecha_evento   TEXT NOT NULL,
+  toro_id        TEXT,
+  observaciones  TEXT,
+  is_synced      INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (animal_id) REFERENCES animales(id)
+    ON DELETE CASCADE ON UPDATE NO ACTION
+)
+''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_id ON registros_reproductivos(animal_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_evento ON registros_reproductivos(animal_id, tipo_evento, fecha_evento DESC)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_fecha ON pesajes(animal_id, fecha_pesaje DESC)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_animal_fecha ON produccion_leche(animal_id, fecha DESC)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_deleted ON animales(finca_id, is_deleted)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_arete ON animales(finca_id, identificacion)');
   }
 
   // =========================================================================
@@ -440,10 +504,21 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   // CRUD: FINCAS
   // =========================================================================
 
+  /// Upsert real (UPDATE y, si no existía, INSERT).
+  /// IMPORTANTE: no usar `ConflictAlgorithm.replace` en tablas padre: con
+  /// `PRAGMA foreign_keys = ON` el REPLACE elimina la fila y dispara
+  /// `ON DELETE CASCADE`, borrando los registros hijos locales.
+  Future<void> _upsert(DatabaseExecutor txn, String table, Map<String, dynamic> data) async {
+    final updated = await txn.update(table, data, where: 'id = ?', whereArgs: [data['id']]);
+    if (updated == 0) {
+      await txn.insert(table, data);
+    }
+  }
+
   Future<void> insertFinca(Map<String, dynamic> data) async {
     final db = await instance.database;
     await db.transaction((txn) async {
-      await txn.insert('fincas', data, conflictAlgorithm: ConflictAlgorithm.replace);
+      await _upsert(txn, 'fincas', data);
     });
   }
 
@@ -460,7 +535,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   Future<void> insertAnimal(Map<String, dynamic> data) async {
     final db = await instance.database;
     await db.transaction((txn) async {
-      await txn.insert('animales', data, conflictAlgorithm: ConflictAlgorithm.replace);
+      await _upsert(txn, 'animales', data);
     });
   }
 
@@ -786,6 +861,17 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     });
   }
 
+  /// Inserta varios registros de producción en una sola transacción (todo o nada).
+  Future<void> insertProduccionesLeche(List<Map<String, dynamic>> registros) async {
+    if (registros.isEmpty) return;
+    final db = await instance.database;
+    await db.transaction((txn) async {
+      for (final data in registros) {
+        await txn.insert('produccion_leche', data, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getProduccionByAnimal(String animalId) async {
     final db = await instance.database;
     return await db.query('produccion_leche',
@@ -810,7 +896,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   ) async {
     final db = await instance.database;
     await db.transaction((txn) async {
-      await txn.insert('registros_salud', registro, conflictAlgorithm: ConflictAlgorithm.replace);
+      await _upsert(txn, 'registros_salud', registro);
 
       for (final sintomaId in sintomaIds) {
         await txn.insert('registro_salud_sintomas', {
@@ -951,8 +1037,12 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
       'pesajes'
     ];
     for (final table in tables) {
-      final result = await db.rawQuery('SELECT COUNT(*) FROM $table WHERE is_synced = 0');
-      count += Sqflite.firstIntValue(result) ?? 0;
+      try {
+        final result = await db.rawQuery('SELECT COUNT(*) FROM $table WHERE is_synced = 0');
+        count += Sqflite.firstIntValue(result) ?? 0;
+      } catch (_) {
+        // Tabla aún no disponible o en proceso de migración
+      }
     }
 
     return count;
@@ -1027,5 +1117,90 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   Future<List<Map<String, dynamic>>> getUnsyncedFincas() async {
     final db = await instance.database;
     return await db.query('fincas', where: 'is_synced = ?', whereArgs: [0]);
+  }
+
+  // =========================================================================
+  // ASISTENCIA INTELIGENTE: HISTÓRICOS Y CÁLCULOS ZOOTÉCNICOS
+  // =========================================================================
+
+  /// Obtiene la última producción de leche de un animal específico
+  Future<Map<String, dynamic>?> getUltimaProduccionByAnimal(String animalId) async {
+    final db = await instance.database;
+    final results = await db.query(
+      'produccion_leche',
+      where: 'animal_id = ? AND is_deleted = 0',
+      whereArgs: [animalId],
+      orderBy: 'fecha DESC, created_at DESC',
+      limit: 1,
+    );
+    return results.isNotEmpty ? results.first : null;
+  }
+
+  /// Obtiene un mapa con la última producción de leche para cada hembra de la finca
+  Future<Map<String, Map<String, dynamic>>> getUltimasProduccionesFinca(String fincaId) async {
+    final db = await instance.database;
+    final results = await db.rawQuery('''
+      SELECT p1.animal_id, p1.volumen_litros, p1.jornada, p1.fecha, p1.created_at
+      FROM produccion_leche p1
+      INNER JOIN animales a ON p1.animal_id = a.id
+      WHERE a.finca_id = ? AND p1.is_deleted = 0
+      ORDER BY p1.fecha DESC, p1.created_at DESC
+    ''', [fincaId]);
+
+    final Map<String, Map<String, dynamic>> map = {};
+    for (final row in results) {
+      final animalId = row['animal_id'] as String;
+      if (!map.containsKey(animalId)) {
+        map[animalId] = row;
+      }
+    }
+    return map;
+  }
+
+  /// Obtiene el último parto registrado de una vaca para cálculo de días abiertos
+  Future<Map<String, dynamic>?> getUltimoParto(String animalId) async {
+    final db = await instance.database;
+    final results = await db.query(
+      'registros_reproductivos',
+      where: 'animal_id = ? AND LOWER(tipo_evento) = ?',
+      whereArgs: [animalId, 'parto'],
+      orderBy: 'fecha_evento DESC',
+      limit: 1,
+    );
+    return results.isNotEmpty ? results.first : null;
+  }
+
+  /// Obtiene el último evento reproductivo (celo, monta, inseminación, parto, etc.)
+  Future<Map<String, dynamic>?> getUltimoEventoReproductivo(String animalId) async {
+    final db = await instance.database;
+    final results = await db.query(
+      'registros_reproductivos',
+      where: 'animal_id = ?',
+      whereArgs: [animalId],
+      orderBy: 'fecha_evento DESC',
+      limit: 1,
+    );
+    return results.isNotEmpty ? results.first : null;
+  }
+
+  /// Obtiene un mapa con el último peso registrado para cada animal de la finca
+  Future<Map<String, double>> getUltimosPesajesFinca(String fincaId) async {
+    final db = await instance.database;
+    final results = await db.rawQuery('''
+      SELECT p.animal_id, p.peso_kg
+      FROM pesajes p
+      INNER JOIN animales a ON p.animal_id = a.id
+      WHERE a.finca_id = ? AND p.is_deleted = 0
+      ORDER BY p.fecha_pesaje DESC, p.created_at DESC
+    ''', [fincaId]);
+
+    final Map<String, double> map = {};
+    for (final row in results) {
+      final aId = row['animal_id'] as String;
+      if (!map.containsKey(aId)) {
+        map[aId] = (row['peso_kg'] as num).toDouble();
+      }
+    }
+    return map;
   }
 }

@@ -17,13 +17,15 @@ class MilkingRegistrationScreen extends StatefulWidget {
 
 class _MilkingRegistrationScreenState
     extends State<MilkingRegistrationScreen> {
-  // Jornada: 1=AM, 2=PM (igual que la BD)
-  int _jornada = 1;
+  // Jornada: 1=AM, 2=PM (detecta automáticamente según la hora del día: <12h -> AM, >=12h -> PM)
+  int _jornada = DateTime.now().hour < 12 ? 1 : 2;
   bool _apoyoTernero = true; // Ajuste biológico tropical nicaragüense (+1.75 L)
 
   List<Map<String, dynamic>> _animales = [];
   // Set con IDs de animales en período de retiro de leche por medicamentos
   Set<String> _animalesEnRetiroIds = {};
+  // Mapa con última producción registrada por animal (animal_id -> registro)
+  Map<String, Map<String, dynamic>> _ultimasProducciones = {};
   
   // Map: animalId → TextEditingController para litros
   final Map<String, TextEditingController> _controllers = {};
@@ -81,6 +83,9 @@ class _MilkingRegistrationScreenState
       final retiroList = await LocalDatabase.instance.getAnimalesEnRetiroLeche(fincaId);
       final retiroIds = retiroList.map((r) => r['animal_id'] as String).toSet();
 
+      // Cargar últimas producciones de la finca para pre-llenado y sugerencias inteligentes
+      final ultimas = await LocalDatabase.instance.getUltimasProduccionesFinca(fincaId);
+
       // Solo hembras (sexo=1) pueden producir leche
       final todos = await LocalDatabase.instance.getAnimalesByFinca(fincaId);
       final hembras = todos.where((a) => (a['sexo'] as int) == 1 || a['sexo'] == 'Hembra').toList();
@@ -94,11 +99,82 @@ class _MilkingRegistrationScreenState
       setState(() {
         _animales = hembras;
         _animalesEnRetiroIds = retiroIds;
+        _ultimasProducciones = ultimas;
         _isLoading = false;
       });
       await _loadDraft();
     } else {
       setState(() => _isLoading = false);
+    }
+  }
+
+  /// Asistencia de Digitación: Pre-carga los últimos litrajes registrados para vacas en producción
+  Future<void> _autoLlenarConUltimosRegistros() async {
+    if (_ultimasProducciones.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No hay registros de ordeño previos en esta finca para sugerir.'),
+          backgroundColor: Colors.blueGrey,
+        ),
+      );
+      return;
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.bolt, color: Color(0xFF0284C7)),
+            SizedBox(width: 8),
+            Text('Sugerir Último Ordeño'),
+          ],
+        ),
+        content: const Text(
+          '¿Deseas rellenar automáticamente cada vaca con su último litraje registrado?\n\n'
+          'Luego podrás ajustar rápidamente solo las vacas que hayan variado hoy.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0284C7)),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Pre-cargar', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      HapticFeedback.mediumImpact();
+      int count = 0;
+      _ultimasProducciones.forEach((animalId, reg) {
+        if (_controllers.containsKey(animalId)) {
+          final vol = (reg['volumen_litros'] as num?)?.toDouble() ?? 0.0;
+          if (vol > 0) {
+            _controllers[animalId]!.text = vol.toStringAsFixed(1);
+            count++;
+          }
+        }
+      });
+      setState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.bolt, color: Colors.amberAccent, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Se pre-cargó la producción de $count vacas.')),
+              ],
+            ),
+            backgroundColor: const Color(0xFF16A34A),
+          ),
+        );
+      }
     }
   }
 
@@ -210,7 +286,7 @@ class _MilkingRegistrationScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Ingresa la producción de al menos una vaca (litros mayor a 0)'),
-          backgroundColor: Colors.orange,
+          backgroundColor: Color(0xFF9A3412),
         ),
       );
       return;
@@ -228,7 +304,7 @@ class _MilkingRegistrationScreenState
             children: [
               Icon(Icons.warning_amber_rounded, color: Colors.red),
               SizedBox(width: 8),
-              Text('⚠️ Alerta de Retiro Sanitario'),
+              Text('Alerta de Retiro Sanitario'),
             ],
           ),
           content: Text(
@@ -256,10 +332,11 @@ class _MilkingRegistrationScreenState
     try {
       final now = DateTime.now().toIso8601String();
 
+      final nuevos = <Map<String, dynamic>>[];
       for (final animal in registros) {
         final id = animal['id'] as String;
         final litros = double.parse(_controllers[id]!.text.replaceAll(',', '.').trim());
-        await LocalDatabase.instance.insertProduccionLeche({
+        nuevos.add({
           'id': _uuid.v4(),
           'animal_id': id,
           'fecha': now,
@@ -271,33 +348,40 @@ class _MilkingRegistrationScreenState
         });
       }
 
-      if (mounted) {
-        final totalLitros = _calcularTotalLitros();
-        final totalKg = (totalLitros * 1.032).toStringAsFixed(1);
+      // Transacción única: se guardan todas las vacas o ninguna.
+      await LocalDatabase.instance.insertProduccionesLeche(nuevos);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✅ Producción registrada: ${totalLitros.toStringAsFixed(1)} L ($totalKg kg) en ${registros.length} vacas',
-            ),
-            backgroundColor: Colors.green,
+      if (!mounted) return;
+      final totalLitros = _calcularTotalLitros();
+      final totalKg = (totalLitros * 1.032).toStringAsFixed(1);
+      HapticFeedback.mediumImpact();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '✅ Guardado en el teléfono: ${totalLitros.toStringAsFixed(1)} L ($totalKg kg) en ${registros.length} vacas',
           ),
-        );
+          backgroundColor: const Color(0xFF166534),
+        ),
+      );
 
-        for (final c in _controllers.values) {
-          c.clear();
-        }
-        await DraftStorageService.instance.clearDraft('milking_registration');
-        setState(() {});
+      for (final c in _controllers.values) {
+        c.clear();
       }
+      await DraftStorageService.instance.clearDraft('milking_registration');
+      if (mounted) setState(() {});
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+          const SnackBar(
+            content: Text(
+                'No se pudo guardar el ordeño. Tus datos siguen en pantalla, intenta de nuevo.'),
+            backgroundColor: Color(0xFF991B1B),
+          ),
         );
       }
     } finally {
-      setState(() => _isSaving = false);
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -321,6 +405,8 @@ class _MilkingRegistrationScreenState
 
   @override
   Widget build(BuildContext context) {
+    // Con el teclado abierto se ocultan controles secundarios para ver más vacas.
+    final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
     final totalLitros = _calcularTotalLitros();
     final totalKg = (totalLitros * 1.032).toStringAsFixed(1);
     final vacasOrdenadas = _contarVacasConLitros();
@@ -363,7 +449,8 @@ class _MilkingRegistrationScreenState
               },
             ),
             IconButton(
-              icon: const Icon(Icons.cloud_done, color: Colors.green),
+              icon: const Icon(Icons.sync),
+              tooltip: 'Centro de sincronización',
               onPressed: () => context.push('/sync'),
             ),
           ],
@@ -379,7 +466,7 @@ class _MilkingRegistrationScreenState
                       child: Column(
                         children: [
                           // Selector AM / PM
-                          Container(
+                          if (!keyboardOpen) Container(
                             decoration: BoxDecoration(
                               color: Colors.grey.shade100,
                               borderRadius: BorderRadius.circular(12),
@@ -409,7 +496,7 @@ class _MilkingRegistrationScreenState
                                               style: TextStyle(
                                                   color: _jornada == 1 ? Colors.white : Colors.grey.shade700,
                                                   fontWeight: FontWeight.bold,
-                                                  fontSize: 13)),
+                                                  fontSize: 14)),
                                         ],
                                       ),
                                     ),
@@ -438,7 +525,7 @@ class _MilkingRegistrationScreenState
                                               style: TextStyle(
                                                   color: _jornada == 2 ? Colors.white : Colors.grey.shade700,
                                                   fontWeight: FontWeight.bold,
-                                                  fontSize: 13)),
+                                                  fontSize: 14)),
                                         ],
                                       ),
                                     ),
@@ -447,7 +534,7 @@ class _MilkingRegistrationScreenState
                               ],
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          if (!keyboardOpen) const SizedBox(height: 10),
 
                           // Barra de Resumen en Vivo
                           Container(
@@ -468,7 +555,7 @@ class _MilkingRegistrationScreenState
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text('LECHE EN BALDE ($vacasOrdenadas vacas)',
-                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.green.shade900)),
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.green.shade900)),
                                     Text(
                                       '${totalLitros.toStringAsFixed(1)} L  ($totalKg kg)',
                                       style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: Color(0xFF1B4332)),
@@ -485,7 +572,7 @@ class _MilkingRegistrationScreenState
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.end,
                                       children: [
-                                        const Text('BIOLÓGICO REAL', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.teal)),
+                                        Text('BIOLÓGICO REAL', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.teal.shade800)),
                                         Text('${totalBiologico.toStringAsFixed(1)} L', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.teal)),
                                       ],
                                     ),
@@ -496,7 +583,7 @@ class _MilkingRegistrationScreenState
                           const SizedBox(height: 8),
 
                           // Switch de Apoyo de Ternero (Doble Propósito)
-                          Row(
+                          if (!keyboardOpen) Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Row(
@@ -505,7 +592,7 @@ class _MilkingRegistrationScreenState
                                   const SizedBox(width: 4),
                                   Text(
                                     'Ordeño con apoyo de ternero (+1.75 L bio)',
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade900),
                                   ),
                                 ],
                               ),
@@ -514,7 +601,6 @@ class _MilkingRegistrationScreenState
                                 activeTrackColor: const Color(0xFF81C784),
                                 activeThumbColor: const Color(0xFF1B4332),
                                 onChanged: (v) => setState(() => _apoyoTernero = v),
-                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                             ],
                           ),
@@ -541,7 +627,7 @@ class _MilkingRegistrationScreenState
                                 return Padding(
                                   padding: const EdgeInsets.only(left: 4.0),
                                   child: ChoiceChip(
-                                    label: Text(chipLabel, style: TextStyle(fontSize: 11, fontWeight: isSel ? FontWeight.bold : FontWeight.normal)),
+                                    label: Text(chipLabel, style: TextStyle(fontSize: 12, fontWeight: isSel ? FontWeight.bold : FontWeight.normal)),
                                     selected: isSel,
                                     onSelected: (sel) {
                                       if (sel) setState(() => _selectedFilterChip = chipLabel);
@@ -549,6 +635,30 @@ class _MilkingRegistrationScreenState
                                   ),
                                 );
                               }),
+                              const SizedBox(width: 6),
+                              // Botón de Asistencia Rápida Global: Sugerir Todos
+                              InkWell(
+                                onTap: _autoLlenarConUltimosRegistros,
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE0F2FE),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.4)),
+                                  ),
+                                  child: const Row(
+                                    children: [
+                                      Icon(Icons.bolt, size: 15, color: Color(0xFF0284C7)),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        'Sugerir',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0284C7)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ],
@@ -640,6 +750,9 @@ class _MilkingRegistrationScreenState
       Map<String, dynamic> animal, TextEditingController controller, bool isEnRetiro) {
     final animalId = animal['id'] as String;
     final currentVal = double.tryParse(controller.text.replaceAll(',', '.')) ?? 0.0;
+    final ultRegistro = _ultimasProducciones[animalId];
+    final ultVol = (ultRegistro?['volumen_litros'] as num?)?.toDouble() ?? 0.0;
+    final ultFecha = ultRegistro?['fecha']?.toString() ?? '';
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -704,14 +817,40 @@ class _MilkingRegistrationScreenState
                         ],
                       ],
                     ),
-                    Text(
-                      isEnRetiro ? '⚠️ Bajo Medicamento (Descarte)' : (animal['raza'] ?? 'Bovino'),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isEnRetiro ? Colors.red.shade900 : Colors.grey.shade600,
-                        fontWeight: isEnRetiro ? FontWeight.bold : FontWeight.normal,
-                      ),
+                    Row(
+                      children: [
+                        if (isEnRetiro) ...[
+                          Icon(Icons.warning_amber_rounded, size: 13, color: Colors.red.shade800),
+                          const SizedBox(width: 3),
+                        ],
+                        Text(
+                          isEnRetiro ? 'Bajo Medicamento (Descarte)' : (animal['raza'] ?? 'Bovino'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isEnRetiro ? Colors.red.shade900 : Colors.grey.shade600,
+                            fontWeight: isEnRetiro ? FontWeight.bold : FontWeight.normal,
+                          ),
+                        ),
+                      ],
                     ),
+                    if (ultVol > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2.0),
+                        child: Row(
+                          children: [
+                            Icon(Icons.history, size: 12, color: Colors.blueGrey.shade600),
+                            const SizedBox(width: 3),
+                            Text(
+                              'Anterior: ${ultVol.toStringAsFixed(1)} L${ultFecha.isNotEmpty ? ' ($ultFecha)' : ''}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.blueGrey.shade700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -739,29 +878,73 @@ class _MilkingRegistrationScreenState
             ],
           ),
 
-          // ── Botones Rápidos de Litraje (Speed-Milking) ────────
-          const SizedBox(height: 8),
+          // ── Alerta destacada para vacas en retiro sanitario ──
+          if (isEnRetiro) ...[
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.red.shade600,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.block, color: Colors.white, size: 16),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'VACA CON MEDICAMENTO: NO MEZCLAR LECHE',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // ── Botones Rápidos de Litraje Táctiles (Speed-Milking) ────────
+          const SizedBox(height: 10),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
+                if (ultVol > 0)
+                  _buildQuickButton(
+                    label: 'Repetir ${ultVol.toStringAsFixed(1)} L',
+                    icon: Icons.bolt,
+                    onTap: () => _setVolumePreset(animalId, ultVol),
+                    color: const Color(0xFFE0F2FE),
+                    textColor: const Color(0xFF0369A1),
+                  ),
                 _buildQuickButton(
-                  label: '+0.5L',
-                  onTap: () => _incrementVolume(animalId, 0.5),
-                  color: Colors.teal.shade50,
-                  textColor: Colors.teal.shade800,
-                ),
-                _buildQuickButton(
-                  label: '+1.0L',
+                  label: '+1.0 L',
                   onTap: () => _incrementVolume(animalId, 1.0),
-                  color: Colors.teal.shade50,
-                  textColor: Colors.teal.shade800,
+                  color: const Color(0xFFE8F5E9),
+                  textColor: const Color(0xFF0F5132),
                 ),
                 _buildQuickButton(
-                  label: '4.0 L',
-                  onTap: () => _setVolumePreset(animalId, 4.0),
-                  color: Colors.grey.shade100,
-                  textColor: Colors.grey.shade800,
+                  label: '+2.0 L',
+                  onTap: () => _incrementVolume(animalId, 2.0),
+                  color: const Color(0xFFE8F5E9),
+                  textColor: const Color(0xFF0F5132),
+                ),
+                _buildQuickButton(
+                  label: '+5.0 L',
+                  onTap: () => _incrementVolume(animalId, 5.0),
+                  color: const Color(0xFFE8F5E9),
+                  textColor: const Color(0xFF1B5E20),
+                ),
+                _buildQuickButton(
+                  label: '+10 L',
+                  onTap: () => _incrementVolume(animalId, 10.0),
+                  color: const Color(0xFFE8F5E9),
+                  textColor: const Color(0xFF1B5E20),
                 ),
                 _buildQuickButton(
                   label: '6.0 L',
@@ -770,15 +953,17 @@ class _MilkingRegistrationScreenState
                   textColor: Colors.grey.shade800,
                 ),
                 _buildQuickButton(
-                  label: '8.0 L',
-                  onTap: () => _setVolumePreset(animalId, 8.0),
+                  label: '12.0 L',
+                  onTap: () => _setVolumePreset(animalId, 12.0),
                   color: Colors.grey.shade100,
                   textColor: Colors.grey.shade800,
                 ),
                 if (currentVal > 0)
                   _buildQuickButton(
                     label: 'Borrar',
+                    icon: Icons.delete_outline,
                     onTap: () {
+                      HapticFeedback.mediumImpact();
                       controller.clear();
                       setState(() {});
                     },
@@ -798,26 +983,44 @@ class _MilkingRegistrationScreenState
     required VoidCallback onTap,
     required Color color,
     required Color textColor,
+    IconData? icon,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(right: 6.0),
+      padding: const EdgeInsets.only(right: 8.0),
       child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(10),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: color == Colors.grey.shade100 ? Colors.grey.shade300 : textColor.withValues(alpha: 0.3)),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: textColor,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: color == Colors.grey.shade100
+                  ? Colors.grey.shade300
+                  : textColor.withValues(alpha: 0.35),
+              width: 1.2,
             ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 14, color: textColor),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: textColor,
+                ),
+              ),
+            ],
           ),
         ),
       ),

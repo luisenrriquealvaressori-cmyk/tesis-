@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Propuestas de Logotipo - Ganadería NIC Web</title>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #090d16;
+      --card-bg: rgba(16, 24, 40, 0.85);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #10b981;
+      --accent-gold: #f59e0b;
+    }
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Inter', sans-serif;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 40px 20px 80px;
+      background-image: 
+        radial-gradient(circle at 10% 20%, rgba(16, 185, 129, 0.12) 0%, transparent 40%),
+        radial-gradient(circle at 90% 80%, rgba(14, 165, 233, 0.1) 0%, transparent 40%);
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 50px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
+      border-radius: 9999px;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #6ee7b7;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 42px;
+      font-weight: 900;
+      letter-spacing: -1px;
+      margin-bottom: 12px;
+      background: linear-gradient(135deg, #ffffff 0%, #a7f3d0 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    p.subtitle {
+      color: var(--text-muted);
+      font-size: 16px;
+      max-width: 650px;
+      margin: 0 auto;
+      line-height: 1.6;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 30px;
+      margin-bottom: 40px;
+    }
+    .grid-wide {
+      grid-column: 1 / -1;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      display: flex;
+      flex-direction: column;
+    }
+    .card:hover {
+      transform: translateY(-6px);
+      border-color: rgba(16, 185, 129, 0.4);
+      box-shadow: 0 30px 60px rgba(16, 185, 129, 0.15);
+    }
+    .image-wrapper {
+      width: 100%;
+      background: #ffffff;
+      padding: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 320px;
+      position: relative;
+    }
+    .image-wrapper.dark {
+      background: #000000;
+    }
+    .image-wrapper img {
+      max-width: 100%;
+      height: auto;
+      max-height: 340px;
+      object-fit: contain;
+      filter: drop-shadow(0 10px 20px rgba(0,0,0,0.15));
+      border-radius: 12px;
+      transition: transform 0.3s ease;
+    }
+    .image-wrapper:hover img {
+      transform: scale(1.03);
+    }
+    .card-body {
+      padding: 24px 28px 28px;
+    }
+    .option-tag {
+      font-family: 'Outfit', sans-serif;
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #38bdf8;
+      margin-bottom: 8px;
+    }
+    .card-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 22px;
+      font-weight: 800;
+      color: #ffffff;
+      margin-bottom: 10px;
+    }
+    .card-desc {
+      color: var(--text-muted);
+      font-size: 14px;
+      line-height: 1.6;
+      margin-bottom: 18px;
+    }
+    .features {
+      list-style: none;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 16px;
+    }
+    .features li {
+      font-size: 13px;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .features li::before {
+      content: "✓";
+      color: var(--accent);
+      font-weight: 900;
+    }
+    .footer-note {
+      text-align: center;
+      padding: 30px;
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.2);
+      border-radius: 20px;
+      color: #e2e8f0;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <header>
+      <div class="badge">Ecosistema Oficial Ganadería NIC</div>
+      <h1>Propuestas de Logotipo Web</h1>
+      <p class="subtitle">Diseños oficiales que combinan la potencia del ganado bovino, la trazabilidad tecnológica y la bandera de Nicaragua para la plataforma web.</p>
+    </header>
+
+    <div class="grid">
+      
+      <!-- Opción 1 -->
+      <div class="card">
+        <div class="image-wrapper">
+          <img src="logos_propuestas/propuesta_1_icono.jpg" alt="Opción 1: Ícono Minimalista Vectorial">
+        </div>
+        <div class="card-body">
+          <div class="option-tag">Propuesta 01 · Cuadrado 1:1</div>
+          <h2 class="card-title">Ícono Vectorial & Telemetría</h2>
+          <p class="card-desc">Perfil de toro de alta genética con trazo moderno, arete amarillo de trazabilidad GNW021, red de datos en verde esmeralda y cinta patria con remate dorado.</p>
+          <ul class="features">
+            <li><strong>Uso:</strong> Favicon, avatar de login y menú lateral (Sidebar)</li>
+            <li><strong>Formato:</strong> Ratio 1:1, fondo blanco puro</li>
+            <li><strong>Estilo:</strong> Vectorial limpio SaaS de alta legibilidad</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Opción 3 -->
+      <div class="card">
+        <div class="image-wrapper dark">
+          <img src="logos_propuestas/propuesta_3_emblema.jpg" alt="Opción 3: Insignia Tecnológica Dark Mode">
+        </div>
+        <div class="card-body">
+          <div class="option-tag" style="color: #a855f7;">Propuesta 03 · Cuadrado 1:1 (Dark)</div>
+          <h2 class="card-title">Insignia Tecnológica Control Tower</h2>
+          <p class="card-desc">Emblema circular con aro metálico, toro frontal en líneas de circuito neón cian/esmeralda, arete RFID con código QR y cintas nicaragüenses laterales.</p>
+          <ul class="features">
+            <li><strong>Uso:</strong> Modo oscuro, splash screen y panel de control central</li>
+            <li><strong>Formato:</strong> Medallón circular en fondo negro/esmeralda</li>
+            <li><strong>Estilo:</strong> Cyber-bovino con luminiscencia</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Opción 2 (Horizontal Banner) -->
+      <div class="card grid-wide">
+        <div class="image-wrapper">
+          <img src="logos_propuestas/propuesta_2_banner.jpg" alt="Opción 2: Banner Corporativo Horizontal">
+        </div>
+        <div class="card-body">
+          <div class="option-tag" style="color: #10b981;">Propuesta 02 · Formato Horizontal 16:9</div>
+          <h2 class="card-title">Banner Corporativo Horizontal de Exportación</h2>
+          <p class="card-desc">Toro completo en marcha firme con facetas poligonales verde esmeralda, nodos de telemetría y sensor inalámbrico, bandera ondeante de Nicaragua y tipografía institucional sólida: «GANADERÍA NIC - PLATAFORMA WEB & TRAZABILIDAD BOVINA».</p>
+          <ul class="features">
+            <li><strong>Uso:</strong> Barra de navegación superior (Navbar), membretes de reportes zootécnicos e impresiones oficiales</li>
+            <li><strong>Formato:</strong> Panorámico 16:9 para encabezados de página</li>
+            <li><strong>Estilo:</strong> Identidad institucional y exportación ganadera</li>
+          </ul>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="footer-note">
+      💡 <strong>Recomendación:</strong> Puedes usar la <strong>Opción 1</strong> para el menú y favicon, y la <strong>Opción 2</strong> para la barra superior y reportes impresos.
+    </div>
+  </div>
+
+</body>
+</html>

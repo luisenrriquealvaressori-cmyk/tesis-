@@ -20,12 +20,19 @@ namespace API.Controllers
     {
         private readonly AgroDbContext _context;
         private readonly ILogger<SyncController> _logger;
+        private readonly IHostEnvironment _env;
 
-        public SyncController(AgroDbContext context, ILogger<SyncController> logger)
+        public SyncController(AgroDbContext context, ILogger<SyncController> logger, IHostEnvironment env)
         {
             _context = context;
             _logger = logger;
+            _env = env;
         }
+
+        /// <summary>Ping ligero para que la app verifique que el servidor está en línea (sin descargar catálogos).</summary>
+        [AllowAnonymous]
+        [HttpGet("health")]
+        public IActionResult Health() => Ok(new { status = "ok", utc = DateTime.UtcNow });
 
         [AllowAnonymous]
         [HttpGet("pull")]
@@ -72,15 +79,19 @@ namespace API.Controllers
             if (string.IsNullOrEmpty(usuarioIdStr) || !Guid.TryParse(usuarioIdStr, out var usuarioId))
                 return Unauthorized(new { error = "Token inválido o sin usuario identificado." });
 
+            // Se incluyen también los registros con soft-delete (IgnoreQueryFilters) para que
+            // el móvil pueda reflejar borrados hechos desde la web u otro dispositivo.
             var fincas = await _context.Fincas
-                .Where(f => f.UsuarioAppId == usuarioId && !f.IsDeleted)
+                .IgnoreQueryFilters()
+                .Where(f => f.UsuarioAppId == usuarioId)
                 .AsNoTracking()
                 .ToListAsync();
 
             var fincaIds = fincas.Select(f => f.Id).ToList();
 
             var animales = await _context.Animales
-                .Where(a => fincaIds.Contains(a.FincaId) && !a.IsDeleted)
+                .IgnoreQueryFilters()
+                .Where(a => fincaIds.Contains(a.FincaId))
                 .AsNoTracking()
                 .ToListAsync();
 
@@ -88,24 +99,28 @@ namespace API.Controllers
 
             var desde = DateTime.UtcNow.AddDays(-60);
             var produccion = await _context.ProduccionLeche
-                .Where(p => animalIds.Contains(p.AnimalId) && p.Fecha >= desde && !p.IsDeleted)
+                .IgnoreQueryFilters()
+                .Where(p => animalIds.Contains(p.AnimalId) && p.Fecha >= desde)
                 .AsNoTracking()
                 .ToListAsync();
 
             var reproduccion = await _context.RegistrosReproductivos
-                .Where(r => animalIds.Contains(r.AnimalId) && !r.IsDeleted)
+                .IgnoreQueryFilters()
+                .Where(r => animalIds.Contains(r.AnimalId))
                 .AsNoTracking()
                 .ToListAsync();
 
             var pesajes = await _context.Pesajes
-                .Where(p => animalIds.Contains(p.AnimalId) && !p.IsDeleted)
+                .IgnoreQueryFilters()
+                .Where(p => animalIds.Contains(p.AnimalId))
                 .AsNoTracking()
                 .ToListAsync();
 
             var salud = await _context.RegistrosSalud
+                .IgnoreQueryFilters()
                 .Include(rs => rs.SintomasPresentados)
                 .Include(rs => rs.Tratamientos)
-                .Where(rs => animalIds.Contains(rs.AnimalId) && !rs.IsDeleted)
+                .Where(rs => animalIds.Contains(rs.AnimalId))
                 .AsNoTracking()
                 .ToListAsync();
 
@@ -206,6 +221,7 @@ namespace API.Controllers
             if (fincasIds.Any())
             {
                 var fincasAjenas = await _context.Fincas
+                    .IgnoreQueryFilters()
                     .Where(f => fincasIds.Contains(f.Id) && f.UsuarioAppId != usuarioIdJwt)
                     .AnyAsync();
 
@@ -213,11 +229,44 @@ namespace API.Controllers
                     return Conflict(new { error = "Conflicto de propiedad: uno o más IDs de finca pertenecen a otro usuario." });
             }
 
+            // ── SEGURIDAD MULTITENANT & CONTROL DE ACCESO A OBJETOS (IDOR PREVENTION) ──
+            // 1. Validar fincas autorizadas para este usuario (existentes + entrantes en el payload)
+            var userExistingFincasIds = await _context.Fincas
+                .IgnoreQueryFilters()
+                .Where(f => f.UsuarioAppId == usuarioIdJwt)
+                .Select(f => f.Id)
+                .ToListAsync();
+            var allowedFincaIds = new HashSet<Guid>(userExistingFincasIds.Concat(fincasIds));
+
+            // Validar que ningún animal apunte a una finca ajena
+            if (request.AnimalesNuevos.Any(a => !allowedFincaIds.Contains(a.FincaId)))
+            {
+                return Conflict(new { error = "Violación de seguridad: Uno o más animales hacen referencia a una finca ajena." });
+            }
+
+            // 2. Determinar animales autorizados para este usuario
+            var userExistingAnimalIds = await _context.Animales
+                .IgnoreQueryFilters()
+                .Where(a => allowedFincaIds.Contains(a.FincaId))
+                .Select(a => a.Id)
+                .ToListAsync();
+            var incomingAnimalIds = request.AnimalesNuevos.Select(a => a.Id).ToList();
+            var allowedAnimalIds = new HashSet<Guid>(userExistingAnimalIds.Concat(incomingAnimalIds));
+
+            // Validar que registros operativos secundarios no apunten a animales ajenos
+            if (request.ProduccionLecheNuevos.Any(p => !allowedAnimalIds.Contains(p.AnimalId)) ||
+                request.RegistrosSaludNuevos.Any(s => !allowedAnimalIds.Contains(s.AnimalId)) ||
+                request.RegistrosReproductivosNuevos.Any(r => !allowedAnimalIds.Contains(r.AnimalId)) ||
+                request.PesajesNuevos.Any(ps => !allowedAnimalIds.Contains(ps.AnimalId)))
+            {
+                return Conflict(new { error = "Violación de seguridad: Registros operativos vinculados a ganado no autorizado." });
+            }
+
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
                 // 1. FINCAS
-                var existingFincas = await _context.Fincas.Where(f => fincasIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id);
+                var existingFincas = await _context.Fincas.IgnoreQueryFilters().Where(f => fincasIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id);
 
                 foreach (var fDto in request.FincasNuevas)
                 {
@@ -265,7 +314,11 @@ namespace API.Controllers
 
                 // 2. ANIMALES
                 var animalesIds = request.AnimalesNuevos.Select(a => a.Id).ToList();
-                var existingAnimales = await _context.Animales.Where(a => animalesIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
+                var existingAnimales = await _context.Animales
+                    .IgnoreQueryFilters()
+                    .Include(a => a.Finca)
+                    .Where(a => animalesIds.Contains(a.Id))
+                    .ToDictionaryAsync(a => a.Id);
 
                 foreach (var aDto in request.AnimalesNuevos)
                 {
@@ -285,6 +338,10 @@ namespace API.Controllers
                     }
                     else
                     {
+                        if (existing.Finca == null || existing.Finca.UsuarioAppId != usuarioIdJwt)
+                        {
+                            return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar ganado ajeno." });
+                        }
                         existing.RazaId = aDto.RazaId;
                         existing.Identificacion = aDto.Identificacion;
                         existing.Sexo = aDto.Sexo;
@@ -296,7 +353,7 @@ namespace API.Controllers
 
                 // 3. PRODUCCION LECHE
                 var produccionIds = request.ProduccionLecheNuevos.Select(p => p.Id).ToList();
-                var existingProduccion = await _context.ProduccionLeche.Where(p => produccionIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+                var existingProduccion = await _context.ProduccionLeche.IgnoreQueryFilters().Where(p => produccionIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
 
                 foreach (var pDto in request.ProduccionLecheNuevos)
                 {
@@ -314,6 +371,10 @@ namespace API.Controllers
                     }
                     else
                     {
+                        if (!allowedAnimalIds.Contains(existing.AnimalId))
+                        {
+                            return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar producción de ganado ajeno." });
+                        }
                         existing.Fecha = pDto.Fecha;
                         existing.Jornada = pDto.Jornada;
                         existing.VolumenLitros = pDto.VolumenLitros;
@@ -324,6 +385,7 @@ namespace API.Controllers
                 // 4. REGISTROS SALUD
                 var rsIds = request.RegistrosSaludNuevos.Select(rs => rs.Id).ToList();
                 var existingRS = await _context.RegistrosSalud
+                    .IgnoreQueryFilters()
                     .Include(rs => rs.SintomasPresentados)
                     .Include(rs => rs.Tratamientos)
                     .Where(rs => rsIds.Contains(rs.Id))
@@ -366,6 +428,10 @@ namespace API.Controllers
                     }
                     else
                     {
+                        if (!allowedAnimalIds.Contains(existing.AnimalId))
+                        {
+                            return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar registro sanitario de ganado ajeno." });
+                        }
                         existing.FechaDeteccion = rsDto.FechaDeteccion;
                         existing.Observaciones = rsDto.Observaciones;
                         existing.IsDeleted = rsDto.IsDeleted;
@@ -396,7 +462,7 @@ namespace API.Controllers
 
                 // 5. REGISTROS REPRODUCTIVOS
                 var rrIds = request.RegistrosReproductivosNuevos.Select(r => r.Id).ToList();
-                var existingRR = await _context.RegistrosReproductivos.Where(r => rrIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id);
+                var existingRR = await _context.RegistrosReproductivos.IgnoreQueryFilters().Where(r => rrIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id);
 
                 foreach (var rrDto in request.RegistrosReproductivosNuevos)
                 {
@@ -415,6 +481,10 @@ namespace API.Controllers
                     }
                     else
                     {
+                        if (!allowedAnimalIds.Contains(existing.AnimalId))
+                        {
+                            return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar registro reproductivo de ganado ajeno." });
+                        }
                         existing.TipoEvento = rrDto.TipoEvento;
                         existing.FechaEvento = rrDto.FechaEvento;
                         existing.ToroId = rrDto.ToroId;
@@ -425,7 +495,7 @@ namespace API.Controllers
 
                 // 6. PESAJES
                 var pesajesIds = request.PesajesNuevos.Select(p => p.Id).ToList();
-                var existingPesajes = await _context.Pesajes.Where(p => pesajesIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+                var existingPesajes = await _context.Pesajes.IgnoreQueryFilters().Where(p => pesajesIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
 
                 foreach (var pDto in request.PesajesNuevos)
                 {
@@ -445,6 +515,10 @@ namespace API.Controllers
                     }
                     else
                     {
+                        if (!allowedAnimalIds.Contains(existing.AnimalId))
+                        {
+                            return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar pesaje de ganado ajeno." });
+                        }
                         existing.FechaPesaje = pDto.FechaPesaje;
                         existing.PesoKg = pDto.PesoKg;
                         existing.MetodoPesaje = pDto.MetodoPesaje;
@@ -463,7 +537,12 @@ namespace API.Controllers
                 await transaction.RollbackAsync();
                 var errorMsg = ex.InnerException != null ? ex.InnerException.Message : ex.Message;
                 _logger.LogError(ex, "Fallo en sincronización. Detalle: {Error}", errorMsg);
-                return StatusCode(500, new { error = "Fallo en sincronización", detail = errorMsg });
+                return StatusCode(500, new
+                {
+                    error = "Fallo en sincronización",
+                    // El detalle técnico solo se expone en desarrollo para no filtrar mensajes de la BD.
+                    detail = _env.IsDevelopment() ? errorMsg : null
+                });
             }
         }
 

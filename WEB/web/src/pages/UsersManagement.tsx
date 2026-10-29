@@ -349,7 +349,7 @@ const UsersManagement = () => {
             <div className="space-y-4">
               {[
                 { key: 'nombre', label: 'Nombre completo', type: 'text', placeholder: 'Ej. Ana García' },
-                { key: 'email', label: 'Correo electrónico', type: 'email', placeholder: 'ana@agrostats.org' },
+                { key: 'email', label: 'Correo electrónico', type: 'email', placeholder: 'ana@ganaderianic.com' },
                 { key: 'clave', label: 'Contraseña', type: 'password', placeholder: '••••••••' },
                 { key: 'cargo', label: 'Cargo (opcional)', type: 'text', placeholder: 'Ej. Técnico de campo' },
               ].map(field => (

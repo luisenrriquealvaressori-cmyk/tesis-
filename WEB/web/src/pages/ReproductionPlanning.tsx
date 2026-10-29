@@ -209,7 +209,9 @@ const ReproductionPlanning = () => {
           <div className="bg-rose-50 border border-rose-200 p-3 rounded-xl flex items-start gap-2.5">
             <span className="w-6 h-6 rounded-full bg-rose-600 text-white font-black flex items-center justify-center shrink-0 text-xs">3</span>
             <div>
-              <p className="font-extrabold text-rose-900">🚨 Parto Inminente (≤15d)</p>
+              <p className="font-extrabold text-rose-900 inline-flex items-center gap-1">
+                <span className="material-symbols-outlined text-sm">notifications_active</span> Parto Inminente (≤15d)
+              </p>
               <p className="text-rose-700/90 text-[11px] mt-0.5">Monitoreo 24/7. Preparar desinfección de ombligo y calostro.</p>
             </div>
           </div>
@@ -349,7 +351,7 @@ const ReproductionPlanning = () => {
                   <tr key={g.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3 px-4 font-black text-slate-900 flex items-center gap-2">
                       <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-[11px]">
-                        ♀
+                        <span className="material-symbols-outlined text-sm">female</span>
                       </div>
                       {g.identificacion}
                     </td>
@@ -444,12 +446,12 @@ const ReproductionPlanning = () => {
                   onChange={(e) => setTipoEventoModal(e.target.value)}
                   className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
                 >
-                  <option value="Parto">🎉 Parto / Nacimiento</option>
-                  <option value="Inseminación">🧬 Inseminación Artificial</option>
-                  <option value="Monta">🐂 Monta Natural</option>
-                  <option value="Preñez">🔍 Diagnóstico de Preñez Positivo</option>
-                  <option value="Celo">🚨 Celo Detectado</option>
-                  <option value="Aborto">⚠️ Aborto</option>
+                  <option value="Parto">Parto / Nacimiento</option>
+                  <option value="Inseminación">Inseminación Artificial</option>
+                  <option value="Monta">Monta Natural</option>
+                  <option value="Preñez">Diagnóstico de Preñez Positivo</option>
+                  <option value="Celo">Celo Detectado</option>
+                  <option value="Aborto">Aborto</option>
                 </select>
               </div>
 

@@ -13,7 +13,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   const CustomAppBar({
     super.key,
-    this.title = 'AgroStats',
+    this.title = 'Ganadería NIC',
   });
 
   void _showQuickSyncDialog(BuildContext context, SyncProvider syncProvider) {
@@ -154,12 +154,22 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                     icon = CupertinoIcons.checkmark_seal_fill;
                   }
 
-                  return GestureDetector(
+                  return Semantics(
+                    button: true,
+                    label: !isOnline
+                        ? 'Sin conexión. Abrir sincronización'
+                        : (count > 0
+                            ? '$count registros por enviar. Abrir sincronización'
+                            : 'Todo sincronizado. Abrir sincronización'),
+                    excludeSemantics: true,
+                    child: GestureDetector(
                     onTap: () => _showQuickSyncDialog(context, syncProvider),
                     behavior: HitTestBehavior.opaque,
                     child: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                      constraints: const BoxConstraints(minHeight: 40, minWidth: 40),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
                         color: pillBg,
                         borderRadius: BorderRadius.circular(20),
@@ -175,13 +185,14 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                               '+$count',
                               style: TextStyle(
                                 color: iconColor,
-                                fontSize: 11,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w900,
                               ),
                             ),
                           ],
                         ],
                       ),
+                    ),
                     ),
                   );
                 },
@@ -243,7 +254,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                                     .copyWith(fontWeight: FontWeight.bold),
                               ),
                               Text(
-                                'Ganadero Autenticado',
+                                'Sesión activa',
                                 style: IosTheme.footnote,
                               ),
                             ],

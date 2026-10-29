@@ -94,9 +94,12 @@ const ReportsPage = () => {
       {/* ── Encabezado Membretado para Impresión ─────────────────── */}
       <div className="hidden print:block border-b-2 border-emerald-800 pb-4 mb-4">
         <div className="flex justify-between items-center">
-          <div>
-            <h1 className="text-xl font-black text-emerald-950 uppercase tracking-wide">AgroStats Pro · Informe Ejecutivo Nacional</h1>
-            <p className="text-xs text-slate-600">Sistema Integral de Trazabilidad Bovina y Gestión Zootécnica</p>
+          <div className="flex items-center gap-4">
+            <img src="/logo_banner.png" alt="Ganadería NIC" className="h-12 object-contain" />
+            <div>
+              <h1 className="text-xl font-black text-emerald-950 uppercase tracking-wide">Ganadería NIC Pro · Informe Ejecutivo Nacional</h1>
+              <p className="text-xs text-slate-600">Sistema Integral de Trazabilidad Bovina y Gestión Zootécnica</p>
+            </div>
           </div>
           <div className="text-right text-xs text-slate-500">
             <p>Fecha de Expedición: <span className="font-bold text-slate-900">{new Date().toLocaleDateString('es-NI', { dateStyle: 'long' })}</span></p>
@@ -271,12 +274,16 @@ const ReportsPage = () => {
             {/* Sexo */}
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div className="bg-pink-50 border border-pink-100 rounded-xl p-3 text-center">
-                <p className="text-2xl font-black text-pink-700">♀ {censo.totalHembras}</p>
+                <p className="text-2xl font-black text-pink-700 inline-flex items-center justify-center gap-1">
+                  <span className="material-symbols-outlined text-xl">female</span> {censo.totalHembras}
+                </p>
                 <p className="text-xs font-bold text-pink-500 uppercase">Hembras</p>
                 <p className="text-xs text-slate-400">{totalCenso > 0 ? Math.round((censo.totalHembras / totalCenso) * 100) : 0}%</p>
               </div>
               <div className="bg-blue-50 border border-blue-100 rounded-xl p-3 text-center">
-                <p className="text-2xl font-black text-blue-700">♂ {censo.totalMachos}</p>
+                <p className="text-2xl font-black text-blue-700 inline-flex items-center justify-center gap-1">
+                  <span className="material-symbols-outlined text-xl">male</span> {censo.totalMachos}
+                </p>
                 <p className="text-xs font-bold text-blue-500 uppercase">Machos</p>
                 <p className="text-xs text-slate-400">{totalCenso > 0 ? Math.round((censo.totalMachos / totalCenso) * 100) : 0}%</p>
               </div>

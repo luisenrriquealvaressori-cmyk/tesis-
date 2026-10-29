@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import { clearCachedData } from '../services/api';
 
 interface AuthContextType {
   token: string | null;
@@ -51,6 +52,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     localStorage.removeItem('agro_userid');
     localStorage.removeItem('agro_nombre');
     localStorage.removeItem('agro_rol');
+    clearCachedData();
     setToken(null);
     setUsuarioId(null);
     setNombre(null);

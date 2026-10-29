@@ -185,6 +185,7 @@ namespace API.DTOs
         public int EdadMeses { get; set; }
         public string Estado { get; set; } = string.Empty;
         public DateTime FechaNacimiento { get; set; }
+        public double? UltimoPesoKg { get; set; }
     }
 
     // ── Módulo: Reportes ──────────────────────────────────────────────────────

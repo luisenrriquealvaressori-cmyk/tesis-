@@ -18,7 +18,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _claveController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   int _selectedSegment = 0; // 0 = Iniciar Sesión, 1 = Crear Cuenta
-  final bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -31,6 +30,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    if (authProvider.isLoading) return;
 
     final success = await authProvider.login(
       _telefonoController.text.trim(),
@@ -103,7 +103,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    // ── Logo Oficial AgroStats ──────────────────────────────
+                    // ── Logo Oficial Ganadería NIC ──────────────────────────────
                     Container(
                       width: 90,
                       height: 90,
@@ -138,7 +138,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
 
                     Text(
-                      'AgroStats',
+                      'Ganadería NIC',
                       style: IosTheme.largeTitle.copyWith(
                         color: Colors.white,
                         letterSpacing: -0.8,
@@ -151,15 +151,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: Colors.white.withValues(alpha: 0.75),
                       ),
                     ),
-                    const SizedBox(height: 12),
-
-                    IosBadge(
-                      label: 'Servidor Disponible',
-                      color: Colors.white,
-                      icon: CupertinoIcons.checkmark_seal_fill,
-                    ),
-
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 32),
 
                     // ── Tarjeta de Cristal Traslúcida ─────────────────────────
                     IosGlassContainer(
@@ -196,43 +188,59 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 24),
 
                           if (_selectedSegment == 0) ...[
-                            Form(
-                              key: _formKey,
-                              child: Column(
-                                children: [
-                                  IosTextField(
-                                    controller: _telefonoController,
-                                    label: 'NÚMERO DE TELÉFONO',
-                                    placeholder: 'Ej: 88888888',
-                                    prefixIcon: CupertinoIcons.phone_fill,
-                                    keyboardType: TextInputType.phone,
-                                    validator: (v) => v == null || v.isEmpty
-                                        ? 'Ingresa tu teléfono'
-                                        : null,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  IosTextField(
-                                    controller: _claveController,
-                                    label: 'CONTRASEÑA',
-                                    placeholder: '••••••••',
-                                    prefixIcon: CupertinoIcons.lock_fill,
-                                    obscureText: _obscurePassword,
-                                    validator: (v) => v == null || v.isEmpty
-                                        ? 'Ingresa tu contraseña'
-                                        : null,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  Consumer<AuthProvider>(
-                                    builder: (context, auth, child) {
-                                      return IosPrimaryButton(
-                                        text: 'Iniciar Sesión',
-                                        icon: CupertinoIcons.arrow_right_circle_fill,
-                                        isLoading: auth.isLoading,
-                                        onPressed: _handleLogin,
-                                      );
-                                    },
-                                  ),
-                                ],
+                            AutofillGroup(
+                              child: Form(
+                                key: _formKey,
+                                child: Column(
+                                  children: [
+                                    IosTextField(
+                                      controller: _telefonoController,
+                                      label: 'Número de teléfono',
+                                      placeholder: 'Ej: 88888888',
+                                      prefixIcon: CupertinoIcons.phone_fill,
+                                      keyboardType: TextInputType.phone,
+                                      textInputAction: TextInputAction.next,
+                                      autofillHints: const [AutofillHints.telephoneNumber],
+                                      validator: (v) {
+                                        if (v == null || v.trim().isEmpty) {
+                                          return 'Ingresa tu teléfono';
+                                        }
+                                        final clean =
+                                            v.trim().replaceAll(RegExp(r'[\s\-]'), '');
+                                        if (clean.length < 8 ||
+                                            !RegExp(r'^\d+$').hasMatch(clean)) {
+                                          return 'Número no válido (mínimo 8 dígitos)';
+                                        }
+                                        return null;
+                                      },
+                                    ),
+                                    const SizedBox(height: 16),
+                                    IosTextField(
+                                      controller: _claveController,
+                                      label: 'Contraseña',
+                                      placeholder: 'Tu contraseña',
+                                      prefixIcon: CupertinoIcons.lock_fill,
+                                      obscureText: true,
+                                      textInputAction: TextInputAction.done,
+                                      autofillHints: const [AutofillHints.password],
+                                      onFieldSubmitted: (_) => _handleLogin(),
+                                      validator: (v) => v == null || v.isEmpty
+                                          ? 'Ingresa tu contraseña'
+                                          : null,
+                                    ),
+                                    const SizedBox(height: 24),
+                                    Consumer<AuthProvider>(
+                                      builder: (context, auth, child) {
+                                        return IosPrimaryButton(
+                                          text: 'Iniciar Sesión',
+                                          icon: CupertinoIcons.arrow_right_circle_fill,
+                                          isLoading: auth.isLoading,
+                                          onPressed: _handleLogin,
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ] else ...[
@@ -257,8 +265,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                                 const SizedBox(height: 20),
                                 IosPrimaryButton(
-                                  text: 'Completar Registro',
-                                  icon: CupertinoIcons.person_crop_circle_badge_plus,
+                                  text: 'Completar Registro de Finca',
+                                  icon: CupertinoIcons.arrow_right_circle_fill,
                                   onPressed: _navigateToCreateAccountForm,
                                 ),
                               ],
@@ -270,9 +278,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 24),
                     Text(
-                      'AgroStats Mobile v1.0 • Apple iOS HIG Edition',
+                      'Ganadería NIC · v1.0',
                       style: IosTheme.footnote.copyWith(
-                        color: Colors.white.withValues(alpha: 0.4),
+                        color: Colors.white.withValues(alpha: 0.7),
                       ),
                     ),
                   ],

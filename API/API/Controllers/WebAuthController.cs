@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
@@ -51,6 +52,7 @@ namespace API.Controllers
         // POST /api/web-auth/register
         // Registrar un nuevo usuario web (Supervisor o Administrador)
         [HttpPost("register")]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> Register([FromBody] RegisterWebRequest req)
         {
             // Solo Admin puede crear nuevos usuarios web, EXCEPTO si la tabla está vacía (primer arranque)
@@ -65,6 +67,17 @@ namespace API.Controllers
                 var rolClaim = User.FindFirstValue(ClaimTypes.Role);
                 if (rolClaim != "Administrador")
                     return Forbid();
+            }
+            else
+            {
+                // Primer arranque: si se definió Bootstrap:AdminKey (variable Bootstrap__AdminKey),
+                // se exige en el header X-Bootstrap-Key para evitar que un tercero se adueñe del primer Admin.
+                var bootstrapKey = _config["Bootstrap:AdminKey"];
+                if (!string.IsNullOrWhiteSpace(bootstrapKey) &&
+                    Request.Headers["X-Bootstrap-Key"].ToString() != bootstrapKey)
+                {
+                    return Unauthorized(new { error = "Clave de arranque inválida." });
+                }
             }
 
             // Verificar email único
@@ -102,6 +115,7 @@ namespace API.Controllers
         // POST /api/web-auth/login
         // Login para usuarios de la plataforma Web
         [HttpPost("login")]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> Login([FromBody] LoginWebRequest req)
         {
             var usuario = await _context.UsuariosWeb
@@ -153,7 +167,7 @@ namespace API.Controllers
         // GET /api/web-auth/ganaderos
         // Listar todos los ganaderos registrados desde la APK móvil
         [HttpGet("ganaderos")]
-        [Authorize]
+        [Authorize(Roles = "Supervisor,Administrador,Admin")]
         public async Task<IActionResult> GetGanaderos()
         {
             var ganaderos = await _context.UsuariosApp
@@ -180,7 +194,7 @@ namespace API.Controllers
         // GET /api/web-auth/auditoria-sync
         // Listar el historial de auditoría de sincronizaciones móviles recibidas
         [HttpGet("auditoria-sync")]
-        [Authorize]
+        [Authorize(Roles = "Supervisor,Administrador,Admin")]
         public async Task<IActionResult> GetAuditoriaSync()
         {
             var logs = await _context.AuditoriaLogs

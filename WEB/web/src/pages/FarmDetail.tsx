@@ -120,7 +120,7 @@ const FarmDetail = () => {
       {/* ── KPIs ─────────────────────────────────────────── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: 'Total Animales', value: detalle.totalAnimales, sub: `${detalle.totalHembras}♀ / ${detalle.totalMachos}♂`, icon: 'pets', color: 'emerald' },
+          { label: 'Total Animales', value: detalle.totalAnimales, sub: `${detalle.totalHembras} Hembras / ${detalle.totalMachos} Machos`, icon: 'pets', color: 'emerald' },
           { label: 'Producción Hoy', value: `${detalle.produccionHoyLitros} L`, sub: `${detalle.produccionHoyKg} kg`, icon: 'water_drop', color: 'blue' },
           { label: 'UGM Totales', value: detalle.totalUGM, sub: 'Unidades Ganaderas', icon: 'scale', color: 'teal' },
           { label: 'Enfermos', value: detalle.animalesEnfermos, sub: detalle.animalesEnfermos > 0 ? 'Requieren atención' : 'Sin novedades', icon: 'vaccines', color: detalle.animalesEnfermos > 0 ? 'rose' : 'slate' },
@@ -195,7 +195,8 @@ const FarmDetail = () => {
                       <td className="py-3 px-4 font-bold text-slate-900 font-mono">{a.identificacion}</td>
                       <td className="py-3 px-4 text-center">
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${a.sexo === 'Hembra' ? 'bg-pink-100 text-pink-700' : 'bg-blue-100 text-blue-700'}`}>
-                          {a.sexo === 'Hembra' ? '♀' : '♂'} {a.sexo}
+                          <span className="material-symbols-outlined text-[13px]">{a.sexo === 'Hembra' ? 'female' : 'male'}</span>
+                          {a.sexo}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-slate-700">{a.raza}</td>

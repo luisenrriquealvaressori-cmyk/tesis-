@@ -13,7 +13,7 @@ namespace API.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    [Authorize]
+    [Authorize(Roles = "Supervisor,Administrador,Admin")]
     public class DashboardController : ControllerBase
     {
         private readonly AgroDbContext _context;
@@ -269,10 +269,15 @@ namespace API.Controllers
                     Raza = a.Raza != null ? a.Raza.Nombre : "—",
                     Sexo = a.Sexo == SexoAnimal.Macho ? "Macho" : "Hembra",
                     EdadMeses = (int)((ahora - a.FechaNacimiento).TotalDays / 30.44),
-                    Estado = a.Estado == EstadoSalud.Sana ? "Sana"
-                           : a.Estado == EstadoSalud.Enferma ? "Enferma" : "En Tratamiento",
-                    FechaNacimiento = a.FechaNacimiento
-                })
+                     Estado = a.Estado == EstadoSalud.Sana ? "Sana"
+                            : a.Estado == EstadoSalud.Enferma ? "Enferma" : "En Tratamiento",
+                     FechaNacimiento = a.FechaNacimiento,
+                     UltimoPesoKg = _context.Pesajes
+                         .Where(p => p.AnimalId == a.Id)
+                         .OrderByDescending(p => p.FechaPesaje)
+                         .Select(p => (double?)p.PesoKg)
+                         .FirstOrDefault()
+                 })
                 .ToListAsync();
 
             return Ok(animales);
@@ -318,21 +323,37 @@ namespace API.Controllers
                 .ToListAsync();
 
             // Ranking de fincas por producción
-            var ranking = await _context.Fincas
+            var fincasList = await _context.Fincas
                 .Include(f => f.UsuarioApp)
                 .Include(f => f.Animales)
-                .Select(f => new RankingFincaDto
+                .AsNoTracking()
+                .ToListAsync();
+
+            var produccionPorAnimal = await _context.ProduccionLeche
+                .AsNoTracking()
+                .GroupBy(p => p.AnimalId)
+                .Select(g => new { AnimalId = g.Key, TotalLitros = (double)g.Sum(x => x.VolumenLitros) })
+                .ToDictionaryAsync(x => x.AnimalId, x => x.TotalLitros);
+
+            var ranking = fincasList
+                .Select(f =>
                 {
-                    Finca = f.Nombre,
-                    Ganadero = f.UsuarioApp != null ? f.UsuarioApp.Nombre : "—",
-                    LitrosTotales = Math.Round((double)_context.ProduccionLeche
-                        .Where(p => f.Animales.Select(a => a.Id).Contains(p.AnimalId))
-                        .Sum(p => p.VolumenLitros), 1),
-                    TotalAnimales = f.Animales.Count
+                    var animalIds = f.Animales.Select(a => a.Id).ToHashSet();
+                    var litros = produccionPorAnimal
+                        .Where(kvp => animalIds.Contains(kvp.Key))
+                        .Sum(kvp => kvp.Value);
+
+                    return new RankingFincaDto
+                    {
+                        Finca = f.Nombre,
+                        Ganadero = f.UsuarioApp != null ? f.UsuarioApp.Nombre : "—",
+                        LitrosTotales = Math.Round(litros, 1),
+                        TotalAnimales = f.Animales.Count
+                    };
                 })
                 .OrderByDescending(r => r.LitrosTotales)
                 .Take(10)
-                .ToListAsync();
+                .ToList();
 
             // Censo ganadero
             var animales = await _context.Animales.Include(a => a.Raza).ToListAsync();

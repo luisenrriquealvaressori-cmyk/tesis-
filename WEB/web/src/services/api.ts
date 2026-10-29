@@ -1,30 +1,81 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://tesis-api-t5zw.onrender.com/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://tesis-api-t5zw.onrender.com/api' : '/api');
 
-// Helper para adjuntar el token automáticamente a todas las peticiones
+export const getCachedData = <T>(endpoint: string): T | null => {
+    try {
+        const cached = localStorage.getItem(`agro_cache_${endpoint}`);
+        return cached ? JSON.parse(cached) : null;
+    } catch (_) {
+        return null;
+    }
+};
+
+/** Elimina toda la caché offline (datos potencialmente personales) del navegador. */
+export const clearCachedData = () => {
+    try {
+        Object.keys(localStorage)
+            .filter(k => k.startsWith('agro_cache_'))
+            .forEach(k => localStorage.removeItem(k));
+    } catch (_) { /* almacenamiento no disponible */ }
+};
+
+// Helper para adjuntar el token automáticamente a todas las peticiones con timeout y SWR Cache
 const fetchWithAuth = async (endpoint: string, options: RequestInit = {}) => {
     const token = localStorage.getItem('agro_token');
     const headers = new Headers(options.headers || {});
     if (token) headers.set('Authorization', `Bearer ${token}`);
 
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, headers });
+    const isGet = !options.method || options.method.toUpperCase() === 'GET';
 
-    if (response.status === 401) {
-        localStorage.removeItem('agro_token');
-        localStorage.removeItem('agro_userid');
-        window.location.href = '/login';
-        throw new Error('Sesión expirada');
+    // Timeout de 15 segundos para evitar cuelgues por cold-start de Render
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    try {
+        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+            ...options,
+            headers,
+            signal: options.signal || controller.signal,
+        });
+        clearTimeout(timeoutId);
+
+        if (response.status === 401) {
+            localStorage.removeItem('agro_token');
+            localStorage.removeItem('agro_userid');
+            localStorage.removeItem('agro_nombre');
+            localStorage.removeItem('agro_rol');
+            clearCachedData();
+            window.location.href = '/login';
+            throw new Error('Sesión expirada');
+        }
+
+        if (!response.ok) {
+            let errorMessage = 'Error en la petición';
+            try {
+                const errorData = await response.json();
+                errorMessage = errorData.error || errorMessage;
+            } catch (_) { /* no JSON */ }
+            throw new Error(errorMessage);
+        }
+
+        const data = await response.json();
+        if (isGet) {
+            try {
+                localStorage.setItem(`agro_cache_${endpoint}`, JSON.stringify(data));
+            } catch (_) {}
+        }
+        return data;
+    } catch (err: any) {
+        clearTimeout(timeoutId);
+        // Si falló por timeout o red y es GET, intentar resolver con la caché local
+        if (isGet) {
+            const cached = getCachedData(endpoint);
+            if (cached) {
+                console.warn(`[Offline Cache] Usando datos cacheados para ${endpoint}`);
+                return cached;
+            }
+        }
+        throw err;
     }
-
-    if (!response.ok) {
-        let errorMessage = 'Error en la petición';
-        try {
-            const errorData = await response.json();
-            errorMessage = errorData.error || errorMessage;
-        } catch (_) { /* no JSON */ }
-        throw new Error(errorMessage);
-    }
-
-    return response.json();
 };
 
 // ── Autenticación ────────────────────────────────────────────────────────────

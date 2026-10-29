@@ -78,7 +78,11 @@ $$\text{UGM Total} = \sum (\text{Cantidad por Categoría} \times \text{Factor UG
 - `produccion_leche`: `id`, `animal_id`, `fecha`, `jornada` (1=AM, 2=PM), `volumen_litros`
 - `registros_salud`: `id`, `animal_id`, `enfermedad_id`, `fecha_deteccion`, `observaciones`
 - `tratamientos`: `id`, `registro_salud_id`, `medicamento_id`, `dosis_aplicada`
+- `registros_reproductivos`: `id`, `animal_id`, `tipo_evento` (Celo, Inseminacion, Monta, Preñez, Parto, Aborto), `fecha_evento`, `toro_id`, `observaciones`
+- `pesajes`: `id`, `animal_id`, `fecha_pesaje`, `peso_kg`, `metodo_pesaje`, `observaciones`
 - `auditoria_logs`: `id`, `usuario_app_id`, `finca_id`, `tipo_entidad`, `accion`, `latitud`, `longitud`, `fecha_sincronizacion`
+
+> Las tablas operativas usan **borrado lógico** (`is_deleted`). El `push` de sincronización es idempotente incluso sobre registros borrados y el `pull-user-data` devuelve también los borrados para que el móvil los refleje.
 
 ---
 
@@ -110,6 +114,19 @@ $$\text{UGM Total} = \sum (\text{Cantidad por Categoría} \times \text{Factor UG
 - `GET/POST /api/catalogos/enfermedades`: Catálogo de enfermedades y síntomas.
 - `GET/POST /api/catalogos/medicamentos`: Catálogo de medicamentos y tiempo de carencia.
 - `GET /api/catalogos/razas`: Catálogo de razas bovinas.
+- `GET /api/sync/health`: Ping ligero (sin autenticación) usado por la app para saber si el servidor está en línea.
+
+### Variables de entorno de la API
+
+| Variable | Obligatoria | Descripción |
+| :--- | :---: | :--- |
+| `ConnectionStrings__DefaultConnection` | Sí | Cadena de conexión PostgreSQL (Neon). **Nunca en git.** |
+| `Jwt__Key` | Sí | Clave de firma JWT (mínimo 32 caracteres). **Nunca en git.** |
+| `Cors__AllowedOrigins` | No | Orígenes web permitidos, separados por coma. Si falta, CORS queda abierto. |
+| `Bootstrap__AdminKey` | No | Si se define, crear el primer administrador web exige el header `X-Bootstrap-Key`. |
+| `Database__FailOnMigrationError` | No | `true` = el servicio no arranca si falla una migración. |
+
+Los endpoints de login y registro tienen límite de 20 solicitudes por minuto por IP. `/api/web-auth/ganaderos` y `/api/web-auth/auditoria-sync` requieren rol Supervisor o Administrador.
 
 ---
 

@@ -37,8 +37,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.forward();
 
-    // Pequeño delay visual antes de iniciar la secuencia
-    Future.delayed(const Duration(milliseconds: 600), _runStartupSequence);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runStartupSequence());
   }
 
   Future<void> _runStartupSequence() async {
@@ -47,8 +46,8 @@ class _SplashScreenState extends State<SplashScreen>
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final syncProvider = Provider.of<SyncProvider>(context, listen: false);
 
-    // Paso 1 – Catálogos base
-    _setStatus('Cargando catálogos...', 0.2);
+    // Paso 1 – Catálogos base (locales, rápidos)
+    _setStatus('Cargando catálogos...', 0.3);
     await CatalogSyncService.ensureBaseCatalogs();
 
     // Si no está autenticado, redirigir directo al login
@@ -57,38 +56,54 @@ class _SplashScreenState extends State<SplashScreen>
       return;
     }
 
-    // Paso 2 – Catálogos del servidor
-    if (authProvider.token != null &&
-        !authProvider.token!.startsWith('local_token')) {
-      _setStatus('Actualizando catálogos...', 0.45);
-      await CatalogSyncService.downloadAndCache(authProvider.token!);
+    final token = authProvider.token;
+    final String? realToken =
+        (token != null && !token.startsWith('local_token')) ? token : null;
+
+    // Paso 2 – Verificar finca local
+    _setStatus('Verificando configuración...', 0.6);
+    var finca = await LocalDatabase.instance.getFinca();
+
+    if (finca != null) {
+      // Offline-first: ya hay datos locales, entramos sin esperar la red.
+      // Los catálogos se actualizan en segundo plano.
+      if (realToken != null) {
+        unawaited(_refreshCatalogsInBackground(realToken));
+      }
+      if (mounted) context.go('/dashboard');
+      return;
     }
 
-    // Paso 3 – Verificar finca
-    _setStatus('Verificando configuración...', 0.65);
-    final finca = await LocalDatabase.instance.getFinca();
-
-    // Paso 4 – Descargar datos si aplica
-    if (finca == null &&
-        authProvider.token != null &&
-        !authProvider.token!.startsWith('local_token')) {
-      _setStatus('Descargando tus datos...', 0.82);
-      await syncProvider.pullUserData(authProvider.token!);
+    // Primer uso en este dispositivo: sí necesitamos el servidor.
+    if (realToken != null) {
+      _setStatus('Descargando tus datos...', 0.8);
+      try {
+        await syncProvider
+            .pullUserData(realToken)
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {
+        // Sin conexión o servidor dormido: se continúa con el registro local.
+      }
+      finca = await LocalDatabase.instance.getFinca();
+      unawaited(_refreshCatalogsInBackground(realToken));
     }
 
     _setStatus('Listo', 1.0);
-
-    // Revisar nuevamente si ya hay finca (pudo haber llegado del servidor)
-    final fincaFinal = await LocalDatabase.instance.getFinca();
-
-    if (!mounted) return;
-    await Future.delayed(const Duration(milliseconds: 400));
     if (!mounted) return;
 
-    if (fincaFinal != null) {
+    if (finca != null) {
       context.go('/dashboard');
     } else {
       context.go('/setup');
+    }
+  }
+
+  Future<void> _refreshCatalogsInBackground(String token) async {
+    try {
+      await CatalogSyncService.downloadAndCache(token)
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      // Silencioso: los catálogos locales siguen siendo válidos.
     }
   }
 
@@ -159,7 +174,7 @@ class _SplashScreenState extends State<SplashScreen>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Logo Oficial AgroStats
+                      // Logo Oficial Ganadería NIC
                       Container(
                         width: 130,
                         height: 130,
@@ -195,13 +210,12 @@ class _SplashScreenState extends State<SplashScreen>
 
                       // Nombre de la app
                       const Text(
-                        'AgroStats',
+                        'Ganadería NIC',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 36,
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.5,
-                          fontFamily: 'Outfit',
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -265,11 +279,11 @@ class _SplashScreenState extends State<SplashScreen>
               left: 0,
               right: 0,
               child: Text(
-                'AgroStats · v1.0 · Sistema Ganadero',
+                'Ganadería NIC · v1.0 · Sistema Ganadero',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.35),
-                  fontSize: 11,
+                  color: Colors.white.withValues(alpha: 0.6),
+                  fontSize: 12,
                   letterSpacing: 0.8,
                   fontWeight: FontWeight.w500,
                 ),

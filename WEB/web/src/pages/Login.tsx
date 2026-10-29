@@ -85,7 +85,7 @@ const Login = () => {
             <div className="relative w-24 h-24 rounded-2xl bg-white p-2.5 shadow-2xl flex items-center justify-center ring-1 ring-emerald-500/30">
               <img 
                 src="/logo.png" 
-                alt="AgroStats Web Logo" 
+                alt="Ganadería NIC Logo" 
                 className="w-full h-full object-contain drop-shadow-sm transition-transform duration-300 group-hover:scale-105" 
               />
             </div>
@@ -95,7 +95,7 @@ const Login = () => {
             className="text-3xl font-black text-white tracking-tight flex items-center justify-center gap-2" 
             style={{ fontFamily: 'Outfit, Inter, sans-serif' }}
           >
-            AgroStats
+            Ganadería NIC
             <span className="text-emerald-400 font-extrabold text-2xl tracking-normal bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/30">
               Web
             </span>
@@ -242,11 +242,11 @@ const Login = () => {
             </button>
             <button
               type="button"
-              onClick={() => handleQuickDemo('ganadero@finca.com', 'Ganadero123!')}
+              onClick={() => handleQuickDemo('supervisor@ganadero.com', 'Super123!')}
               className="py-2.5 px-3 bg-slate-950/50 hover:bg-emerald-950/80 border border-emerald-500/30 hover:border-emerald-400/60 rounded-xl text-emerald-200 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
             >
               <span className="material-symbols-outlined text-[16px] text-teal-400">badge</span>
-              <span>Demo Ganadero</span>
+              <span>Demo Supervisor</span>
             </button>
           </div>
         </div>
@@ -254,7 +254,7 @@ const Login = () => {
         {/* Footer Institucional */}
         <div className="text-center mt-6 pt-4 border-t border-emerald-500/10">
           <p className="text-[11px] text-emerald-200/50 font-medium">
-            AgroStats Web v2.0 • Plataforma de Trazabilidad Bovina
+            Ganadería NIC Web v2.0 • Plataforma de Trazabilidad Bovina
           </p>
         </div>
 

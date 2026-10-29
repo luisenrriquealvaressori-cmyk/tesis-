@@ -11,6 +11,23 @@ import '../widgets/ios_widgets.dart';
 class SyncCenterScreen extends StatelessWidget {
   const SyncCenterScreen({super.key});
 
+  /// Traduce errores técnicos a un mensaje comprensible para el usuario.
+  static String _friendlyError(String raw) {
+    final e = raw.toLowerCase();
+    if (e.contains('socket') ||
+        e.contains('host') ||
+        e.contains('timeout') ||
+        e.contains('timed out') ||
+        e.contains('network') ||
+        e.contains('connection')) {
+      return 'No hay conexión con el servidor. Tus datos están seguros en el teléfono y se enviarán cuando haya señal.';
+    }
+    if (e.contains('401') || e.contains('unauthorized')) {
+      return 'Tu sesión expiró. Cierra sesión e inicia de nuevo para sincronizar.';
+    }
+    return 'No se pudo sincronizar. Intenta de nuevo en unos minutos.';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<SyncProvider>(
@@ -87,13 +104,13 @@ class SyncCenterScreen extends StatelessWidget {
         statusColor = IosTheme.labelSecondary;
         statusIcon = Icons.cloud_off;
         statusTitle = 'Modo Offline';
-        statusSubtitle = 'Los cambios se guardan localmente en SQLite.';
+        statusSubtitle = 'Sin conexión: tus registros se guardan en el teléfono y se enviarán cuando haya señal.';
         break;
       case SyncState.syncing:
         statusColor = IosTheme.systemBlue;
         statusIcon = CupertinoIcons.arrow_2_circlepath;
         statusTitle = 'Sincronizando...';
-        statusSubtitle = 'Transmitiendo datos con la API REST .NET 9.';
+        statusSubtitle = 'Enviando y recibiendo tus datos...';
         break;
     }
 
@@ -144,7 +161,7 @@ class SyncCenterScreen extends StatelessWidget {
             children: [
               Icon(
                 isServerUp
-                    ? CupertinoIcons.line_horizontal_3_decrease_circle_fill
+                    ? CupertinoIcons.checkmark_circle_fill
                     : CupertinoIcons.exclamationmark_circle_fill,
                 color: isServerUp ? IosTheme.systemGreen : IosTheme.systemRed,
                 size: 18,
@@ -153,10 +170,10 @@ class SyncCenterScreen extends StatelessWidget {
               Expanded(
                 child: Text(
                   isChecking
-                      ? 'Verificando estado de la API Backend...'
+                      ? 'Comprobando conexión con el servidor...'
                       : (isServerUp
-                          ? 'Servidor Backend: EN LÍNEA'
-                          : 'Servidor Backend: DESCONECTADO'),
+                          ? 'Servidor disponible'
+                          : 'Servidor no disponible'),
                   style: IosTheme.footnote.copyWith(
                     fontWeight: FontWeight.bold,
                     color: isServerUp ? IosTheme.systemGreen : IosTheme.systemRed,
@@ -166,13 +183,13 @@ class SyncCenterScreen extends StatelessWidget {
               GestureDetector(
                 onTap: isChecking ? null : () => sync.checkServerOnlineStatus(),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   decoration: BoxDecoration(
                     color: IosTheme.systemGreen.withValues(alpha: 0.12),
                     borderRadius: IosTheme.pillRadius,
                   ),
                   child: Text(
-                    isChecking ? '...' : 'Probar API',
+                    isChecking ? '...' : 'Reintentar',
                     style: IosTheme.footnote.copyWith(
                       color: IosTheme.systemGreen,
                       fontWeight: FontWeight.bold,
@@ -191,14 +208,32 @@ class SyncCenterScreen extends StatelessWidget {
     return IosGlassContainer(
       backgroundColor: IosTheme.systemRed.withValues(alpha: 0.08),
       borderColor: IosTheme.systemRed.withValues(alpha: 0.3),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(CupertinoIcons.xmark_circle_fill, color: IosTheme.systemRed),
-          const SizedBox(width: 12),
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(CupertinoIcons.exclamationmark_circle_fill, color: IosTheme.systemRed, size: 20),
+          ),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              error,
-              style: IosTheme.footnote.copyWith(color: IosTheme.systemRed),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Aviso de Sincronización',
+                  style: IosTheme.footnote.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: IosTheme.systemRed,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _friendlyError(error),
+                  style: IosTheme.footnote.copyWith(color: IosTheme.labelPrimary),
+                ),
+              ],
             ),
           ),
         ],
@@ -209,7 +244,7 @@ class SyncCenterScreen extends StatelessWidget {
   Widget _buildIosPendingCard(BuildContext context, SyncProvider sync) {
     return IosGroupedCard(
       margin: EdgeInsets.zero,
-      headerTitle: 'REGISTROS PENDIENTES EN DISPOSITIVO',
+      headerTitle: 'Pendientes de enviar',
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
@@ -224,7 +259,7 @@ class SyncCenterScreen extends StatelessWidget {
                       const Icon(CupertinoIcons.cloud_upload,
                           color: IosTheme.systemOrange),
                       const SizedBox(width: 8),
-                      Text('Sincronización Pendiente', style: IosTheme.callout),
+                      Text('Por enviar', style: IosTheme.callout),
                     ],
                   ),
                   IosBadge(
@@ -266,7 +301,7 @@ class SyncCenterScreen extends StatelessWidget {
               IosPrimaryButton(
                 text: sync.currentState == SyncState.syncing
                     ? 'Sincronizando...'
-                    : 'Sincronizar Ahora (Móvil ↔ Web)',
+                    : 'Sincronizar ahora',
                 icon: CupertinoIcons.arrow_2_circlepath_circle_fill,
                 isLoading: sync.currentState == SyncState.syncing,
                 onPressed: () async {
@@ -291,13 +326,13 @@ class SyncCenterScreen extends StatelessWidget {
                       AppNotificationService.success(
                         context,
                         'Sincronización Exitosa',
-                        subtitle: 'Datos sincronizados bidireccionalmente.',
+                        subtitle: 'Tus datos están al día.',
                       );
                     } else {
                       AppNotificationService.error(
                         context,
                         'Error de Sincronización',
-                        subtitle: sync.lastError ?? 'Intenta más tarde.',
+                        subtitle: _friendlyError(sync.lastError ?? ''),
                       );
                     }
                   }
@@ -313,7 +348,7 @@ class SyncCenterScreen extends StatelessWidget {
   Widget _buildIosInfoCard(BuildContext context, SyncProvider sync) {
     return IosGroupedCard(
       margin: EdgeInsets.zero,
-      headerTitle: 'ESTADO DE PERSISTENCIA Y COBERTURA',
+      headerTitle: 'Respaldo en la nube',
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
@@ -325,24 +360,16 @@ class SyncCenterScreen extends StatelessWidget {
                 children: [
                   Text('Datos respaldados en la nube', style: IosTheme.subheadline),
                   Text(
-                    sync.pendingCount == 0 ? '100%' : 'En cola',
+                    sync.lastError != null
+                        ? 'Atención'
+                        : (sync.pendingCount == 0 ? 'Al día' : 'En cola'),
                     style: IosTheme.callout.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: sync.pendingCount == 0 ? 1.0 : 0.4,
-                  backgroundColor: IosTheme.systemFill,
-                  color: IosTheme.systemGreen,
-                  minHeight: 8,
-                ),
-              ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               Text(
-                'La arquitectura Offline-First de AgroStats garantiza que tus operaciones en campo nunca se detengan, respaldando datos automáticamente.',
+                'El sistema de Ganadería NIC mantiene tus registros seguros en el dispositivo y los respalda automáticamente en la nube cuando hay conexión disponible.',
                 style: IosTheme.footnote,
               ),
             ],

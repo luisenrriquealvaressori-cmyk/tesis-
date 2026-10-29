@@ -69,15 +69,15 @@ const Header = () => {
           <span className="material-symbols-outlined">menu</span>
         </button>
         <div className="md:hidden flex items-center gap-2">
-          <img src="/logo.png" alt="AgroStats Web Logo" className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 shadow-sm" />
+          <img src="/logo.png" alt="Ganadería NIC Logo" className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 shadow-sm" />
           <h1 className="font-headline-lg-mobile text-headline-lg-mobile font-black text-primary" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
-            AgroStats <span className="text-xs text-emerald-600 font-bold">Web</span>
+            Ganadería NIC <span className="text-xs text-emerald-600 font-bold">Web</span>
           </h1>
         </div>
         
         {/* Breadcrumb (desktop only) */}
         <div className="hidden md:flex items-center gap-2 text-sm">
-          <span className="text-on-surface-variant font-bold text-emerald-800">AgroStats Web</span>
+          <span className="text-on-surface-variant font-bold text-emerald-800">Ganadería NIC</span>
           <span className="text-outline">/</span>
           <span className="font-semibold text-on-surface">{currentLabel}</span>
         </div>

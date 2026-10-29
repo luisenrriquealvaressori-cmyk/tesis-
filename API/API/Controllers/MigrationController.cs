@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using API.Data;
 using API.Models;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,19 +13,26 @@ namespace API.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    [Authorize]
+    [Authorize(Roles = "Administrador,Admin")]
     public class MigrationController : ControllerBase
     {
         private readonly AgroDbContext _neonDb;
+        private readonly IWebHostEnvironment _env;
 
-        public MigrationController(AgroDbContext neonDb)
+        public MigrationController(AgroDbContext neonDb, IWebHostEnvironment env)
         {
             _neonDb = neonDb;
+            _env = env;
         }
 
         [HttpPost("transfer-local-data")]
         public async Task<IActionResult> TransferLocalData()
         {
+            // SEGURIDAD: Solo habilitado en entornos de desarrollo local controlado
+            if (!_env.IsDevelopment())
+            {
+                return Forbid("La migración local está deshabilitada en entornos de producción.");
+            }
             var optionsBuilder = new DbContextOptionsBuilder<AgroDbContext>();
             optionsBuilder.UseNpgsql("Host=localhost;Database=agro_db;Username=postgres;Password=1234")
                           .UseSnakeCaseNamingConvention();

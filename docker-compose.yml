@@ -1,0 +1,75 @@
+version: '3.8'
+
+services:
+  # -------------------------------------------------------------
+  # 🗄️ Base de Datos: PostgreSQL 16
+  # -------------------------------------------------------------
+  postgres_db:
+    image: postgres:16-alpine
+    container_name: agrostats_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres123}
+      POSTGRES_DB: ${DB_NAME:-agrostats}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - agrostats_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-agrostats}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agrostats_network
+
+  # -------------------------------------------------------------
+  # ⚙️ Backend: .NET 9 REST API Server
+  # -------------------------------------------------------------
+  api_server:
+    build:
+      context: ./API/API
+      dockerfile: Dockerfile
+    container_name: agrostats_api
+    restart: unless-stopped
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__DefaultConnection=Host=postgres_db;Port=5432;Database=${DB_NAME:-agrostats};Username=${DB_USER:-postgres};Password=${DB_PASSWORD:-postgres123}
+      - Jwt__Key=${JWT_SECRET:-AgroStats-SuperSecretKey-2026-256bit-MinLength32!}
+      - Jwt__Issuer=AgroStats.Api
+      - Jwt__Audience=AgroStats.Web
+    ports:
+      - "5000:8080"
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+    networks:
+      - agrostats_network
+
+  # -------------------------------------------------------------
+  # 💻 Frontend: Plataforma Web (React + Vite + Tailwind CSS)
+  # -------------------------------------------------------------
+  web_dashboard:
+    build:
+      context: ./WEB/web
+      dockerfile: Dockerfile
+    container_name: agrostats_web
+    restart: unless-stopped
+    environment:
+      - VITE_API_URL=http://localhost:5000/api
+    ports:
+      - "3000:80"
+    depends_on:
+      - api_server
+    networks:
+      - agrostats_network
+
+networks:
+  agrostats_network:
+    driver: bridge
+
+volumes:
+  agrostats_pgdata:
+    driver: local

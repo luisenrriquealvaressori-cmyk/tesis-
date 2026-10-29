@@ -43,6 +43,7 @@ namespace API.Controllers
         }
 
         [HttpPost("enfermedades")]
+        [Authorize(Roles = "Administrador,Admin")]
         public async Task<IActionResult> CrearEnfermedad([FromBody] CrearEnfermedadDto dto)
         {
             using var transaction = await _context.Database.BeginTransactionAsync();
@@ -96,6 +97,7 @@ namespace API.Controllers
         }
 
         [HttpPut("enfermedades/{id:guid}")]
+        [Authorize(Roles = "Administrador,Admin")]
         public async Task<IActionResult> ActualizarEnfermedad(Guid id, [FromBody] ActualizarEnfermedadDto dto)
         {
             var enfermedad = await _context.Enfermedades
@@ -164,6 +166,7 @@ namespace API.Controllers
         }
 
         [HttpPost("medicamentos")]
+        [Authorize(Roles = "Administrador,Admin")]
         public async Task<IActionResult> CrearMedicamento([FromBody] CrearMedicamentoDto dto)
         {
             var nombre = dto.NombreComercial.Trim();
@@ -187,6 +190,7 @@ namespace API.Controllers
         }
 
         [HttpPut("medicamentos/{id:guid}")]
+        [Authorize(Roles = "Administrador,Admin")]
         public async Task<IActionResult> ActualizarMedicamento(Guid id, [FromBody] ActualizarMedicamentoDto dto)
         {
             var med = await _context.Medicamentos.FirstOrDefaultAsync(m => m.Id == id);
@@ -225,6 +229,7 @@ namespace API.Controllers
         }
 
         [HttpPut("razas/{id:guid}")]
+        [Authorize(Roles = "Administrador,Admin")]
         public async Task<IActionResult> ActualizarRaza(Guid id, [FromBody] ActualizarRazaDto dto)
         {
             var raza = await _context.Razas.FirstOrDefaultAsync(r => r.Id == id);

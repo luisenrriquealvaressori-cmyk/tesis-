@@ -69,10 +69,12 @@ class SyncProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // /api/sync/health es un ping ligero; antes se descargaban todos los catálogos (/pull).
+      // Cualquier respuesta < 500 (incluido 404 de un servidor aún sin actualizar) indica que el servidor está vivo.
       final response = await http
-          .get(Uri.parse('$_baseUrl/api/sync/pull'))
+          .get(Uri.parse('$_baseUrl/api/sync/health'))
           .timeout(const Duration(seconds: 15));
-      _isServerOnline = (response.statusCode == 200);
+      _isServerOnline = response.statusCode < 500;
     } catch (_) {
       _isServerOnline = false;
     } finally {
@@ -118,7 +120,7 @@ class SyncProvider extends ChangeNotifier {
       }
       
       retryCount++;
-      final delaySeconds = 2 ^ retryCount; // 2, 4, 8
+      final delaySeconds = 1 << retryCount; // 2, 4, 8 segundos
       await Future.delayed(Duration(seconds: delaySeconds));
     }
   }
@@ -245,11 +247,28 @@ class SyncProvider extends ChangeNotifier {
       notifyListeners();
       return pullSuccess;
     } catch (e) {
-      _lastError = 'Error de sincronización bidireccional: ${e.toString()}';
-      _currentState = _pendingCount > 0 ? SyncState.pending : SyncState.synced;
+      _lastError = _formatErrorMessage(e);
+      _currentState = SyncState.pending;
       notifyListeners();
       return false;
     }
+  }
+
+  String _formatErrorMessage(Object error) {
+    final msg = error.toString();
+    if (msg.contains('SocketException') ||
+        msg.contains('Connection refused') ||
+        msg.contains('ClientException') ||
+        msg.contains('Failed host lookup')) {
+      return 'No se pudo conectar con el servidor central. Verifica tu conexión a la red.';
+    }
+    if (msg.contains('TimeoutException')) {
+      return 'El servidor tardó demasiado en responder. Intenta nuevamente.';
+    }
+    if (msg.contains('DatabaseException') || msg.contains('SQLITE')) {
+      return 'Aviso de base de datos local al sincronizar. Se ha restablecido la verificación.';
+    }
+    return msg.replaceAll('Exception:', '').trim();
   }
 
   /// Descarga los datos propios del usuario desde el servidor.
@@ -281,7 +300,7 @@ class SyncProvider extends ChangeNotifier {
             'latitud': (f['latitud'] as num?)?.toDouble() ?? 0.0,
             'longitud': (f['longitud'] as num?)?.toDouble() ?? 0.0,
             'created_at': f['createdAt'] ?? DateTime.now().toIso8601String(),
-            'is_deleted': 0,
+            'is_deleted': (f['isDeleted'] == true) ? 1 : 0,
             'is_synced': 1, // Ya está en el servidor
           });
         }
@@ -298,7 +317,7 @@ class SyncProvider extends ChangeNotifier {
             'fecha_nacimiento': a['fechaNacimiento'],
             'estado': a['estado'] ?? 1,
             'created_at': a['createdAt'] ?? DateTime.now().toIso8601String(),
-            'is_deleted': 0,
+            'is_deleted': (a['isDeleted'] == true) ? 1 : 0,
             'is_synced': 1, // Ya está en el servidor
           });
         }
@@ -313,7 +332,7 @@ class SyncProvider extends ChangeNotifier {
             'jornada': p['jornada'],
             'volumen_litros': (p['volumenLitros'] as num?)?.toDouble() ?? 0.0,
             'created_at': DateTime.now().toIso8601String(),
-            'is_deleted': 0,
+            'is_deleted': (p['isDeleted'] == true) ? 1 : 0,
             'is_synced': 1, // Ya está en el servidor
           });
         }
@@ -321,6 +340,13 @@ class SyncProvider extends ChangeNotifier {
         // Insertar reproducción del servidor
         final reproduccion = (data['reproduccion'] as List<dynamic>?) ?? [];
         for (final r in reproduccion) {
+          // La tabla local de reproducción no tiene is_deleted: un borrado del servidor se aplica eliminando la fila.
+          if (r['isDeleted'] == true) {
+            final db = await LocalDatabase.instance.database;
+            await db.delete('registros_reproductivos',
+                where: 'id = ?', whereArgs: [r['id']]);
+            continue;
+          }
           await LocalDatabase.instance.insertRegistroReproductivo({
             'id': r['id'],
             'animal_id': r['animalId'],
@@ -343,7 +369,7 @@ class SyncProvider extends ChangeNotifier {
             'metodo_pesaje': ps['metodoPesaje'] ?? 'Báscula Digital',
             'observaciones': ps['observaciones'],
             'created_at': ps['createdAt'] ?? DateTime.now().toIso8601String(),
-            'is_deleted': 0,
+            'is_deleted': (ps['isDeleted'] == true) ? 1 : 0,
             'is_synced': 1, // Ya está en el servidor
           });
         }
@@ -376,7 +402,7 @@ class SyncProvider extends ChangeNotifier {
               'fecha_deteccion': s['fechaDeteccion'],
               'observaciones': s['observaciones'],
               'created_at': DateTime.now().toIso8601String(),
-              'is_deleted': 0,
+              'is_deleted': (s['isDeleted'] == true) ? 1 : 0,
               'is_synced': 1,
             },
             sintomasIds,
@@ -404,6 +430,7 @@ class SyncProvider extends ChangeNotifier {
         'comarca': f['comarca'] ?? '',
         'lat': f['latitud'] ?? 0.0,
         'lng': f['longitud'] ?? 0.0,
+        'isDeleted': (f['is_deleted'] ?? 0) == 1,
       };
 
   Map<String, dynamic> _mapAnimal(Map<String, dynamic> a) => {
@@ -414,6 +441,7 @@ class SyncProvider extends ChangeNotifier {
         'sexo': a['sexo'],
         'fechaNacimiento': a['fecha_nacimiento'],
         'estado': a['estado'],
+        'isDeleted': (a['is_deleted'] ?? 0) == 1,
       };
 
   Map<String, dynamic> _mapProduccion(Map<String, dynamic> p) => {
@@ -422,6 +450,7 @@ class SyncProvider extends ChangeNotifier {
         'fecha': p['fecha'],
         'jornada': p['jornada'],
         'volumenLitros': p['volumen_litros'],
+        'isDeleted': (p['is_deleted'] ?? 0) == 1,
       };
 
   Map<String, dynamic> _mapRegistroSalud(Map<String, dynamic> rs) => {
@@ -430,6 +459,7 @@ class SyncProvider extends ChangeNotifier {
         'enfermedadId': rs['enfermedad_id'],
         'fechaDeteccion': rs['fecha_deteccion'],
         'observaciones': rs['observaciones'],
+        'isDeleted': (rs['is_deleted'] ?? 0) == 1,
         'sintomasIdsMarcados': rs['sintomasIdsMarcados'] ?? [],
         'tratamientosNuevos': (rs['tratamientosNuevos'] as List<dynamic>?)
                 ?.map((t) => {
@@ -457,6 +487,7 @@ class SyncProvider extends ChangeNotifier {
         'pesoKg': p['peso_kg'],
         'metodoPesaje': p['metodo_pesaje'] ?? 'Báscula Digital',
         'observaciones': p['observaciones'],
+        'isDeleted': (p['is_deleted'] ?? 0) == 1,
       };
 
   @override

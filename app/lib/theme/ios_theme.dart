@@ -9,8 +9,9 @@ class IosTheme {
   static const Color tertiarySystemGroupedBackground = Color(0xFFF8F9FA);
 
   // Acentos iOS Ganaderos (Verde Esmeralda Apple + Zootécnico)
-  static const Color systemGreen = Color(0xFF34C759);
-  static const Color primaryEmerald = Color(0xFF10B981);
+  // Verdes oscurecidos para contraste AA (texto blanco legible bajo el sol).
+  static const Color systemGreen = Color(0xFF248A3D);
+  static const Color primaryEmerald = Color(0xFF047857);
   static const Color darkEmerald = Color(0xFF065F46);
   static const Color systemBlue = Color(0xFF007AFF);
   static const Color systemIndigo = Color(0xFF5856D6);
@@ -20,10 +21,10 @@ class IosTheme {
 
   // Colores Neutros y Estructura
   static const Color labelPrimary = Color(0xFF1C1C1E);
-  static const Color labelSecondary = Color(0xFF8E8E93);
-  static const Color labelTertiary = Color(0xFFAEC6C3);
+  static const Color labelSecondary = Color(0xFF636366);
+  static const Color labelTertiary = Color(0xFF8E8E93);
   static const Color systemFill = Color(0x1F767680);
-  static const Color separator = Color(0x3C3C4336);
+  static const Color separator = Color(0x493C3C43);
 
   // Cristal Glassmorphism
   static Color glassBackground = Colors.white.withValues(alpha: 0.78);
@@ -118,7 +119,7 @@ class IosTheme {
       );
 
   static TextStyle get captionUpper => GoogleFonts.inter(
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: FontWeight.w700,
         color: labelSecondary,
         letterSpacing: 0.8,
@@ -131,7 +132,7 @@ class IosTheme {
       );
 
   static TextStyle get caption => GoogleFonts.inter(
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: FontWeight.w500,
         color: labelSecondary,
       );

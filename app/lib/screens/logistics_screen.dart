@@ -267,9 +267,10 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
                       final query = _searchQuery.toLowerCase();
                       return tag.contains(query) || raza.contains(query);
                     }).map((a) {
-                      final arete = a['identificacion'] ?? 'Sin Arete';
-                      final raza = a['raza_nombre'] ?? 'Criollo/Mestizo';
-                      final sexo = (a['sexo'] == 2 || a['sexo'] == 'Macho') ? '♂ Macho' : '♀ Hembra';
+                      final arete = a['identificacion'] as String? ?? 'S/N';
+                      final raza = a['raza_nombre'] as String? ?? 'Sin raza';
+                      final isMacho = (a['sexo'] == 2 || a['sexo'] == 'Macho');
+                      final sexoStr = isMacho ? 'Macho' : 'Hembra';
                       final isSynced = a['is_synced'] == 1;
 
                       return Container(
@@ -284,17 +285,21 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: IosTheme.systemGreen.withValues(alpha: 0.12),
+                                      color: (isMacho ? Colors.blue : Colors.pink).withValues(alpha: 0.12),
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(CupertinoIcons.paw, color: IosTheme.systemGreen, size: 18),
+                                    child: Icon(
+                                      isMacho ? Icons.male : Icons.female,
+                                      color: isMacho ? Colors.blue.shade700 : Colors.pink.shade700,
+                                      size: 18,
+                                    ),
                                   ),
                                   const SizedBox(width: 12),
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text('Arete #$arete', style: IosTheme.headline),
-                                      Text('$sexo • $raza', style: IosTheme.footnote),
+                                      Text('$sexoStr • $raza', style: IosTheme.footnote),
                                     ],
                                   ),
                                 ],

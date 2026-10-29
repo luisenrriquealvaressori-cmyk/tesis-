@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dropdown_search/dropdown_search.dart';
 import 'package:uuid/uuid.dart';
@@ -29,15 +30,6 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
   // Catálogos desde SQLite
   List<Map<String, dynamic>> _vacas = [];
   List<Map<String, dynamic>> _toros = [];
-  
-  final List<String> _tiposEvento = [
-    'Celo',
-    'Inseminación',
-    'Monta',
-    'Preñez',
-    'Parto',
-    'Aborto'
-  ];
 
   // Selecciones
   Map<String, dynamic>? _selectedVaca;
@@ -48,6 +40,10 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
   // Campos específicos de Parto (Cría)
   int _cantidadCrias = 1;
   int _sexoCria = 1; // 1 = Hembra, 2 = Macho
+
+  // Asistencia Inteligente Zootécnica
+  int? _diasAbiertosCalculados;
+  Map<String, dynamic>? _ultimoPartoVaca;
 
   bool _isLoading = true;
   bool _isSaving = false;
@@ -86,6 +82,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
           final vacaMatch = _vacas.where((v) => v['id'] == widget.initialAnimalId);
           if (vacaMatch.isNotEmpty) {
             _selectedVaca = vacaMatch.first;
+            _fetchVacaContext(_selectedVaca!['id'] as String);
           } else {
             final toroMatch = _toros.where((t) => t['id'] == widget.initialAnimalId);
             if (toroMatch.isNotEmpty) {
@@ -98,6 +95,29 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
       _isLoading = false;
     });
     await _loadDraft();
+  }
+
+  String _formatDate(DateTime dt) {
+    return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+  }
+
+  void _recalcularDiasAbiertos() {
+    if (_ultimoPartoVaca != null) {
+      final fParto = DateTime.tryParse(_ultimoPartoVaca!['fecha_evento']?.toString() ?? '');
+      if (fParto != null) {
+        _diasAbiertosCalculados = _fechaEvento.difference(fParto).inDays;
+      }
+    } else {
+      _diasAbiertosCalculados = null;
+    }
+  }
+
+  Future<void> _fetchVacaContext(String vacaId) async {
+    final ultimoParto = await LocalDatabase.instance.getUltimoParto(vacaId);
+    setState(() {
+      _ultimoPartoVaca = ultimoParto;
+      _recalcularDiasAbiertos();
+    });
   }
 
   Future<void> _loadDraft() async {
@@ -189,6 +209,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
     if (picked != null && picked != _fechaEvento) {
       setState(() {
         _fechaEvento = picked;
+        _recalcularDiasAbiertos();
       });
     }
   }
@@ -377,7 +398,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                                 color: Color(0xFFDCFCE7),
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(Icons.touch_app, color: Color(0xFF16A34A), size: 24),
+                              child: const Icon(CupertinoIcons.sparkles, color: Color(0xFF16A34A), size: 24),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -411,7 +432,17 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                 items: _vacas,
                 itemAsString: (v) => '${v['identificacion']} - ${v['sexo']}',
                 selectedItem: _selectedVaca,
-                onChanged: (val) => setState(() => _selectedVaca = val),
+                onChanged: (val) {
+                  setState(() => _selectedVaca = val);
+                  if (val != null) {
+                    _fetchVacaContext(val['id'] as String);
+                  } else {
+                    setState(() {
+                      _ultimoPartoVaca = null;
+                      _diasAbiertosCalculados = null;
+                    });
+                  }
+                },
                 dropdownDecoratorProps: DropDownDecoratorProps(
                   dropdownSearchDecoration: InputDecoration(
                     hintText: 'Seleccione o busque una vaca...',
@@ -431,37 +462,69 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                   ),
                 ),
               ),
+
+              // Contexto Inteligente de la Vaca (Días Abiertos y Último Parto)
+              if (_diasAbiertosCalculados != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: _diasAbiertosCalculados! <= 110 ? const Color(0xFFECFDF5) : const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _diasAbiertosCalculados! <= 110 ? const Color(0xFFA7F3D0) : const Color(0xFFFDE68A),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _diasAbiertosCalculados! <= 110 ? Icons.check_circle : Icons.schedule,
+                        size: 16,
+                        color: _diasAbiertosCalculados! <= 110 ? const Color(0xFF16A34A) : Colors.orange.shade800,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Días Abiertos: $_diasAbiertosCalculados días ${_diasAbiertosCalculados! <= 110 ? "(Rango óptimo zootécnico)" : "(Alerta: periodo abierto prolongado)"}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: _diasAbiertosCalculados! <= 110 ? const Color(0xFF166534) : Colors.brown.shade800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 24),
 
-              // 2. Tipo de Evento
+              // 2. Tipo de Evento (Selector Táctil Rápido)
               const Text(
-                'Tipo de Evento',
+                'Tipo de Evento Reproductivo',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
               ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: _selectedTipoEvento,
-                hint: const Text('Seleccione el evento'),
-                items: _tiposEvento.map((e) {
-                  return DropdownMenuItem(value: e, child: Text(e));
-                }).toList(),
-                onChanged: (val) {
-                  setState(() {
-                    _selectedTipoEvento = val;
-                    // Resetear toro si no es aplicable
-                    if (val != 'Inseminación' && val != 'Monta') {
-                      _selectedToro = null;
-                    }
-                  });
-                },
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  prefixIcon: const Icon(Icons.favorite, color: Colors.pink),
-                ),
-                validator: (value) => value == null ? 'Requerido' : null,
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _buildEventoChip('Inseminación', CupertinoIcons.sparkles, const Color(0xFF10B981)),
+                  _buildEventoChip('Monta', CupertinoIcons.bolt_fill, const Color(0xFF3B82F6)),
+                  _buildEventoChip('Preñez', CupertinoIcons.heart_fill, const Color(0xFFEC4899)),
+                  _buildEventoChip('Parto', CupertinoIcons.paw_solid, const Color(0xFF8B5CF6)),
+                  _buildEventoChip('Celo', CupertinoIcons.flame_fill, const Color(0xFFF59E0B)),
+                  _buildEventoChip('Aborto', CupertinoIcons.exclamationmark_triangle_fill, const Color(0xFFEF4444)),
+                ],
               ),
+              if (_selectedTipoEvento == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, left: 4),
+                  child: Text(
+                    'Por favor toca un evento para continuar',
+                    style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+                  ),
+                ),
               const SizedBox(height: 24),
 
               // 3. Fecha del Evento
@@ -492,6 +555,76 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                   ),
                 ),
               ),
+
+              // ── Calculadora Obstétrica Bovina Automática ────────
+              if (_selectedTipoEvento == 'Inseminación' || _selectedTipoEvento == 'Monta') ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFF93C5FD)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: const [
+                          Icon(CupertinoIcons.sparkles, color: Color(0xFF1D4ED8), size: 18),
+                          SizedBox(width: 8),
+                          Text(
+                            'CALCULADORA OBSTÉTRICA BOVINA',
+                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11, color: Color(0xFF1E40AF), letterSpacing: 0.5),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Fecha Probable de Parto (+283d)', style: TextStyle(fontSize: 11, color: Colors.black54)),
+                              Text(
+                                _formatDate(_fechaEvento.add(const Duration(days: 283))),
+                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Color(0xFF1D4ED8)),
+                              ),
+                            ],
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              const Text('Palpado / Confirmación (+45d)', style: TextStyle(fontSize: 11, color: Colors.black54)),
+                              Text(
+                                _formatDate(_fechaEvento.add(const Duration(days: 45))),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0369A1)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Divider(height: 10, color: Color(0xFFBFDBFE)),
+                      Row(
+                        children: [
+                          const Icon(Icons.dry_cleaning_outlined, size: 14, color: Color(0xFF1E40AF)),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Secado sugerido: ${_formatDate(_fechaEvento.add(const Duration(days: 223)))} (60d antes de parir)',
+                            style: const TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 24),
 
               // 4. Toro (Opcional, solo si es Inseminación o Monta)
@@ -536,7 +669,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                     children: [
                       Row(
                         children: const [
-                          Icon(Icons.child_care, color: Color(0xFF16A34A)),
+                          Icon(CupertinoIcons.paw_solid, color: Color(0xFF16A34A)),
                           SizedBox(width: 8),
                           Text(
                             'Detalles del Nacimiento (Cría)',
@@ -581,7 +714,12 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                         children: [
                           Expanded(
                             child: ChoiceChip(
-                              label: const Text('♀ Hembra'),
+                              avatar: Icon(
+                                Icons.female,
+                                size: 18,
+                                color: _sexoCria == 1 ? Colors.white : Colors.pink.shade700,
+                              ),
+                              label: const Text('Hembra'),
                               selected: _sexoCria == 1,
                               onSelected: (val) => setState(() => _sexoCria = 1),
                               selectedColor: Colors.pink.shade600,
@@ -591,7 +729,12 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: ChoiceChip(
-                              label: const Text('♂ Macho'),
+                              avatar: Icon(
+                                Icons.male,
+                                size: 18,
+                                color: _sexoCria == 2 ? Colors.white : Colors.blue.shade700,
+                              ),
+                              label: const Text('Macho'),
                               selected: _sexoCria == 2,
                               onSelected: (val) => setState(() => _sexoCria = 2),
                               selectedColor: Colors.blue.shade600,
@@ -771,13 +914,17 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(CupertinoIcons.timer, size: 16, color: IosTheme.systemTeal),
+                        Icon(
+                          diasFaltantesPalpacion > 0 ? CupertinoIcons.timer : CupertinoIcons.bell_fill,
+                          size: 16,
+                          color: IosTheme.systemTeal,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             diasFaltantesPalpacion > 0
                                 ? 'Faltan $diasFaltantesPalpacion días para Palpación (45d)'
-                                : '⚠️ ¡Listo para Palpación! (45 días cumplidos)',
+                                : '¡Listo para Palpación! (45 días cumplidos)',
                             style: IosTheme.footnote.copyWith(
                               fontWeight: FontWeight.bold,
                               color: IosTheme.systemTeal,
@@ -819,13 +966,17 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(CupertinoIcons.heart_circle_fill, size: 18, color: IosTheme.systemOrange),
+                        Icon(
+                          diasRestantesParto > 0 ? CupertinoIcons.heart_circle_fill : CupertinoIcons.exclamationmark_circle_fill,
+                          size: 18,
+                          color: IosTheme.systemOrange,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             diasRestantesParto > 0
                                 ? 'Gestando: Faltan $diasRestantesParto días para el parto'
-                                : '🚨 ¡Parto Inminente Cumplido!',
+                                : '¡Parto Inminente Cumplido!',
                             style: IosTheme.footnote.copyWith(
                               fontWeight: FontWeight.bold,
                               color: IosTheme.systemOrange,
@@ -909,6 +1060,61 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
             );
           }),
       ],
+    );
+  }
+
+  Widget _buildEventoChip(String tipo, IconData icon, Color accentColor) {
+    final isSelected = _selectedTipoEvento == tipo;
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() {
+          _selectedTipoEvento = tipo;
+          if (tipo != 'Inseminación' && tipo != 'Monta') {
+            _selectedToro = null;
+          }
+        });
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? accentColor : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? accentColor : Colors.grey.shade300,
+            width: isSelected ? 2.0 : 1.0,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: accentColor.withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: isSelected ? Colors.white : accentColor,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              tipo,
+              style: TextStyle(
+                color: isSelected ? Colors.white : Colors.black87,
+                fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
+                fontSize: 14,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

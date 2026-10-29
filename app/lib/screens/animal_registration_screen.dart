@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dropdown_search/dropdown_search.dart';
 import 'package:provider/provider.dart';
@@ -75,6 +77,59 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
           subtitle: 'Se han cargado los datos previamente ingresados.',
         );
       }
+    }
+  }
+
+  /// Asistencia de Digitación: Sugiere el siguiente número de arete correlativo en la finca
+  Future<void> _sugerirSiguienteArete() async {
+    final finca = await LocalDatabase.instance.getFinca();
+    if (finca == null) return;
+    final animales = await LocalDatabase.instance.getAnimalesByFinca(finca['id'] as String);
+    if (animales.isEmpty) {
+      _identificacionController.text = '1001';
+      setState(() {});
+      return;
+    }
+
+    int maxNum = 0;
+    String prefix = '';
+    final regExp = RegExp(r'^([A-Za-z\-_\s]*?)(\d+)$');
+
+    for (final a in animales) {
+      final tag = (a['identificacion'] as String? ?? '').trim();
+      final match = regExp.firstMatch(tag);
+      if (match != null) {
+        final p = match.group(1) ?? '';
+        final n = int.tryParse(match.group(2) ?? '') ?? 0;
+        if (n > maxNum) {
+          maxNum = n;
+          prefix = p;
+        }
+      }
+    }
+
+    if (maxNum > 0) {
+      final siguiente = '$prefix${maxNum + 1}';
+      _identificacionController.text = siguiente;
+      HapticFeedback.selectionClick();
+      setState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.bolt, color: Colors.amberAccent, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Siguiente arete sugerido: $siguiente')),
+              ],
+            ),
+            backgroundColor: const Color(0xFF16A34A),
+          ),
+        );
+      }
+    } else {
+      _identificacionController.text = '1001';
+      setState(() {});
     }
   }
 
@@ -338,7 +393,32 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                     content: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildLabel('Identificación / Arete *'),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildLabel('Identificación / Arete *'),
+                            InkWell(
+                              onTap: _sugerirSiguienteArete,
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE0F2FE),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.3)),
+                                ),
+                                child: const Row(
+                                  children: [
+                                    Icon(Icons.bolt, size: 13, color: Color(0xFF0284C7)),
+                                    SizedBox(width: 3),
+                                    Text('Sugerir siguiente',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0284C7))),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 8),
                         TextFormField(
                           controller: _identificacionController,
@@ -354,7 +434,7 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                           items: _razas,
                           itemAsString: (r) {
                             final proposito = r['proposito'] as int;
-                            final label = proposito == 1 ? '🥛 Leche' : proposito == 2 ? '🥩 Carne' : '⚖️ Doble';
+                            final label = proposito == 1 ? 'Leche' : proposito == 2 ? 'Carne' : 'Doble';
                             return '${r['nombre']} — $label';
                           },
                           dropdownDecoratorProps: const DropDownDecoratorProps(
@@ -373,7 +453,7 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                                 onTap: () => setState(() => _sexo = 1),
                                 child: _buildSexoButton(
                                   icon: Icons.female,
-                                  label: 'Hembra ♀',
+                                  label: 'Hembra',
                                   isSelected: _sexo == 1,
                                   activeColor: Colors.pink.shade600,
                                   borderRadius: const BorderRadius.horizontal(left: Radius.circular(8)),
@@ -385,7 +465,7 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                                 onTap: () => setState(() => _sexo = 2),
                                 child: _buildSexoButton(
                                   icon: Icons.male,
-                                  label: 'Macho ♂',
+                                  label: 'Macho',
                                   isSelected: _sexo == 2,
                                   activeColor: Colors.blue.shade700,
                                   borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
@@ -558,15 +638,28 @@ class GanadoScreen extends StatefulWidget {
 
 class _GanadoScreenState extends State<GanadoScreen> {
   List<Map<String, dynamic>> _animales = [];
+  Map<String, Map<String, dynamic>> _retiroMap = {};
+  Map<String, String> _gestacionMap = {};
+  Map<String, double> _produccionMap = {};
+  Map<String, double> _pesajesMap = {};
+  
   bool _isLoading = true;
   String? _fincaId;
   String _filtroSexo = 'todos';
-  String _filtroCategoria = 'todas';
+  String _filtroLote = 'todos'; // todos, ordeno, gestantes, retiro, secas, crias, toros
+  String _searchQuery = '';
+  final _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadAnimales();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadAnimales() async {
@@ -575,41 +668,122 @@ class _GanadoScreenState extends State<GanadoScreen> {
     if (finca != null) {
       _fincaId = finca['id'] as String;
       final todos = await LocalDatabase.instance.getAnimalesConRaza(_fincaId!);
-      setState(() {
-        _animales = todos;
-        _isLoading = false;
-      });
+      
+      // 1. Cargar retiros sanitarios activos
+      final retiros = await LocalDatabase.instance.getAnimalesEnRetiroLeche(_fincaId!);
+      final Map<String, Map<String, dynamic>> retiroMap = {};
+      final ahora = DateTime.now();
+      for (final r in retiros) {
+        final id = r['animal_id'] as String? ?? '';
+        final diasRetiro = r['dias_retiro_leche'] as int? ?? 0;
+        final fechaDet = DateTime.tryParse(r['fecha_deteccion'] as String? ?? '') ?? ahora;
+        final finRetiro = fechaDet.add(Duration(days: diasRetiro));
+        final diasRestantes = finRetiro.difference(ahora).inDays + 1;
+        if (diasRestantes > 0) {
+          retiroMap[id] = {
+            'dias_restantes': diasRestantes,
+            'medicamento': r['medicamento_nombre'] ?? 'Tratamiento',
+          };
+        }
+      }
+
+      // 2. Cargar gestantes
+      final db = await LocalDatabase.instance.database;
+      final gestantesRows = await db.rawQuery('''
+        SELECT animal_id, MAX(fecha_evento) as fecha_evento
+        FROM registros_reproductivos
+        WHERE tipo_evento IN ('Preñez', 'Inseminación', 'Monta')
+        GROUP BY animal_id
+      ''');
+      final Map<String, String> gestacionMap = {};
+      for (final g in gestantesRows) {
+        final aId = g['animal_id'] as String? ?? '';
+        final f = g['fecha_evento'] as String? ?? '';
+        if (aId.isNotEmpty) gestacionMap[aId] = f;
+      }
+
+      // 3. Cargar promedio de leche de últimos 7 días
+      final prodRows = await db.rawQuery('''
+        SELECT animal_id, AVG(volumen_litros) as prom_litros
+        FROM produccion_leche
+        WHERE is_deleted = 0
+        GROUP BY animal_id
+      ''');
+      final Map<String, double> prodMap = {};
+      for (final p in prodRows) {
+        final aId = p['animal_id'] as String? ?? '';
+        final prom = (p['prom_litros'] as num?)?.toDouble() ?? 0.0;
+        if (aId.isNotEmpty) prodMap[aId] = prom;
+      }
+
+      // 4. Cargar últimos pesajes de la finca
+      final pesajesMap = await LocalDatabase.instance.getUltimosPesajesFinca(_fincaId!);
+
+      if (mounted) {
+        setState(() {
+          _animales = todos;
+          _retiroMap = retiroMap;
+          _gestacionMap = gestacionMap;
+          _produccionMap = prodMap;
+          _pesajesMap = pesajesMap;
+          _isLoading = false;
+        });
+      }
     } else {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   List<Map<String, dynamic>> get _animalesFiltrados {
     var filtrados = _animales;
-    
-    // Filtro por sexo
+    final ahora = DateTime.now();
+
+    // 1. Filtro por buscador (arete o raza)
+    if (_searchQuery.trim().isNotEmpty) {
+      final q = _searchQuery.trim().toLowerCase();
+      filtrados = filtrados.where((a) {
+        final arete = (a['identificacion'] as String? ?? '').toLowerCase();
+        final raza = (a['raza_nombre'] as String? ?? '').toLowerCase();
+        return arete.contains(q) || raza.contains(q);
+      }).toList();
+    }
+
+    // 2. Filtro por sexo
     if (_filtroSexo == 'hembras') {
       filtrados = filtrados.where((a) => (a['sexo'] as int) == 1).toList();
     } else if (_filtroSexo == 'machos') {
       filtrados = filtrados.where((a) => (a['sexo'] as int) == 2).toList();
     }
 
-    // Filtro por categoría
-    if (_filtroCategoria != 'todas') {
+    // 3. Filtro por lote zootécnico
+    if (_filtroLote != 'todos') {
       filtrados = filtrados.where((a) {
+        final id = a['id'] as String;
+        final esHembra = (a['sexo'] as int) == 1;
         int meses = 0;
         try {
           final fn = DateTime.parse(a['fecha_nacimiento'] as String);
-          final ahora = DateTime.now();
           meses = (ahora.year - fn.year) * 12 + (ahora.month - fn.month);
         } catch (_) {}
-        
-        final esHembra = (a['sexo'] as int) == 1;
-        
-        if (_filtroCategoria == 'terneros') return meses < 12;
-        if (_filtroCategoria == 'novillas') return esHembra && meses >= 12 && meses < 24;
-        if (_filtroCategoria == 'vacas') return esHembra && meses >= 24;
-        if (_filtroCategoria == 'toros') return !esHembra && meses >= 12;
+
+        if (_filtroLote == 'ordeno') {
+          return esHembra && (_produccionMap.containsKey(id) || (meses >= 24 && !_retiroMap.containsKey(id)));
+        }
+        if (_filtroLote == 'gestantes') {
+          return esHembra && _gestacionMap.containsKey(id);
+        }
+        if (_filtroLote == 'retiro') {
+          return _retiroMap.containsKey(id);
+        }
+        if (_filtroLote == 'secas') {
+          return esHembra && meses >= 24 && !_produccionMap.containsKey(id) && !_retiroMap.containsKey(id);
+        }
+        if (_filtroLote == 'crias') {
+          return meses < 12;
+        }
+        if (_filtroLote == 'toros') {
+          return !esHembra && meses >= 12;
+        }
         return true;
       }).toList();
     }
@@ -635,22 +809,33 @@ class _GanadoScreenState extends State<GanadoScreen> {
   String _propositoLabel(int proposito) {
     switch (proposito) {
       case 1:
-        return '🥛 Leche';
+        return 'Leche';
       case 2:
-        return '🥩 Carne';
+        return 'Carne';
       default:
-        return '⚖️ Doble';
+        return 'Doble Propósito';
+    }
+  }
+
+  IconData _propositoIcon(int proposito) {
+    switch (proposito) {
+      case 1:
+        return CupertinoIcons.drop;
+      case 2:
+        return Icons.restaurant;
+      default:
+        return Icons.balance;
     }
   }
 
   Color _propositoColor(int proposito) {
     switch (proposito) {
       case 1:
-        return Colors.blue.shade50;
+        return const Color(0xFFEFF6FF);
       case 2:
-        return Colors.red.shade50;
+        return const Color(0xFFFEF2F2);
       default:
-        return Colors.orange.shade50;
+        return const Color(0xFFFFFBEB);
     }
   }
 
@@ -659,14 +844,21 @@ class _GanadoScreenState extends State<GanadoScreen> {
     final filtrados = _animalesFiltrados;
     final totalHembras = _animales.where((a) => (a['sexo'] as int) == 1).length;
     final totalMachos = _animales.where((a) => (a['sexo'] as int) == 2).length;
+    final totalOrdeno = _animales.where((a) => (a['sexo'] as int) == 1 && _produccionMap.containsKey(a['id'])).length;
+    final totalRetiro = _retiroMap.length;
+    final totalGestantes = _gestacionMap.length;
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text('Mi Ganado', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Mi Hato Ganadero', style: TextStyle(fontWeight: FontWeight.w900)),
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF16A34A),
+        elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.qr_code_scanner),
-            tooltip: 'Escanear QR',
+            icon: const Icon(CupertinoIcons.qrcode_viewfinder, size: 24),
+            tooltip: 'Escanear Arete QR',
             onPressed: () async {
               final result = await context.push('/qr_scanner');
               if (!context.mounted) return;
@@ -686,74 +878,145 @@ class _GanadoScreenState extends State<GanadoScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.add),
-            tooltip: 'Registrar animal',
+            icon: const Icon(CupertinoIcons.plus_circle_fill, size: 24),
+            tooltip: 'Registrar Bovino',
             onPressed: () async {
               await context.push('/register_animal');
               _loadAnimales();
             },
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF16A34A)))
           : Column(
               children: [
-                // ── Resumen de conteos ─────────────────────────────
+                // ── Buscador + KPIs Compactos ──────────────────────
                 Container(
-                  color: Theme.of(context).colorScheme.surface,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Row(
+                  color: Colors.white,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Column(
                     children: [
-                      _buildStat('${_animales.length}', 'Total'),
-                      const SizedBox(width: 20),
-                      _buildStat('$totalHembras', '♀ Hembras', color: Colors.pink),
-                      const SizedBox(width: 20),
-                      _buildStat('$totalMachos', '♂ Machos', color: Colors.blue),
+                      // Buscador Rápido
+                      Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: (val) => setState(() => _searchQuery = val),
+                          style: const TextStyle(fontSize: 14),
+                          decoration: InputDecoration(
+                            hintText: 'Buscar por arete, chapa o raza...',
+                            hintStyle: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                            prefixIcon: const Icon(CupertinoIcons.search, size: 18, color: Colors.grey),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(CupertinoIcons.clear_circled_solid, size: 18, color: Colors.grey),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+
+                      // Resumen de Censo Zootécnico en Cápsula
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _buildStatItem('Total', '${_animales.length}', const Color(0xFF16A34A)),
+                            Container(width: 1, height: 20, color: const Color(0xFFE2E8F0)),
+                            _buildStatItem('Hembras', '$totalHembras', const Color(0xFFDB2777), icon: Icons.female),
+                            Container(width: 1, height: 20, color: const Color(0xFFE2E8F0)),
+                            _buildStatItem('Machos', '$totalMachos', const Color(0xFF2563EB), icon: Icons.male),
+                            if (totalRetiro > 0) ...[
+                              Container(width: 1, height: 20, color: const Color(0xFFE2E8F0)),
+                              _buildStatItem('Retiro', '$totalRetiro', const Color(0xFFDC2626), icon: CupertinoIcons.exclamationmark_shield_fill),
+                            ],
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                // ── Filtro sexo ────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      children: [
-                        _buildFiltroChip('Todos', 'todos'),
-                        _buildFiltroChip('♀ Hembras', 'hembras'),
-                        _buildFiltroChip('♂ Machos', 'machos'),
-                      ],
-                    ),
+
+                // ── Filtros Rápidos (Sexo & Lotes Zootécnicos) ─────
+                Container(
+                  color: Colors.white,
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Column(
+                    children: [
+                      // Segmented Sexo
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          children: [
+                            _buildSexFilterChip('Todos', 'todos'),
+                            const SizedBox(width: 8),
+                            _buildSexFilterChip('Hembras ($totalHembras)', 'hembras', icon: Icons.female),
+                            const SizedBox(width: 8),
+                            _buildSexFilterChip('Machos ($totalMachos)', 'machos', icon: Icons.male),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Lotes Zootécnicos Scrollables
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          children: [
+                            _buildLotePill('Todos (${_animales.length})', 'todos'),
+                            const SizedBox(width: 6),
+                            _buildLotePill('En Ordeño ($totalOrdeno)', 'ordeno', icon: CupertinoIcons.drop_fill),
+                            const SizedBox(width: 6),
+                            _buildLotePill('Gestantes ($totalGestantes)', 'gestantes', icon: CupertinoIcons.heart_fill),
+                            if (totalRetiro > 0) ...[
+                              const SizedBox(width: 6),
+                              _buildLotePill('En Retiro ($totalRetiro)', 'retiro', icon: CupertinoIcons.exclamationmark_shield_fill, isAlert: true),
+                            ],
+                            const SizedBox(width: 6),
+                            _buildLotePill('Secas', 'secas', icon: Icons.grass),
+                            const SizedBox(width: 6),
+                            _buildLotePill('Terneros / Crías', 'crias', icon: Icons.pets),
+                            if (_filtroSexo != 'hembras') ...[
+                              const SizedBox(width: 6),
+                              _buildLotePill('Sementales', 'toros', icon: Icons.shield_outlined),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                // ── Filtro categoría ───────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: -8,
-                      children: [
-                        _buildCategoriaChip('Todas', 'todas'),
-                        _buildCategoriaChip('Terneros (<1a)', 'terneros'),
-                        if (_filtroSexo != 'machos') _buildCategoriaChip('Novillas', 'novillas'),
-                        if (_filtroSexo != 'machos') _buildCategoriaChip('Vacas', 'vacas'),
-                        if (_filtroSexo != 'hembras') _buildCategoriaChip('Toros', 'toros'),
-                      ],
-                    ),
-                  ),
-                ),
-                // ── Lista de animales ──────────────────────────────
+
+                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+
+                // ── Listado de Animales ─────────────────────────────
                 Expanded(
                   child: filtrados.isEmpty
                       ? _buildEmptyState()
                       : RefreshIndicator(
                           onRefresh: _loadAnimales,
+                          color: const Color(0xFF16A34A),
                           child: ListView.separated(
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
                             itemCount: filtrados.length,
                             separatorBuilder: (_, __) => const SizedBox(height: 10),
                             itemBuilder: (context, i) => _buildAnimalCard(filtrados[i]),
@@ -762,16 +1025,6 @@ class _GanadoScreenState extends State<GanadoScreen> {
                 ),
               ],
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          await context.push('/register_animal');
-          _loadAnimales();
-        },
-        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('Nuevo Animal',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-      ),
       bottomNavigationBar: BottomNavBar(
         currentIndex: 1,
         onTap: (index) {
@@ -782,140 +1035,459 @@ class _GanadoScreenState extends State<GanadoScreen> {
     );
   }
 
-  Widget _buildStat(String value, String label, {Color? color}) {
-    return Column(
+  Widget _buildStatItem(String label, String value, Color color, {IconData? icon}) {
+    return Row(
       children: [
+        if (icon != null) ...[
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+        ],
         Text(
           value,
-          style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: color ?? Theme.of(context).colorScheme.primary),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: color),
         ),
+        const SizedBox(width: 4),
         Text(
           label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant),
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade600),
         ),
       ],
     );
   }
 
-  Widget _buildFiltroChip(String label, String valor) {
+  Widget _buildSexFilterChip(String label, String valor, {IconData? icon}) {
     final selected = _filtroSexo == valor;
-    return FilterChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => setState(() {
-        _filtroSexo = valor;
-        _filtroCategoria = 'todas'; // Reset category when sex changes
-      }),
-      selectedColor: Theme.of(context).colorScheme.secondaryContainer,
+    final activeColor = selected ? Colors.white : Colors.grey.shade700;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() {
+          _filtroSexo = valor;
+          _filtroLote = 'todos';
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF16A34A) : const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 14, color: activeColor),
+                const SizedBox(width: 3),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+                  color: activeColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _buildCategoriaChip(String label, String valor) {
-    final selected = _filtroCategoria == valor;
-    return FilterChip(
-      label: Text(label, style: const TextStyle(fontSize: 12)),
-      selected: selected,
-      onSelected: (_) => setState(() => _filtroCategoria = valor),
-      selectedColor: Theme.of(context).colorScheme.tertiaryContainer,
-      visualDensity: VisualDensity.compact,
+  Widget _buildLotePill(String label, String valor, {IconData? icon, bool isAlert = false}) {
+    final selected = _filtroLote == valor;
+    final activeColor = isAlert ? const Color(0xFFDC2626) : const Color(0xFF16A34A);
+    final activeBg = isAlert ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7);
+    final iconColor = selected ? activeColor : (isAlert ? const Color(0xFFDC2626) : Colors.grey.shade600);
+
+    return GestureDetector(
+      onTap: () => setState(() => _filtroLote = valor),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? activeBg : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? activeColor : const Color(0xFFE2E8F0),
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 12, color: iconColor),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                color: selected ? activeColor : Colors.grey.shade700,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildAnimalCard(Map<String, dynamic> animal) {
+    final animalId = animal['id'] as String;
     final esMacho = (animal['sexo'] as int) == 2;
     final proposito = (animal['raza_proposito'] as int?) ?? 3;
     final synced = (animal['is_synced'] as int) == 1;
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+    // Estados zootécnicos dinámicos
+    final isRetiro = _retiroMap.containsKey(animalId);
+    final diasRetiro = _retiroMap[animalId]?['dias_restantes'] as int? ?? 0;
+    final isGestante = _gestacionMap.containsKey(animalId);
+    final promLitros = _produccionMap[animalId] ?? 0.0;
+    final ultimoPeso = _pesajesMap[animalId];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isRetiro ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0),
+          width: isRetiro ? 1.5 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isRetiro ? Colors.red.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _mostrarHistorial(animal),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Hero(
-                tag: 'avatar_${animal['id']}',
-                child: Material(
-                  color: Colors.transparent,
-                  child: Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      color: _propositoColor(proposito),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-                    ),
-                    child: Center(
-                      child: Text(
-                        esMacho ? '♂' : '♀',
-                        style: TextStyle(
-                            fontSize: 24,
-                            color: esMacho ? Colors.blue.shade700 : Colors.pink.shade600),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _mostrarHistorial(animal),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Fila Superior: Arete Caravana + Semáforo de Estado
+                Row(
+                  children: [
+                    // Arete Caravana
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF08A),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFEAB308), width: 1.2),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.sell, size: 12, color: Colors.amber.shade900),
+                          const SizedBox(width: 4),
+                          Text(
+                            '#${animal['identificacion']}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 13,
+                              color: Color(0xFF78350F),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            animal['identificacion'] as String,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16),
+                    const SizedBox(width: 8),
+
+                    // Status Pill Dinámico
+                    if (isRetiro) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEE2E2),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFF87171)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(CupertinoIcons.exclamationmark_shield_fill, size: 12, color: Color(0xFFDC2626)),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Retiro ($diasRetiro d)',
+                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFFDC2626)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else if (isGestante) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF3E8FF),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFC084FC)),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(CupertinoIcons.heart_fill, size: 12, color: Color(0xFF9333EA)),
+                            SizedBox(width: 4),
+                            Text(
+                              'Preñada',
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF9333EA)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else if (promLitros > 0) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE0F2FE),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF38BDF8)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(CupertinoIcons.drop_fill, size: 12, color: Color(0xFF0284C7)),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Ordeño · ${promLitros.toStringAsFixed(1)} L/d',
+                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF0284C7)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    const Spacer(),
+
+                    if (!synced)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'Local',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Color(0xFFD97706),
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                        if (!synced)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.orange.shade100,
-                              borderRadius: BorderRadius.circular(4),
+                      ),
+                  ],
+                ),
+
+                const SizedBox(height: 10),
+
+                // Fila Central: Avatar + Datos Zootécnicos + Peso
+                Row(
+                  children: [
+                    // Avatar Zootécnico
+                    Hero(
+                      tag: 'avatar_${animal['id']}',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: esMacho ? const Color(0xFFEFF6FF) : const Color(0xFFFDF2F8),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: esMacho ? const Color(0xFFBFDBFE) : const Color(0xFFFBCFE8),
+                              width: 1.5,
                             ),
-                            child: const Text('Sin sync',
-                                style: TextStyle(
-                                    fontSize: 10,
-                                    color: Colors.orange,
-                                    fontWeight: FontWeight.bold)),
                           ),
-                      ],
+                          child: Center(
+                            child: Icon(
+                              esMacho ? Icons.male : Icons.female,
+                              size: 24,
+                              color: esMacho ? const Color(0xFF2563EB) : const Color(0xFFDB2777),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${animal['raza_nombre'] ?? '—'}  ·  ${_propositoLabel(proposito)}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    const SizedBox(width: 12),
+
+                    // Raza, Propósito, Edad y Peso
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${animal['raza_nombre'] ?? 'Sin raza definida'}',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF1E293B),
+                            ),
                           ),
+                          const SizedBox(height: 2),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(_propositoIcon(proposito), size: 12, color: Colors.grey.shade600),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    _propositoLabel(proposito),
+                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                                  ),
+                                ],
+                              ),
+                              Text('•', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(CupertinoIcons.calendar, size: 12, color: Colors.grey.shade600),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    _calcularEdad(animal['fecha_nacimiento'] as String),
+                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                  ),
+                                ],
+                              ),
+                              if (ultimoPeso != null) ...[
+                                Text('•', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEF3C7),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: const Color(0xFFFDE68A), width: 0.8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.scale, size: 11, color: Color(0xFFB45309)),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        '${ultimoPeso.toStringAsFixed(0)} kg',
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFB45309),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '📅 ${_calcularEdad(animal['fecha_nacimiento'] as String)}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
+
+                    Icon(CupertinoIcons.chevron_right, size: 16, color: Colors.grey.shade400),
+                  ],
+                ),
+
+                const SizedBox(height: 10),
+                const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                const SizedBox(height: 8),
+
+                // Acciones Rápidas con 1 Toque Directo
+                Row(
+                  children: [
+                    _buildQuickActionButton(
+                      icon: Icons.scale_outlined,
+                      label: 'Pesar',
+                      color: const Color(0xFFD97706),
+                      bgColor: const Color(0xFFFEF3C7),
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        context.push('/weight_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
+                      },
+                    ),
+                    const SizedBox(width: 6),
+                    _buildQuickActionButton(
+                      icon: CupertinoIcons.bandage_fill,
+                      label: 'Salud',
+                      color: const Color(0xFFDC2626),
+                      bgColor: const Color(0xFFFEE2E2),
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        context.push('/health_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
+                      },
+                    ),
+                    if (!esMacho) ...[
+                      const SizedBox(width: 6),
+                      _buildQuickActionButton(
+                        icon: CupertinoIcons.heart_fill,
+                        label: 'Reprod.',
+                        color: const Color(0xFF7C3AED),
+                        bgColor: const Color(0xFFF5F3FF),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          context.push('/reproductive_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
+                        },
+                      ),
+                    ],
+                    const Spacer(),
+                    _buildQuickActionButton(
+                      icon: CupertinoIcons.doc_text_search,
+                      label: 'Ficha',
+                      color: const Color(0xFF475569),
+                      bgColor: const Color(0xFFF1F5F9),
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        _mostrarHistorial(animal);
+                      },
                     ),
                   ],
                 ),
-              ),
-              const Icon(Icons.chevron_right),
-            ],
+              ],
+            ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickActionButton({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required Color bgColor,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: color.withValues(alpha: 0.25), width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -925,293 +1497,77 @@ class _GanadoScreenState extends State<GanadoScreen> {
     final animalId = animal['id'] as String;
     final historialSalud = await LocalDatabase.instance.getHistorialSaludAnimal(animalId);
     final historialReproductivo = await LocalDatabase.instance.getRegistrosReproductivosByAnimal(animalId);
+    final historialPesajes = await LocalDatabase.instance.getPesajesByAnimal(animalId);
 
     if (!mounted) return;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.6,
-        maxChildSize: 0.92,
-        builder: (_, controller) => Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                  color: Colors.grey[300],
-                  borderRadius: BorderRadius.circular(2)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: Row(
-                children: [
-                  Hero(
-                    tag: 'avatar_${animal['id']}',
-                    child: Material(
-                      color: Colors.transparent,
-                      child: Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: _propositoColor((animal['raza_proposito'] as int?) ?? 3),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-                        ),
-                        child: Center(
-                          child: Text(
-                            ((animal['sexo'] as int) == 2) ? '♂' : '♀',
-                            style: TextStyle(
-                                fontSize: 24,
-                                color: ((animal['sexo'] as int) == 2) ? Colors.blue.shade700 : Colors.pink.shade600),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(animal['identificacion'] as String,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 18)),
-                      Text(
-                        '${animal['raza_nombre'] ?? '—'}  ·  ${_calcularEdad(animal['fecha_nacimiento'] as String)}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.health_and_safety, color: Colors.redAccent),
-                    tooltip: 'Reportar Sanidad',
-                    onPressed: () {
-                      context.pop(); // Cerrar modal
-                      context.push('/health_record', extra: {'animalId': animal['id']});
-                      _loadAnimales();
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.favorite, color: Colors.pink),
-                    tooltip: 'Registrar Evento Reproductivo',
-                    onPressed: () {
-                      context.pop(); // Cerrar modal
-                      context.push('/reproductive_record', extra: {'animalId': animal['id']});
-                      _loadAnimales();
-                    },
-                  ),
-                ],
+        initialChildSize: 0.7,
+        minChildSize: 0.4,
+        maxChildSize: 0.94,
+        builder: (_, controller) => Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Column(
+            children: [
+              // Barra de arrastre
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 10),
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: DefaultTabController(
-                length: 2,
-                child: Column(
+
+              // Encabezado del animal
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Row(
                   children: [
-                    const TabBar(
-                      labelColor: Color(0xFF16A34A),
-                      unselectedLabelColor: Colors.grey,
-                      indicatorColor: Color(0xFF16A34A),
-                      tabs: [
-                        Tab(text: 'Salud', icon: Icon(Icons.health_and_safety)),
-                        Tab(text: 'Reproducción', icon: Icon(Icons.favorite)),
-                      ],
-                    ),
-                    Expanded(
-                      child: TabBarView(
-                        children: [
-                          // Tab 1: Salud
-                          historialSalud.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.health_and_safety_outlined,
-                                size: 56, color: Colors.green),
-                            SizedBox(height: 12),
-                            Text('Sin registros médicos',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 16)),
-                            SizedBox(height: 6),
-                            Text(
-                              'Este animal no tiene eventos de salud registrados.',
-                              textAlign: TextAlign.center,
+                    Hero(
+                      tag: 'avatar_${animal['id']}',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: _propositoColor((animal['raza_proposito'] as int?) ?? 3),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+                          ),
+                          child: Center(
+                            child: Icon(
+                              ((animal['sexo'] as int) == 2) ? Icons.male : Icons.female,
+                              size: 28,
+                              color: ((animal['sexo'] as int) == 2) ? Colors.blue.shade700 : Colors.pink.shade600,
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    )
-                  : ListView.separated(
-                      controller: controller,
-                      padding: const EdgeInsets.all(16),
-                      itemCount: historialSalud.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) {
-                        final h = historialSalud[i];
-                        final obligatoria =
-                            (h['notificacion_obligatoria'] as int?) == 1;
-                        final fecha = h['fecha_deteccion'] as String;
-                        final fechaFmt =
-                            fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
-                        return Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: obligatoria
-                                ? Colors.red.shade50
-                                : Theme.of(context).colorScheme.surface,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: obligatoria
-                                  ? Colors.red.shade200
-                                  : Theme.of(context)
-                                      .colorScheme
-                                      .outlineVariant,
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(Icons.circle,
-                                      size: 10,
-                                      color: obligatoria
-                                          ? Colors.red
-                                          : Theme.of(context)
-                                              .colorScheme
-                                              .primary),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      h['enfermedad_nombre'] as String,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                  Text(fechaFmt,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall),
-                                ],
-                              ),
-                              if (h['nombre_comercial'] != null) ...[
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.vaccines,
-                                        size: 14, color: Colors.blueGrey),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        '${h['nombre_comercial']}'
-                                        '${(h['dosis_aplicada'] as double? ?? 0) > 0 ? '  ·  ${h['dosis_aplicada']} ml' : ''}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                              if (h['observaciones'] != null &&
-                                  (h['observaciones'] as String).isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  h['observaciones'] as String,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurfaceVariant),
-                                ),
-                              ],
-                            ],
-                          ),
-                        );
-                      },
                     ),
-                    
-                    // Tab 2: Reproducción
-                    historialReproductivo.isEmpty
-                        ? const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(32),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.favorite_border, size: 56, color: Colors.pink),
-                                  SizedBox(height: 12),
-                                  Text('Sin registros reproductivos',
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                  SizedBox(height: 6),
-                                  Text(
-                                    'Este animal no tiene eventos reproductivos registrados.',
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : ListView.separated(
-                            controller: controller,
-                            padding: const EdgeInsets.all(16),
-                            itemCount: historialReproductivo.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 10),
-                            itemBuilder: (_, i) {
-                              final h = historialReproductivo[i];
-                              final fecha = h['fecha_evento'] as String;
-                              final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
-                              return Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: Colors.pink.shade50,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: Colors.pink.shade200),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        const Icon(Icons.favorite, size: 16, color: Colors.pink),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            h['tipo_evento'] as String,
-                                            style: const TextStyle(fontWeight: FontWeight.bold),
-                                          ),
-                                        ),
-                                        Text(fechaFmt, style: Theme.of(context).textTheme.labelSmall),
-                                      ],
-                                    ),
-                                    if (h['observaciones'] != null && (h['observaciones'] as String).isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        h['observaciones'] as String,
-                                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              );
-                            },
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Arete #${animal['identificacion']}',
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: Colors.black87),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${animal['raza_nombre'] ?? '—'}  ·  ${_calcularEdad(animal['fecha_nacimiento'] as String)}',
+                            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                           ),
                         ],
                       ),
@@ -1219,44 +1575,404 @@ class _GanadoScreenState extends State<GanadoScreen> {
                   ],
                 ),
               ),
-            ),
-          ],
+
+              // Acciones Rápidas para este animal específico
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          context.pop();
+                          context.push('/health_record', extra: {'animalId': animal['id']});
+                          _loadAnimales();
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFDC2626),
+                          side: BorderSide(color: Colors.red.shade200),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: const Icon(CupertinoIcons.bandage_fill, size: 15),
+                        label: const Text('Salud', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          context.pop();
+                          context.push('/reproductive_record', extra: {'animalId': animal['id']});
+                          _loadAnimales();
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.indigo.shade600,
+                          side: BorderSide(color: Colors.indigo.shade200),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: const Icon(CupertinoIcons.heart_fill, size: 15),
+                        label: const Text('Reprod.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          context.pop();
+                          context.push('/weight_record', extra: {'animalId': animal['id']});
+                          _loadAnimales();
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.amber.shade800,
+                          side: BorderSide(color: Colors.amber.shade300),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: const Icon(Icons.scale, size: 15),
+                        label: const Text('Pesar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 8),
+              const Divider(height: 1),
+
+              // 3 Pestañas Zootécnicas
+              Expanded(
+                child: DefaultTabController(
+                  length: 3,
+                  child: Column(
+                    children: [
+                      TabBar(
+                        labelColor: const Color(0xFF16A34A),
+                        unselectedLabelColor: Colors.grey.shade600,
+                        indicatorColor: const Color(0xFF16A34A),
+                        indicatorWeight: 3,
+                        tabs: [
+                          Tab(text: 'Salud (${historialSalud.length})', icon: const Icon(CupertinoIcons.bandage_fill, size: 18)),
+                          Tab(text: 'Reprod (${historialReproductivo.length})', icon: const Icon(CupertinoIcons.heart_fill, size: 18)),
+                          Tab(text: 'Pesajes (${historialPesajes.length})', icon: const Icon(Icons.scale, size: 18)),
+                        ],
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          children: [
+                            // Tab 1: Salud
+                            historialSalud.isEmpty
+                                ? const Center(
+                                    child: Padding(
+                                      padding: EdgeInsets.all(32),
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(CupertinoIcons.shield_fill, size: 52, color: Color(0xFF16A34A)),
+                                          SizedBox(height: 12),
+                                          Text('Sin diagnósticos médicos',
+                                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                          SizedBox(height: 6),
+                                          Text('Este animal no tiene eventos de salud o tratamientos registrados.',
+                                              textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    controller: controller,
+                                    padding: const EdgeInsets.all(16),
+                                    itemCount: historialSalud.length,
+                                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                                    itemBuilder: (_, i) {
+                                      final h = historialSalud[i];
+                                      final obligatoria = (h['notificacion_obligatoria'] as int?) == 1;
+                                      final fecha = h['fecha_deteccion'] as String;
+                                      final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
+                                      return Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: obligatoria ? Colors.red.shade50 : Colors.grey.shade50,
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: obligatoria ? Colors.red.shade200 : Colors.grey.shade200,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Icon(CupertinoIcons.circle_fill,
+                                                    size: 10,
+                                                    color: obligatoria ? Colors.red : const Color(0xFF16A34A)),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    h['enfermedad_nombre'] as String,
+                                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                                  ),
+                                                ),
+                                                Text(fechaFmt, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                                              ],
+                                            ),
+                                            if (h['nombre_comercial'] != null) ...[
+                                              const SizedBox(height: 6),
+                                              Row(
+                                                children: [
+                                                  const Icon(CupertinoIcons.bandage_fill, size: 13, color: Colors.blueGrey),
+                                                  const SizedBox(width: 6),
+                                                  Flexible(
+                                                    child: Text(
+                                                      '${h['nombre_comercial']}'
+                                                      '${(h['dosis_aplicada'] as double? ?? 0) > 0 ? ' · ${h['dosis_aplicada']} ml' : ''}',
+                                                      style: const TextStyle(fontSize: 12, color: Colors.black87),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                            if (h['observaciones'] != null && (h['observaciones'] as String).isNotEmpty) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                h['observaciones'] as String,
+                                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+
+                            // Tab 2: Reproducción
+                            historialReproductivo.isEmpty
+                                ? const Center(
+                                    child: Padding(
+                                      padding: EdgeInsets.all(32),
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(CupertinoIcons.heart_fill, size: 52, color: Colors.pinkAccent),
+                                          SizedBox(height: 12),
+                                          Text('Sin eventos reproductivos',
+                                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                          SizedBox(height: 6),
+                                          Text('Este animal no tiene eventos de celo, monta o parto registrados.',
+                                              textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    controller: controller,
+                                    padding: const EdgeInsets.all(16),
+                                    itemCount: historialReproductivo.length,
+                                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                                    itemBuilder: (_, i) {
+                                      final h = historialReproductivo[i];
+                                      final fecha = h['fecha_evento'] as String;
+                                      final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
+                                      return Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: Colors.pink.shade50,
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(color: Colors.pink.shade200),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                const Icon(CupertinoIcons.heart_fill, size: 14, color: Colors.pink),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    h['tipo_evento'] as String,
+                                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                                  ),
+                                                ),
+                                                Text(fechaFmt, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                                              ],
+                                            ),
+                                            if (h['observaciones'] != null && (h['observaciones'] as String).isNotEmpty) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                h['observaciones'] as String,
+                                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+
+                            // Tab 3: Pesajes y Ganancia Diaria
+                            historialPesajes.isEmpty
+                                ? const Center(
+                                    child: Padding(
+                                      padding: EdgeInsets.all(32),
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.scale, size: 52, color: Colors.amber),
+                                          SizedBox(height: 12),
+                                          Text('Sin pesajes registrados',
+                                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                          SizedBox(height: 6),
+                                          Text('Registra pesajes con báscula o cinta torácica para medir la ganancia diaria (GMD).',
+                                              textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    controller: controller,
+                                    padding: const EdgeInsets.all(16),
+                                    itemCount: historialPesajes.length,
+                                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                                    itemBuilder: (_, i) {
+                                      final p = historialPesajes[i];
+                                      final fecha = p['fecha_pesaje'] as String? ?? '';
+                                      final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
+                                      final peso = (p['peso_kg'] as num?)?.toDouble() ?? 0.0;
+                                      final metodo = p['metodo_pesaje'] as String? ?? 'Báscula';
+
+                                      return Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: Colors.amber.shade50,
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(color: Colors.amber.shade200),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(8),
+                                              decoration: BoxDecoration(
+                                                color: Colors.amber.shade200,
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                              child: const Icon(Icons.scale, size: 18, color: Colors.black87),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    '${peso.toStringAsFixed(1)} kg',
+                                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Colors.black87),
+                                                  ),
+                                                  Text(
+                                                    metodo,
+                                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Text(fechaFmt, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildEmptyState() {
+    if (_searchQuery.trim().isNotEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(CupertinoIcons.search, size: 64, color: Colors.grey),
+              const SizedBox(height: 16),
+              Text(
+                'No se encontró "$_searchQuery"',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Verifica el número de arete o el nombre de la raza.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _searchQuery = '');
+                },
+                icon: const Icon(CupertinoIcons.clear_circled, size: 16),
+                label: const Text('Limpiar búsqueda'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF16A34A),
+                  side: const BorderSide(color: Color(0xFF16A34A)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.cruelty_free,
-              size: 72,
-              color: Theme.of(context)
-                  .colorScheme
-                  .onSurfaceVariant
-                  .withValues(alpha: 0.4)),
-          const SizedBox(height: 16),
-          Text(
-            _filtroSexo == 'hembras'
-                ? 'Sin hembras registradas'
-                : _filtroSexo == 'machos'
-                    ? 'Sin machos registrados'
-                    : 'Sin animales registrados',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () async {
-              await context.push('/register_animal');
-              _loadAnimales();
-            },
-            icon: const Icon(Icons.add),
-            label: const Text('Registrar primer animal'),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(CupertinoIcons.paw_solid, size: 64, color: Color(0xFF94A3B8)),
+            const SizedBox(height: 16),
+            Text(
+              _filtroSexo == 'hembras'
+                  ? 'Sin hembras registradas'
+                  : _filtroSexo == 'machos'
+                      ? 'Sin machos registrados'
+                      : 'Sin animales en esta categoría',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Registra un nuevo bovino con su arete oficial y raza.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () async {
+                await context.push('/register_animal');
+                _loadAnimales();
+              },
+              icon: const Icon(CupertinoIcons.plus_circle_fill, size: 18),
+              label: const Text('Registrar Nuevo Animal', style: TextStyle(fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF16A34A),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

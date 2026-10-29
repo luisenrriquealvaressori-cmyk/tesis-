@@ -7,6 +7,7 @@ import '../widgets/custom_app_bar.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../data/local_database.dart';
 import '../providers/auth_provider.dart';
+import '../providers/sync_provider.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/ios_widgets.dart';
 import 'package:shimmer/shimmer.dart';
@@ -41,7 +42,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _hembrasCount = 0;
   int _machosCount = 0;
 
-  List<Map<String, dynamic>> _ultimosRegistros = [];
   List<Map<String, dynamic>> _produccion7Dias = [];
 
   @override
@@ -63,7 +63,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final fincaId = finca['id'] as String;
       final totalAnimales = await LocalDatabase.instance.getTotalAnimales(fincaId);
       final kpis = await LocalDatabase.instance.getKPIsProduccion(fincaId);
-      final ultimosRegistros = await LocalDatabase.instance.getUltimosRegistrosSalud(fincaId);
       final produccion7Dias = await LocalDatabase.instance.getProduccionUltimos7Dias(fincaId);
       final desglose = await LocalDatabase.instance.getResumenDesgloseInformativo(fincaId);
       
@@ -77,7 +76,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _promedioVacaDia = (kpis['promedioVacaDia'] as num).toDouble();
           _totalUGM = (kpis['totalUGM'] as num).toDouble();
           _vacasEnRetiroCount = kpis['vacasEnRetiroCount'] as int;
-          _ultimosRegistros = ultimosRegistros;
           _produccion7Dias = produccion7Dias;
 
           _vacasGestantesCount = desglose['vacasGestantes'] as int;
@@ -99,6 +97,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Abre una ruta y refresca los indicadores al volver.
+  Future<void> _abrir(String route) async {
+    await context.push(route);
+    if (!mounted) return;
+    _loadDashboardData();
+  }
+
   String _generarTextoReporteWhatsApp() {
     final now = DateTime.now();
     final fechaStr = '${now.day}/${now.month}/${now.year}';
@@ -106,7 +111,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final materiaSeca = (_totalUGM * 450 * 0.03).toStringAsFixed(1);
 
     return '''
-🌾 *REPORTE DIARIO GANADERO - AGROSTATS*
+*REPORTE DIARIO GANADERO - GANADERÍA NIC*
 📍 *Finca:* $_fincaNombre
 👤 *Responsable:* $_nombreGanadero
 📅 *Fecha:* $fechaStr
@@ -128,7 +133,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 • Terneros / Crías: $_ternerosCriasCount
 • Consumo diario de forraje estimado: $materiaSeca kg MS/día
 
-_Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
+_Generado automáticamente desde Ganadería NIC (Offline-First)_''';
   }
 
   void _mostrarDialogoWhatsApp() {
@@ -265,37 +270,53 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ── Header Card estilo iOS Glass ────────────────────────────
+                // ── Header Card Ejecutivo de la Finca ───────────────────────
                 _buildIosHeaderCard(),
 
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
 
-                // ── Carrusel de Insights Zootécnicos ────────────────────────
-                _buildInsightsCarousel(),
+                // ── Accesos directos a las tareas diarias ───────────────────────
+                _buildQuickActions(),
 
                 const SizedBox(height: 16),
 
-                // ── Resumen Informativo Zootécnico del Hato ─────────
-                _buildResumenInformativoHato(),
+                // ── Estado vacío: aún no hay animales ───────────────────────────
+                if (_totalAnimales == 0 &&
+                    _fincaNombre != 'Finca no configurada') ...[
+                  _buildEmptyHerdCta(),
+                  const SizedBox(height: 16),
+                ],
 
-                const SizedBox(height: 16),
-
-                // ── Alerta Sanitaria de Retiro de Leche ─────────────────────
+                // ── Alerta Sanitaria de Retiro de Leche (Prioridad 1) ───────
                 if (_vacasEnRetiroCount > 0) ...[
                   _buildIosRetiroAlert(),
                   const SizedBox(height: 16),
                 ],
 
-                // ── Grid 2x2 de KPIs Ganaderos estilo iOS Glass ──────────────
+                // ── Grid 2x2 de KPIs Ganaderos Principales ──────────────────
                 _buildKpiGrid(),
+
+                const SizedBox(height: 16),
+
+                // ── Gráfica de Producción Láctea Semanal ────────────────────
+                _buildAppleHealthChart(),
+
+                const SizedBox(height: 16),
+
+                // ── Resumen Informativo Zootécnico del Hato ─────────────────
+                _buildResumenInformativoHato(),
 
                 const SizedBox(height: 20),
 
-                // ── Botón WhatsApp Reporte Rápido ────────────────────────────
-                GestureDetector(
+                // ── Botón WhatsApp Reporte Diario ───────────────────────────
+                Semantics(
+                  button: true,
+                  label: 'Generar reporte diario para WhatsApp',
+                  excludeSemantics: true,
+                  child: GestureDetector(
                   onTap: _mostrarDialogoWhatsApp,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFF25D366), Color(0xFF128C7E)],
@@ -305,7 +326,7 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFF25D366).withValues(alpha: 0.3),
+                          color: const Color(0xFF25D366).withValues(alpha: 0.25),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
@@ -314,178 +335,17 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
                     child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(CupertinoIcons.share_solid, color: Colors.white, size: 18),
+                        Icon(CupertinoIcons.share_solid, color: Colors.white, size: 20),
                         SizedBox(width: 8),
                         Text(
                           'Generar Reporte Diario para WhatsApp',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                         ),
                       ],
                     ),
                   ),
                 ),
-
-                const SizedBox(height: 24),
-
-                // ── Gráfica estilo Apple Health ─────────────────────────────
-                _buildAppleHealthChart(),
-
-                const SizedBox(height: 24),
-
-                // ── Acciones Rápidas Agrupadas iOS ──────────────────────────
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 8),
-                  child: Text(
-                    'ACCIONES RÁPIDAS DE CAMPO',
-                    style: IosTheme.captionUpper,
-                  ),
                 ),
-                IosGroupedCard(
-                  margin: EdgeInsets.zero,
-                  children: [
-                    IosListTile(
-                      title: 'Registrar Ordeño Diario',
-                      subtitle: 'Modo veloz con teclado táctil rápido y presets',
-                      leading: _buildIconBox(
-                          CupertinoIcons.drop_fill, IosTheme.systemTeal),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/milking');
-                        _loadDashboardData();
-                      },
-                    ),
-                    IosListTile(
-                      title: 'Control de Pesaje Corporal (GMD)',
-                      subtitle: 'Báscula y cálculo biométrico por Cinta Torácica',
-                      leading: _buildIconBox(
-                          CupertinoIcons.speedometer, IosTheme.systemBlue),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/weight_record');
-                        _loadDashboardData();
-                      },
-                    ),
-                    IosListTile(
-                      title: 'Plan Reproductivo y Celos',
-                      subtitle: 'Inseminación, monta, partos y días de gestación',
-                      leading: _buildIconBox(
-                          CupertinoIcons.sparkles, IosTheme.systemIndigo),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/reproductive_record');
-                        _loadDashboardData();
-                      },
-                    ),
-                    IosListTile(
-                      title: 'Reportar Evento Sanitario',
-                      subtitle: 'Registro de diagnósticos y medicamentos',
-                      leading: _buildIconBox(
-                          CupertinoIcons.heart_fill, IosTheme.systemRed),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/health_record');
-                        _loadDashboardData();
-                      },
-                    ),
-                    IosListTile(
-                      title: 'Registrar Nuevo Bovino',
-                      subtitle: 'Ficha individual, raza y arete oficial',
-                      leading: _buildIconBox(
-                          CupertinoIcons.add_circled_solid, IosTheme.systemGreen),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/register_animal');
-                        _loadDashboardData();
-                      },
-                    ),
-                    IosListTile(
-                      title: 'Centro de Sincronización',
-                      subtitle: 'Subir cambios locales SQLite a la nube',
-                      leading: _buildIconBox(
-                          CupertinoIcons.cloud_upload_fill, IosTheme.systemOrange),
-                      showChevron: true,
-                      onTap: () async {
-                        await context.push('/sync');
-                        _loadDashboardData();
-                      },
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 24),
-
-                // ── Eventos de Salud del Hato ────────────────────────────────
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'EVENTOS DE SALUD RECIENTES (${_ultimosRegistros.length})',
-                      style: IosTheme.captionUpper,
-                    ),
-                    GestureDetector(
-                      onTap: () async {
-                        await context.push('/health_record');
-                        _loadDashboardData();
-                      },
-                      child: Text(
-                        'Ver Todos',
-                        style: IosTheme.footnote.copyWith(
-                          color: IosTheme.systemGreen,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (_ultimosRegistros.isEmpty)
-                  IosGlassContainer(
-                    child: Center(
-                      child: Text(
-                        'No hay eventos sanitarios registrados.',
-                        style: IosTheme.subheadline,
-                      ),
-                    ),
-                  )
-                else
-                  IosGroupedCard(
-                    margin: EdgeInsets.zero,
-                    children: _ultimosRegistros.map((reg) {
-                      final esObligatorio =
-                          (reg['notificacion_obligatoria'] as int?) == 1;
-                      final fechaStr = reg['fecha_deteccion'] != null &&
-                              reg['fecha_deteccion'].toString().length >= 10
-                          ? reg['fecha_deteccion'].toString().substring(0, 10)
-                          : '—';
-
-                      return IosListTile(
-                        title: 'Arete #${reg['animal_id']}',
-                        subtitle:
-                            '${reg['enfermedad_nombre'] ?? 'Diagnóstico'} • $fechaStr',
-                        leading: CircleAvatar(
-                          radius: 18,
-                          backgroundColor: esObligatorio
-                              ? IosTheme.systemRed.withValues(alpha: 0.12)
-                              : IosTheme.systemGreen.withValues(alpha: 0.12),
-                          child: Icon(
-                            esObligatorio
-                                ? CupertinoIcons.exclamationmark_triangle_fill
-                                : CupertinoIcons.bandage_fill,
-                            color: esObligatorio
-                                ? IosTheme.systemRed
-                                : IosTheme.systemGreen,
-                            size: 18,
-                          ),
-                        ),
-                        trailing: IosBadge(
-                          label: esObligatorio ? 'Alerta' : 'Control',
-                          color: esObligatorio
-                              ? IosTheme.systemRed
-                              : IosTheme.systemGreen,
-                        ),
-                      );
-                    }).toList(),
-                  ),
               ],
             ),
           ),
@@ -509,99 +369,7 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
     );
   }
 
-  // ── Carrusel de Insights Zootécnicos ───────────────────────────────────────
-  Widget _buildInsightsCarousel() {
-    final materiaSeca = (_totalUGM * 450 * 0.03).toStringAsFixed(1);
 
-    return SizedBox(
-      height: 105,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        children: [
-          _buildInsightCard(
-            title: 'Eficiencia Láctea',
-            highlight: '$_promedioVacaDia L/vaca',
-            subtitle: '$_vacasOrdenadasHoy vacas ordeñadas hoy',
-            icon: CupertinoIcons.drop_fill,
-            gradient: const [Color(0xFF0F5132), Color(0xFF198754)],
-            badgeText: 'Ordeño',
-          ),
-          const SizedBox(width: 10),
-          _buildInsightCard(
-            title: 'Maternidad & Crías',
-            highlight: '$_vacasGestantesCount Preñadas',
-            subtitle: '$_ternerosCriasCount terneros en crecimiento',
-            icon: CupertinoIcons.heart_fill,
-            gradient: const [Color(0xFF3B1E54), Color(0xFF5856D6)],
-            badgeText: 'Gestación',
-          ),
-          const SizedBox(width: 10),
-          _buildInsightCard(
-            title: 'Carga Forrajera',
-            highlight: '$materiaSeca kg MS',
-            subtitle: '$_totalUGM UGM totales estimadas',
-            icon: CupertinoIcons.leaf_arrow_circlepath,
-            gradient: const [Color(0xFF003049), Color(0xFF2A9D8F)],
-            badgeText: 'Nutrición',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInsightCard({
-    required String title,
-    required String highlight,
-    required String subtitle,
-    required IconData icon,
-    required List<Color> gradient,
-    required String badgeText,
-  }) {
-    return Container(
-      width: 220,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: gradient, begin: Alignment.topLeft, end: Alignment.bottomRight),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: gradient.first.withValues(alpha: 0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(title, style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold)),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(badgeText, style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900)),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Icon(icon, color: Colors.white, size: 18),
-              const SizedBox(width: 6),
-              Text(highlight, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
-            ],
-          ),
-          Text(subtitle, style: const TextStyle(color: Colors.white70, fontSize: 10), maxLines: 1, overflow: TextOverflow.ellipsis),
-        ],
-      ),
-    );
-  }
 
   // ── Header Card traslúcido de Bienvenida ──────────────────────────────────
   Widget _buildIosHeaderCard() {
@@ -643,38 +411,62 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'PANEL ZOOTÉCNICO',
-                        style: IosTheme.captionUpper.copyWith(
-                          color: Colors.white.withValues(alpha: 0.7),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Icon(CupertinoIcons.location_solid,
+                                color: Color(0xFFA7F3D0), size: 16),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _fincaNombre,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: IosTheme.callout.copyWith(
+                                  color: const Color(0xFFD1FAE5),
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      IosBadge(
-                        label: 'Offline Ready',
-                        color: IosTheme.systemGreen,
-                        icon: CupertinoIcons.wifi,
+                      const SizedBox(width: 8),
+                      Consumer<SyncProvider>(
+                        builder: (context, sync, _) {
+                          final String label;
+                          final Color color;
+                          final IconData icon;
+                          if (!sync.isConnected) {
+                            label = 'Sin conexión';
+                            color = const Color(0xFFFCD34D);
+                            icon = CupertinoIcons.wifi_slash;
+                          } else if (sync.pendingCount > 0) {
+                            label = '${sync.pendingCount} por enviar';
+                            color = const Color(0xFFFCD34D);
+                            icon = CupertinoIcons.arrow_up_circle;
+                          } else {
+                            label = 'Sincronizado';
+                            color = const Color(0xFFA7F3D0);
+                            icon = CupertinoIcons.checkmark_circle_fill;
+                          }
+                          return IosBadge(label: label, color: color, icon: icon);
+                        },
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Hola, $_nombreGanadero 👋',
-                    style: IosTheme.largeTitle.copyWith(color: Colors.white),
+                    'Panel de Control del Hato',
+                    style: IosTheme.largeTitle.copyWith(color: Colors.white, fontWeight: FontWeight.w900),
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      const Icon(CupertinoIcons.location_solid,
-                          color: Color(0xFFA7F3D0), size: 16),
-                      const SizedBox(width: 4),
-                      Text(
-                        _fincaNombre,
-                        style: IosTheme.callout.copyWith(
-                          color: const Color(0xFFD1FAE5),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'Gestión zootécnica y operativa diaria',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      fontSize: 13,
+                    ),
                   ),
                 ],
               ),
@@ -686,20 +478,116 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
   }
 
   // ── Alerta de Retiro Sanitario ────────────────────────────────────────────
+  Widget _buildQuickActions() {
+    Widget action(String label, IconData icon, Color color, String route) {
+      return Expanded(
+        child: Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: Material(
+            color: color,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                _abrir(route);
+              },
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 56),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, color: Colors.white, size: 22),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        action('Registrar ordeño', CupertinoIcons.drop_fill,
+            IosTheme.primaryEmerald, '/milking'),
+        const SizedBox(width: 12),
+        action('Registrar animal', CupertinoIcons.paw_solid,
+            const Color(0xFF0F766E), '/register_animal'),
+      ],
+    );
+  }
+
+  Widget _buildEmptyHerdCta() {
+    return IosGlassContainer(
+      blur: false,
+      onTap: () => _abrir('/register_animal'),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: IosTheme.primaryEmerald.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(CupertinoIcons.paw_solid,
+                color: IosTheme.primaryEmerald, size: 24),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Aún no tienes animales registrados',
+                    style: IosTheme.headline),
+                const SizedBox(height: 2),
+                Text(
+                  'Toca aquí para registrar tu primer animal y ver tus indicadores.',
+                  style: IosTheme.subheadline,
+                ),
+              ],
+            ),
+          ),
+          const Icon(CupertinoIcons.chevron_right,
+              size: 18, color: IosTheme.labelSecondary),
+        ],
+      ),
+    );
+  }
+
   Widget _buildIosRetiroAlert() {
     return IosGlassContainer(
-      backgroundColor: IosTheme.systemRed.withValues(alpha: 0.08),
-      borderColor: IosTheme.systemRed.withValues(alpha: 0.3),
+      blur: false,
+      backgroundColor: IosTheme.systemRed.withValues(alpha: 0.12),
+      borderColor: IosTheme.systemRed.withValues(alpha: 0.4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: IosTheme.systemRed.withValues(alpha: 0.15),
+            decoration: const BoxDecoration(
+              color: IosTheme.systemRed,
               shape: BoxShape.circle,
             ),
             child: const Icon(CupertinoIcons.exclamationmark_shield_fill,
-                color: IosTheme.systemRed, size: 24),
+                color: Colors.white, size: 24),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -707,17 +595,19 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '⚠️ RETIRO SANITARIO EN CURSO',
+                  'ATENCIÓN: VACA EN TRATAMIENTO',
                   style: IosTheme.footnote.copyWith(
                     color: IosTheme.systemRed,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.2,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '$_vacasEnRetiroCount vacas bajo tratamiento. Leche no apta para venta comercial.',
-                  style: IosTheme.subheadline.copyWith(
+                  '$_vacasEnRetiroCount vaca(s) con medicamento. No mezclar su leche en el tanque comercial.',
+                  style: IosTheme.footnote.copyWith(
                     color: IosTheme.labelPrimary,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -736,10 +626,11 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
           children: [
             Expanded(
               child: _buildIosKpiTile(
-                title: 'CENSO / UGM',
+                title: 'Total ganado',
                 value: '$_totalAnimales',
-                unit: 'cab',
-                subtext: '$_totalUGM UGM',
+                unit: 'cabezas',
+                subtext: '${_totalUGM.toStringAsFixed(1)} UGM de carga',
+                onTap: () => _abrir('/ganado'),
                 icon: CupertinoIcons.paw_solid,
                 accentColor: IosTheme.systemGreen,
               ),
@@ -747,10 +638,11 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
             const SizedBox(width: 12),
             Expanded(
               child: _buildIosKpiTile(
-                title: 'LECHE HOY',
+                title: 'Leche hoy',
                 value: _litrosHoy.toStringAsFixed(1),
-                unit: 'L',
-                subtext: '${_kgLecheHoy.toStringAsFixed(1)} kg',
+                unit: 'Litros',
+                subtext: '${_kgLecheHoy.toStringAsFixed(1)} kg pesados',
+                onTap: () => _abrir('/milking'),
                 icon: CupertinoIcons.drop_fill,
                 accentColor: IosTheme.systemTeal,
               ),
@@ -762,21 +654,24 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
           children: [
             Expanded(
               child: _buildIosKpiTile(
-                title: 'PROMEDIO / VACA',
+                title: 'Promedio por vaca',
                 value: _promedioVacaDia.toStringAsFixed(1),
-                unit: 'L/día',
+                unit: 'L/vaca',
                 subtext: '$_vacasOrdenadasHoy vacas en ordeño',
                 icon: CupertinoIcons.speedometer,
+                onTap: () => _abrir('/milking'),
                 accentColor: IosTheme.systemOrange,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _buildIosKpiTile(
-                title: 'RETIRO SANITARIO',
+                title: 'Retiro sanitario',
                 value: '$_vacasEnRetiroCount',
                 unit: 'vacas',
-                subtext: _vacasEnRetiroCount > 0 ? 'Descarte' : '100% Sano',
+                subtext: _vacasEnRetiroCount > 0 ? 'En tratamiento' : 'Ninguna en retiro',
+                onTap: () => _abrir('/health_record'),
+                subIcon: _vacasEnRetiroCount > 0 ? CupertinoIcons.exclamationmark_triangle_fill : CupertinoIcons.checkmark_seal_fill,
                 icon: CupertinoIcons.shield_fill,
                 accentColor: _vacasEnRetiroCount > 0
                     ? IosTheme.systemRed
@@ -796,8 +691,12 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
     required String subtext,
     required IconData icon,
     required Color accentColor,
+    IconData? subIcon,
+    VoidCallback? onTap,
   }) {
     return IosGlassContainer(
+      blur: false,
+      onTap: onTap,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -809,7 +708,7 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
               Expanded(
                 child: Text(
                   title,
-                  style: IosTheme.captionUpper.copyWith(fontSize: 10),
+                  style: IosTheme.captionUpper.copyWith(fontSize: 12, letterSpacing: 0.2),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -847,7 +746,7 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
                 style: IosTheme.footnote.copyWith(
                   color: accentColor,
                   fontWeight: FontWeight.w700,
-                  fontSize: 11,
+                  fontSize: 12,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -855,11 +754,21 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
             ],
           ),
           const SizedBox(height: 2),
-          Text(
-            subtext,
-            style: IosTheme.footnote.copyWith(fontSize: 11),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              if (subIcon != null) ...[
+                Icon(subIcon, size: 11, color: accentColor),
+                const SizedBox(width: 3),
+              ],
+              Expanded(
+                child: Text(
+                  subtext,
+                  style: IosTheme.footnote.copyWith(fontSize: 12),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -870,14 +779,32 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
   Widget _buildAppleHealthChart() {
     if (_produccion7Dias.isEmpty) {
       return IosGlassContainer(
+        blur: false,
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
         child: Center(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(CupertinoIcons.graph_square,
-                  size: 36, color: IosTheme.labelSecondary),
-              const SizedBox(height: 8),
-              Text('Sin datos de producción recientes.',
-                  style: IosTheme.subheadline),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: IosTheme.systemGreen.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(CupertinoIcons.chart_bar_alt_fill,
+                    size: 26, color: IosTheme.systemGreen),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Sin registros de producción recientes',
+                style: IosTheme.callout.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Registra los ordeños diarios para visualizar la curva y tendencia láctea.',
+                style: IosTheme.footnote,
+                textAlign: TextAlign.center,
+              ),
             ],
           ),
         ),
@@ -891,6 +818,7 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
     }).toList();
 
     return IosGlassContainer(
+      blur: false,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1000,20 +928,9 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
     );
   }
 
-  Widget _buildIconBox(IconData icon, Color color) {
-    return Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Icon(icon, color: color, size: 18),
-    );
-  }
-
   Widget _buildResumenInformativoHato() {
     return IosGlassContainer(
+      blur: false,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1098,21 +1015,54 @@ _Generado automáticamente desde AgroStats Mobile (Offline-First)_''';
             ),
             child: Row(
               children: [
-                Text('Por Sexo:', style: IosTheme.footnote),
+                Text(
+                  'Por Sexo:',
+                  style: IosTheme.footnote.copyWith(fontWeight: FontWeight.w600),
+                ),
                 const Spacer(),
-                Flexible(
-                  child: Text(
-                    '♀ $_hembrasCount Hembras',
-                    style: IosTheme.footnote.copyWith(fontWeight: FontWeight.bold, color: Colors.pink.shade700),
-                    overflow: TextOverflow.ellipsis,
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.pink.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.female, size: 14, color: Colors.pink),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$_hembrasCount Hembras',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.pink.shade800,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    '♂ $_machosCount Machos',
-                    style: IosTheme.footnote.copyWith(fontWeight: FontWeight.bold, color: Colors.blue.shade700),
-                    overflow: TextOverflow.ellipsis,
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.male, size: 14, color: Colors.blue),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$_machosCount Machos',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blue.shade800,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

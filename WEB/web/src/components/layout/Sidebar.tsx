@@ -47,11 +47,11 @@ const Sidebar = () => {
       {/* ── Logo ─────────────────────────────────────────── */}
       <div className="px-md mb-xl flex items-center gap-md animate-slide-up">
         <div className="w-11 h-11 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-lg shadow-emerald-950/40">
-          <img src="/logo.png" alt="AgroStats Logo" className="w-full h-full object-contain rounded-lg" />
+          <img src="/logo.png" alt="Ganadería NIC Logo" className="w-full h-full object-contain rounded-lg" />
         </div>
         <div>
           <h1 className="font-headline-lg text-headline-lg font-extrabold text-white tracking-tight flex items-center gap-1.5" style={{ fontFamily: 'Outfit, Inter, sans-serif' }}>
-            AgroStats
+            Ganadería NIC
             <span className="text-[10px] uppercase font-bold tracking-widest px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Web</span>
           </h1>
           <div className="flex items-center gap-1.5 mt-0.5">

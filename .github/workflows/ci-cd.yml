@@ -1,0 +1,87 @@
+name: CI/CD Pipeline - AgroStats
+
+on:
+  push:
+    branches: [ "main", "master", "develop" ]
+  pull_request:
+    branches: [ "main", "master" ]
+
+jobs:
+  # -------------------------------------------------------------
+  # Job 1: Compilación y Pruebas del Backend (.NET 9)
+  # -------------------------------------------------------------
+  backend-build-test:
+    name: ⚙️ Backend (.NET 9)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del Código
+        uses: actions/checkout@v4
+
+      - name: Configurar .NET 9.0 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restaurar Dependencias Backend
+        run: dotnet restore "./API/API/API.csproj"
+        working-directory: ./Ganadero
+
+      - name: Compilar API
+        run: dotnet build "./API/API/API.csproj" --configuration Release --no-restore
+        working-directory: ./Ganadero
+
+  # -------------------------------------------------------------
+  # Job 2: Compilación y Linting del Frontend Web (React + Vite)
+  # -------------------------------------------------------------
+  frontend-web-build:
+    name: 💻 Frontend Web (React / TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del Código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: './Ganadero/WEB/web/package-lock.json'
+
+      - name: Instalar Dependencias Web
+        run: npm ci
+        working-directory: ./Ganadero/WEB/web
+
+      - name: Compilar Web App (Build)
+        run: npm run build
+        working-directory: ./Ganadero/WEB/web
+
+  # -------------------------------------------------------------
+  # Job 3: Análisis Estático y Build de App Móvil (Flutter)
+  # -------------------------------------------------------------
+  mobile-app-build:
+    name: 📱 Mobile App (Flutter / Dart)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del Código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.x'
+          channel: 'stable'
+          cache: true
+
+      - name: Obtener Paquetes Flutter
+        run: flutter pub get
+        working-directory: ./Ganadero/app
+
+      - name: Análisis de Código Dart
+        run: flutter analyze
+        working-directory: ./Ganadero/app

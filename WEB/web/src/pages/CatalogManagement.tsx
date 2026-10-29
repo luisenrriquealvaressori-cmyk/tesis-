@@ -168,7 +168,8 @@ const CatalogManagement = () => {
             activeTab === 'enfermedades' ? 'border-emerald-600 text-emerald-800 bg-emerald-50/50' : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          🦠 Enfermedades & Síntomas
+          <span className="material-symbols-outlined text-base">coronavirus</span>
+          Enfermedades & Síntomas
         </button>
         <button 
           onClick={() => setActiveTab('medicamentos')}
@@ -176,7 +177,8 @@ const CatalogManagement = () => {
             activeTab === 'medicamentos' ? 'border-emerald-600 text-emerald-800 bg-emerald-50/50' : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          💊 Medicamentos & Retiro Sanitario
+          <span className="material-symbols-outlined text-base">medication</span>
+          Medicamentos & Retiro Sanitario
         </button>
         <button 
           onClick={() => setActiveTab('razas')}
@@ -184,7 +186,8 @@ const CatalogManagement = () => {
             activeTab === 'razas' ? 'border-emerald-600 text-emerald-800 bg-emerald-50/50' : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          🐂 Razas Bovinas
+          <span className="material-symbols-outlined text-base">pets</span>
+          Razas Bovinas
         </button>
       </div>
       
@@ -280,8 +283,8 @@ const CatalogManagement = () => {
                       <td className="p-3 text-slate-600">{e.sintomas?.join(', ') || 'Sin síntomas'}</td>
                       <td className="p-3 text-center">
                         {e.notificacionObligatoria ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
-                            ⚠️ Notificación IPSA
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                            <span className="material-symbols-outlined text-xs">warning</span> Notificación IPSA
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">Control Común</span>
@@ -396,12 +399,12 @@ const CatalogManagement = () => {
                       <td className="p-3 text-slate-600">{m.viaAdministracion}</td>
                       <td className="p-3 text-center">
                         {m.diasRetiroLeche > 0 ? (
-                          <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
                             m.diasRetiroLeche > 7 
                               ? 'bg-rose-100 text-rose-800 border-rose-300' 
                               : 'bg-amber-100 text-amber-800 border-amber-300'
                           }`}>
-                            ⚠️ {m.diasRetiroLeche} día(s)
+                            <span className="material-symbols-outlined text-xs">warning</span> {m.diasRetiroLeche} día(s)
                           </span>
                         ) : (
                           <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">

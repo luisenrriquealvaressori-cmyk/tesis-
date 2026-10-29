@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
@@ -33,7 +34,6 @@ namespace API.Controllers
             public required string Clave { get; set; }
             public Guid MunicipioId { get; set; }
             public required string Comarca { get; set; }
-            public RolUsuario Rol { get; set; } = RolUsuario.Ganadero;
         }
 
         public class LoginRequest
@@ -58,10 +58,15 @@ namespace API.Controllers
         }
 
         [HttpPost("register")]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> Register([FromBody] RegisterRequest req)
         {
-            var existe = await _context.UsuariosApp.AnyAsync(u => u.Telefono == req.Telefono);
+            // IgnoreQueryFilters: el índice único de teléfono incluye usuarios con soft-delete.
+            var existe = await _context.UsuariosApp.IgnoreQueryFilters().AnyAsync(u => u.Telefono == req.Telefono);
             if (existe) return BadRequest(new { error = "El teléfono ya está registrado." });
+
+            var municipioValido = await _context.Municipios.AnyAsync(m => m.Id == req.MunicipioId);
+            if (!municipioValido) return BadRequest(new { error = "El municipio seleccionado no es válido." });
 
             var user = new UsuarioApp
             {
@@ -69,7 +74,7 @@ namespace API.Controllers
                 Nombre = req.Nombre,
                 Telefono = req.Telefono,
                 ClaveHash = BCrypt.Net.BCrypt.HashPassword(req.Clave),
-                Rol = req.Rol,
+                Rol = RolUsuario.Ganadero, // SEGURIDAD: Forzar siempre rol Ganadero en autoregistro móvil público
                 MunicipioId = req.MunicipioId,
                 Comarca = req.Comarca
             };
@@ -81,6 +86,7 @@ namespace API.Controllers
         }
 
         [HttpPost("login")]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> Login([FromBody] LoginRequest req)
         {
             var user = await _context.UsuariosApp.FirstOrDefaultAsync(u => u.Telefono == req.Telefono);
@@ -91,7 +97,8 @@ namespace API.Controllers
             }
 
             var tokenHandler = new JwtSecurityTokenHandler();
-            var keyStr = _config["Jwt:Key"] ?? "default_secret_key";
+            var keyStr = _config["Jwt:Key"]
+                ?? throw new InvalidOperationException("Jwt:Key no configurada.");
             var key = Encoding.UTF8.GetBytes(keyStr);
             
             var tokenDescriptor = new SecurityTokenDescriptor

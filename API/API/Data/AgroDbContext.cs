@@ -141,11 +141,52 @@ namespace API.Data
                 .HasIndex(u => u.Email)
                 .IsUnique();
 
+            // Consultas veterinarias y sanitarias
             modelBuilder.Entity<RegistroSalud>()
                 .HasIndex(rs => new { rs.FechaDeteccion, rs.AnimalId });
+            modelBuilder.Entity<RegistroSalud>()
+                .HasIndex(rs => new { rs.AnimalId, rs.FechaDeteccion });
 
+            // Censo y listado de hato ganadero
             modelBuilder.Entity<Animal>()
                 .HasIndex(a => a.FincaId);
+            modelBuilder.Entity<Animal>()
+                .HasIndex(a => new { a.FincaId, a.Identificacion });
+            modelBuilder.Entity<Animal>()
+                .HasIndex(a => new { a.FincaId, a.IsDeleted });
+
+            // Producción lechera y curvas de lactancia
+            modelBuilder.Entity<ProduccionLeche>()
+                .HasIndex(p => new { p.AnimalId, p.Fecha });
+            modelBuilder.Entity<ProduccionLeche>()
+                .HasIndex(p => new { p.Fecha, p.Jornada });
+
+            // Pesajes y Ganancia Media Diaria (GDP)
+            modelBuilder.Entity<Pesaje>()
+                .HasIndex(p => new { p.AnimalId, p.FechaPesaje });
+
+            // Eventos reproductivos (Partos, Celos, Inseminaciones, Palpaciones)
+            modelBuilder.Entity<RegistroReproductivo>()
+                .HasIndex(r => new { r.AnimalId, r.TipoEvento, r.FechaEvento });
+
+            // Auditoría de sincronización móvil
+            modelBuilder.Entity<AuditoriaSync>()
+                .HasIndex(a => new { a.UsuarioAppId, a.FechaSincronizacion });
+
+            // ----------------------------------------------------------------
+            // CONFIGURACIÓN DE TIPOS Y ESCALA NUMÉRICA (PostgreSQL numeric)
+            // ----------------------------------------------------------------
+            modelBuilder.Entity<ProduccionLeche>()
+                .Property(p => p.VolumenLitros)
+                .HasPrecision(10, 2);
+
+            modelBuilder.Entity<Pesaje>()
+                .Property(p => p.PesoKg)
+                .HasPrecision(10, 2);
+
+            modelBuilder.Entity<Tratamiento>()
+                .Property(t => t.DosisAplicada)
+                .HasPrecision(10, 2);
 
             // ----------------------------------------------------------------
             // SOFT DELETE: Filtros globales para excluir registros eliminados

@@ -178,7 +178,7 @@ const AnimalesPanel = () => {
                   {(['All', 'Hembra', 'Macho'] as Sexo[]).map(s => (
                     <button key={s} onClick={() => { setFilterSexo(s); setPage(1); }}
                       className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${filterSexo === s ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-500 border-slate-200 hover:border-teal-300'}`}>
-                      {s === 'All' ? 'Todos' : s === 'Hembra' ? '♀ Hembras' : '♂ Machos'}
+                      {s === 'All' ? 'Todos' : s === 'Hembra' ? 'Hembras' : 'Machos'}
                     </button>
                   ))}
                 </div>
@@ -265,9 +265,9 @@ const AnimalesPanel = () => {
           <div className="flex items-center gap-3 flex-wrap">
             {[
               { label: 'Total', value: stats.total, color: 'slate', onClick: () => resetFilters() },
-              { label: '♀ Hembras', value: stats.hembras, color: 'pink', onClick: () => { setFilterSexo('Hembra'); setPage(1); } },
-              { label: '♂ Machos', value: stats.machos, color: 'blue', onClick: () => { setFilterSexo('Macho'); setPage(1); } },
-              { label: '⚠ Alertas', value: stats.enfermos, color: 'rose', onClick: () => { setFilterEstado('Enferma'); setPage(1); } },
+              { label: 'Hembras', icon: 'female', value: stats.hembras, color: 'pink', onClick: () => { setFilterSexo('Hembra'); setPage(1); } },
+              { label: 'Machos', icon: 'male', value: stats.machos, color: 'blue', onClick: () => { setFilterSexo('Macho'); setPage(1); } },
+              { label: 'Alertas', icon: 'warning', value: stats.enfermos, color: 'rose', onClick: () => { setFilterEstado('Enferma'); setPage(1); } },
             ].map(s => (
               <div
                 key={s.label}
@@ -276,7 +276,10 @@ const AnimalesPanel = () => {
                 title={`Filtrar por ${s.label}`}
               >
                 <p className={`text-lg font-black text-${s.color}-700`}>{loading ? '—' : s.value}</p>
-                <p className={`text-[10px] font-bold text-${s.color}-500 uppercase tracking-wide`}>{s.label}</p>
+                <p className={`text-[10px] font-bold text-${s.color}-500 uppercase tracking-wide inline-flex items-center gap-0.5`}>
+                  {s.icon && <span className="material-symbols-outlined text-[11px]">{s.icon}</span>}
+                  {s.label}
+                </p>
               </div>
             ))}
           </div>
@@ -416,7 +419,8 @@ const AnimalesPanel = () => {
                     <td className="py-3 px-4 text-slate-700">{a.raza}</td>
                     <td className="py-3 px-4 text-center">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${a.sexo === 'Hembra' ? 'bg-pink-100 text-pink-700' : 'bg-blue-100 text-blue-700'}`}>
-                        {a.sexo === 'Hembra' ? '♀' : '♂'} {a.sexo}
+                        <span className="material-symbols-outlined text-[13px]">{a.sexo === 'Hembra' ? 'female' : 'male'}</span>
+                        {a.sexo}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-center">

@@ -9,6 +9,8 @@ Correcciones que aplica:
 """
 
 import subprocess, sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 try:
     import psycopg2

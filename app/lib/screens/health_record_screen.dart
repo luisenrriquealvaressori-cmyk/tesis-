@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dropdown_search/dropdown_search.dart';
 import 'package:uuid/uuid.dart';
 import '../data/local_database.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../services/draft_storage_service.dart';
+import '../theme/ios_theme.dart';
+import '../widgets/ios_widgets.dart';
 
 class HealthRecordScreen extends StatefulWidget {
   final String? initialAnimalId;
@@ -20,6 +24,9 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
   final _dosisController = TextEditingController();
   final _uuid = const Uuid();
 
+  int _selectedSegment = 0; // 0 = Nuevo Diagnóstico, 1 = Retiro & Enfermería Activa
+  List<Map<String, dynamic>> _animalesEnRetiro = [];
+
   // Catálogos desde SQLite
   List<Map<String, dynamic>> _animales = [];
   List<Map<String, dynamic>> _enfermedades = [];
@@ -32,6 +39,9 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
   Map<String, dynamic>? _selectedEnfermedad;
   Map<String, dynamic>? _selectedMedicamento;
   final Set<String> _sintomasSeleccionados = {};
+
+  // Asistencia Inteligente Zootécnica
+  double? _pesoAnimalKg;
 
   bool _isLoading = true;
   bool _isLoadingSintomas = false;
@@ -57,19 +67,24 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
     final medicamentos = await LocalDatabase.instance.getMedicamentos();
 
     List<Map<String, dynamic>> animales = [];
+    List<Map<String, dynamic>> enRetiro = [];
     if (finca != null) {
       animales = await LocalDatabase.instance
           .getAnimalesByFinca(finca['id'] as String);
+      enRetiro = await LocalDatabase.instance
+          .getAnimalesEnRetiroLeche(finca['id'] as String);
     }
 
     setState(() {
       _animales = animales;
       _enfermedades = enfermedades;
       _medicamentos = medicamentos;
+      _animalesEnRetiro = enRetiro;
       
       if (widget.initialAnimalId != null) {
         try {
           _selectedAnimal = _animales.firstWhere((a) => a['id'] == widget.initialAnimalId);
+          _fetchAnimalHealthContext(_selectedAnimal!['id'] as String);
         } catch (_) {
           _selectedAnimal = null;
         }
@@ -77,6 +92,13 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
       _isLoading = false;
     });
     await _loadDraft();
+  }
+
+  Future<void> _fetchAnimalHealthContext(String animalId) async {
+    final pesaje = await LocalDatabase.instance.getUltimoPesaje(animalId);
+    setState(() {
+      _pesoAnimalKg = (pesaje?['peso_kg'] as num?)?.toDouble();
+    });
   }
 
   Future<void> _loadDraft() async {
@@ -313,290 +335,368 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
           ],
         ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Form(
-              key: _formKey,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Ingrese los datos médicos del animal.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color:
-                                Theme.of(context).colorScheme.outlineVariant),
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF16A34A)))
+          : SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Selector de Pestaña iOS
+                  IosSegmentedControl<int>(
+                    groupValue: _selectedSegment,
+                    children: {
+                      0: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text('Nuevo Chequeo',
+                            style: IosTheme.callout.copyWith(fontWeight: FontWeight.bold)),
                       ),
+                      1: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (_animalesEnRetiro.isNotEmpty) ...[
+                              Icon(CupertinoIcons.exclamationmark_triangle_fill, size: 14, color: Colors.red.shade700),
+                              const SizedBox(width: 4),
+                            ],
+                            Text(
+                              _animalesEnRetiro.isNotEmpty
+                                  ? 'En Retiro (${_animalesEnRetiro.length})'
+                                  : 'Enfermería (0)',
+                              style: IosTheme.callout.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: _animalesEnRetiro.isNotEmpty ? Colors.red.shade700 : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    },
+                    onValueChanged: (val) {
+                      if (val != null) setState(() => _selectedSegment = val);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  if (_selectedSegment == 0) ...[
+                    Form(
+                      key: _formKey,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Animal
-                          _buildLabel('Animal afectado *'),
-                          const SizedBox(height: 8),
-                          _animales.isEmpty
-                              ? _buildWarning(
-                                  'No hay animales registrados. Registra un animal primero.')
-                              : DropdownSearch<Map<String, dynamic>>(
-                                  popupProps: PopupProps.menu(
-                                    showSearchBox: true,
-                                    searchFieldProps: const TextFieldProps(
-                                      decoration: InputDecoration(
-                                        hintText: 'Buscar por arete...',
-                                        prefixIcon: Icon(Icons.search),
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.grey.shade300),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Animal
+                                _buildLabel('Animal afectado *'),
+                                const SizedBox(height: 8),
+                                _animales.isEmpty
+                                    ? _buildWarning(
+                                        'No hay animales registrados. Registra un animal primero.')
+                                    : DropdownSearch<Map<String, dynamic>>(
+                                        popupProps: const PopupProps.menu(
+                                          showSearchBox: true,
+                                          searchFieldProps: TextFieldProps(
+                                            decoration: InputDecoration(
+                                              hintText: 'Buscar por arete...',
+                                              prefixIcon: Icon(Icons.search),
+                                            ),
+                                          ),
+                                        ),
+                                        items: _animales,
+                                        itemAsString: (a) =>
+                                            '${a['identificacion']} — ${a['sexo'] == 2 ? 'Macho' : 'Hembra'}',
+                                        dropdownDecoratorProps:
+                                            const DropDownDecoratorProps(
+                                          dropdownSearchDecoration: InputDecoration(
+                                            hintText: 'Seleccione animal...',
+                                            prefixIcon: Icon(CupertinoIcons.paw_solid, color: Color(0xFF16A34A), size: 18),
+                                          ),
+                                        ),
+                                        onChanged: (v) {
+                                          setState(() => _selectedAnimal = v);
+                                          if (v != null) {
+                                            _fetchAnimalHealthContext(v['id'] as String);
+                                          } else {
+                                            setState(() => _pesoAnimalKg = null);
+                                          }
+                                        },
+                                        selectedItem: _selectedAnimal,
                                       ),
-                                    ),
+                                if (_pesoAnimalKg != null) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.scale, size: 14, color: Color(0xFF16A34A)),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Último peso registrado: ${_pesoAnimalKg!.toStringAsFixed(1)} kg',
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF166534)),
+                                      ),
+                                    ],
                                   ),
-                                  items: _animales,
-                                  itemAsString: (a) =>
-                                      '${a['identificacion']} — ${a['sexo'] == 2 ? '♂' : '♀'}',
+                                ],
+                                const SizedBox(height: 16),
+
+                                // Enfermedad
+                                _buildLabel('Enfermedad / Diagnóstico *'),
+                                const SizedBox(height: 8),
+                                DropdownSearch<Map<String, dynamic>>(
+                                  popupProps: const PopupProps.menu(
+                                      showSearchBox: true),
+                                  items: _enfermedades,
+                                  itemAsString: (e) {
+                                    final obligatoria =
+                                        (e['notificacion_obligatoria'] as int) == 1;
+                                    return '${e['nombre']}${obligatoria ? ' (Notif. Obligatoria)' : ''}';
+                                  },
                                   dropdownDecoratorProps:
                                       const DropDownDecoratorProps(
                                     dropdownSearchDecoration: InputDecoration(
-                                      hintText: 'Seleccione animal...',
-                                      prefixIcon: Icon(Icons.pets),
+                                      hintText: 'Seleccione diagnóstico...',
+                                      prefixIcon: Icon(CupertinoIcons.bandage_fill, color: Color(0xFF16A34A), size: 18),
+                                    ),
+                                  ),
+                                  onChanged: _onEnfermedadSelected,
+                                  selectedItem: _selectedEnfermedad,
+                                ),
+
+                                // Advertencia enfermedad de notificación obligatoria
+                                if (_selectedEnfermedad != null &&
+                                    (_selectedEnfermedad!['notificacion_obligatoria']
+                                            as int) ==
+                                        1)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: _buildWarning(
+                                      'Esta enfermedad es de NOTIFICACIÓN OBLIGATORIA. Reportar a las autoridades sanitarias.',
+                                      color: Colors.red,
+                                      icon: CupertinoIcons.exclamationmark_octagon_fill,
+                                    ),
+                                  ),
+
+                                const SizedBox(height: 16),
+
+                                // Síntomas dinámicos
+                                _buildLabel('Síntomas observados'),
+                                const SizedBox(height: 8),
+                                if (_selectedEnfermedad == null)
+                                  Text(
+                                    'Selecciona una enfermedad para ver los síntomas asociados.',
+                                    style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                                  )
+                                else if (_isLoadingSintomas)
+                                  const Center(
+                                      child: CircularProgressIndicator(strokeWidth: 2))
+                                else if (_sintomasDisponibles.isEmpty)
+                                  Text(
+                                    'No hay síntomas catalogados para esta enfermedad.',
+                                    style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                                  )
+                                else
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: _sintomasDisponibles.map((sintoma) {
+                                      final id = sintoma['id'] as String;
+                                      final isSelected =
+                                          _sintomasSeleccionados.contains(id);
+                                      return FilterChip(
+                                        label: Text(sintoma['nombre'] as String),
+                                        selected: isSelected,
+                                        onSelected: (selected) {
+                                          setState(() {
+                                            if (selected) {
+                                              _sintomasSeleccionados.add(id);
+                                            } else {
+                                              _sintomasSeleccionados.remove(id);
+                                            }
+                                          });
+                                        },
+                                      );
+                                    }).toList(),
+                                  ),
+                                const SizedBox(height: 16),
+
+                                // Medicamento
+                                _buildLabel('Medicamento a aplicar (opcional)'),
+                                const SizedBox(height: 8),
+                                DropdownSearch<Map<String, dynamic>>(
+                                  popupProps: const PopupProps.menu(
+                                      showSearchBox: true),
+                                  items: _medicamentosSugeridos.isNotEmpty
+                                      ? _medicamentosSugeridos
+                                      : _medicamentos,
+                                  itemAsString: (m) =>
+                                      '${m['nombre_comercial']} (Retiro: ${m['dias_retiro_leche'] ?? 0} días)',
+                                  dropdownDecoratorProps:
+                                      const DropDownDecoratorProps(
+                                    dropdownSearchDecoration: InputDecoration(
+                                      hintText: 'Seleccione medicamento...',
+                                      prefixIcon: Icon(CupertinoIcons.shield_fill, color: Color(0xFF16A34A), size: 18),
                                     ),
                                   ),
                                   onChanged: (v) =>
-                                      setState(() => _selectedAnimal = v),
-                                  selectedItem: _selectedAnimal,
+                                      setState(() => _selectedMedicamento = v),
+                                  selectedItem: _selectedMedicamento,
                                 ),
-                          const SizedBox(height: 16),
 
-                          // Enfermedad
-                          _buildLabel('Enfermedad / Diagnóstico *'),
-                          const SizedBox(height: 8),
-                          DropdownSearch<Map<String, dynamic>>(
-                            popupProps: const PopupProps.menu(
-                                showSearchBox: true),
-                            items: _enfermedades,
-                            itemAsString: (e) {
-                              final obligatoria =
-                                  (e['notificacion_obligatoria'] as int) == 1;
-                              return '${e['nombre']}${obligatoria ? ' ⚠️' : ''}';
-                            },
-                            dropdownDecoratorProps:
-                                const DropDownDecoratorProps(
-                              dropdownSearchDecoration: InputDecoration(
-                                hintText: 'Seleccione diagnóstico...',
-                                prefixIcon: Icon(Icons.medical_information),
-                              ),
-                            ),
-                            onChanged: _onEnfermedadSelected,
-                            selectedItem: _selectedEnfermedad,
-                          ),
+                                // Alerta de retiro de leche
+                                if (_selectedMedicamento != null &&
+                                    (_selectedMedicamento!['dias_retiro_leche'] as int? ?? 0) > 0) ...[
+                                  Builder(
+                                    builder: (context) {
+                                      final dias = _selectedMedicamento!['dias_retiro_leche'] as int;
+                                      final fechaFin = DateTime.now().add(Duration(days: dias));
+                                      final fFinStr = '${fechaFin.day.toString().padLeft(2, '0')}/${fechaFin.month.toString().padLeft(2, '0')}/${fechaFin.year}';
+                                      return Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: _buildWarning(
+                                          'RETIRO DE LECHE: $dias días. No ordeñar esta leche para consumo ni venta. Fin del retiro sanitario: $fFinStr.',
+                                          color: Colors.red,
+                                          icon: CupertinoIcons.slash_circle_fill,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
 
-                          // Advertencia enfermedad de notificación obligatoria
-                          if (_selectedEnfermedad != null &&
-                              (_selectedEnfermedad!['notificacion_obligatoria']
-                                      as int) ==
-                                  1)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: _buildWarning(
-                                '⚠️ Esta enfermedad es de NOTIFICACIÓN OBLIGATORIA. Reportar a MAGFOR.',
-                                color: Colors.red,
-                              ),
-                            ),
+                                const SizedBox(height: 16),
 
-                          const SizedBox(height: 16),
-
-                          // Síntomas dinámicos
-                          _buildLabel('Síntomas observados'),
-                          const SizedBox(height: 8),
-                          if (_selectedEnfermedad == null)
-                            Text(
-                              'Selecciona una enfermedad para ver los síntomas.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant),
-                            )
-                          else if (_isLoadingSintomas)
-                            const Center(
-                                child: CircularProgressIndicator(strokeWidth: 2))
-                          else if (_sintomasDisponibles.isEmpty)
-                            Text(
-                              'No hay síntomas registrados para esta enfermedad.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant),
-                            )
-                          else
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: _sintomasDisponibles.map((sintoma) {
-                                final id = sintoma['id'] as String;
-                                final isSelected =
-                                    _sintomasSeleccionados.contains(id);
-                                return FilterChip(
-                                  label: Text(sintoma['nombre'] as String),
-                                  selected: isSelected,
-                                  onSelected: (selected) {
-                                    setState(() {
-                                      if (selected) {
-                                        _sintomasSeleccionados.add(id);
-                                      } else {
-                                        _sintomasSeleccionados.remove(id);
-                                      }
-                                    });
-                                  },
-                                );
-                              }).toList(),
-                            ),
-
-                          const SizedBox(height: 16),
-
-                          // Medicamento
-                          _buildLabel('Medicamento aplicado'),
-                          const SizedBox(height: 8),
-                          
-                          if (_medicamentosSugeridos.isNotEmpty) ...[
-                            Text(
-                              'Sugerencias según el historial médico:',
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: Theme.of(context).colorScheme.primary,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              children: _medicamentosSugeridos.map((m) {
-                                return ActionChip(
-                                  avatar: const Icon(Icons.star, size: 16, color: Colors.amber),
-                                  label: Text(m['nombre_comercial'] as String),
-                                  backgroundColor: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.3),
-                                  onPressed: () {
-                                    final medCompleto = _medicamentos.firstWhere(
-                                      (med) => med['id'] == m['id'],
-                                      orElse: () => m,
-                                    );
-                                    setState(() => _selectedMedicamento = medCompleto);
-                                  },
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          DropdownSearch<Map<String, dynamic>>(
-                            popupProps: const PopupProps.menu(
-                                showSearchBox: true),
-                            items: _medicamentos,
-                            itemAsString: (m) =>
-                                '${m['nombre_comercial']} (${m['via_administracion']})',
-                            dropdownDecoratorProps:
-                                const DropDownDecoratorProps(
-                              dropdownSearchDecoration: InputDecoration(
-                                hintText: 'Seleccione fármaco...',
-                                prefixIcon: Icon(Icons.vaccines),
-                              ),
-                            ),
-                            onChanged: (v) =>
-                                setState(() => _selectedMedicamento = v),
-                            selectedItem: _selectedMedicamento,
-                          ),
-
-                          // Retiro de leche
-                          if (_selectedMedicamento != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.blue.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: Colors.blue),
-                                ),
-                                child: Row(
+                                // Dosis
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    const Icon(Icons.water_drop,
-                                        color: Colors.blue),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      'Retiro de leche: ${_selectedMedicamento!['dias_retiro_leche']} días',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.blue),
-                                    ),
+                                    _buildLabel('Dosis aplicada (ml/cc)'),
+                                    if (_pesoAnimalKg != null)
+                                      InkWell(
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          // Sugerencia estándar: 1 ml por cada 50 kg de peso vivo
+                                          final dosisSugerida = (_pesoAnimalKg! / 50.0).clamp(1.0, 60.0);
+                                          _dosisController.text = dosisSugerida.toStringAsFixed(1);
+                                        },
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFE0F2FE),
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.3)),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(Icons.bolt, size: 13, color: Color(0xFF0284C7)),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                'Sugerir (${(_pesoAnimalKg! / 50.0).toStringAsFixed(1)} ml)',
+                                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0284C7)),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
-                              ),
+                                const SizedBox(height: 8),
+                                TextFormField(
+                                  controller: _dosisController,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(
+                                    hintText: '0.0',
+                                    suffixText: 'ml',
+                                    filled: true,
+                                    fillColor: Colors.grey.shade50,
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                    prefixIcon: const Icon(Icons.straighten, color: Color(0xFF16A34A)),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                // Chips rápidos de volumen de dosis
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      ...[5.0, 10.0, 15.0, 20.0, 25.0].map((d) => Padding(
+                                        padding: const EdgeInsets.only(right: 6.0),
+                                        child: InkWell(
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            _dosisController.text = d.toStringAsFixed(1);
+                                          },
+                                          borderRadius: BorderRadius.circular(8),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius: BorderRadius.circular(8),
+                                              border: Border.all(color: Colors.grey.shade300),
+                                            ),
+                                            child: Text(
+                                              '${d.toInt()} ml',
+                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF166534)),
+                                            ),
+                                          ),
+                                        ),
+                                      )),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+
+                                // Observaciones
+                                _buildLabel('Observaciones (opcional)'),
+                                const SizedBox(height: 8),
+                                TextFormField(
+                                  controller: _observacionesController,
+                                  maxLines: 3,
+                                  decoration: InputDecoration(
+                                    hintText: 'Notas adicionales sobre el estado del animal...',
+                                    filled: true,
+                                    fillColor: Colors.grey.shade50,
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                  ),
+                                ),
+                              ],
                             ),
+                          ),
+                          const SizedBox(height: 24),
 
-                          const SizedBox(height: 16),
-
-                          // Dosis
-                          if (_selectedMedicamento != null) ...[
-                            _buildLabel('Dosis aplicada (ml/cc)'),
-                            const SizedBox(height: 8),
-                            TextFormField(
-                              controller: _dosisController,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              decoration: const InputDecoration(
-                                hintText: '0.0',
-                                suffixText: 'ml',
-                                prefixIcon: Icon(Icons.straighten),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-
-                          // Observaciones
-                          _buildLabel('Observaciones (opcional)'),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _observacionesController,
-                            maxLines: 3,
-                            decoration: const InputDecoration(
-                              hintText:
-                                  'Notas adicionales sobre el estado del animal...',
+                          ElevatedButton.icon(
+                            onPressed: _isSaving ? null : _saveRegistroSalud,
+                            icon: _isSaving
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(CupertinoIcons.bandage_fill, color: Colors.white),
+                            label: Text(_isSaving
+                                ? 'Guardando...'
+                                : 'Guardar Registro Médico'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF16A34A),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(double.infinity, 54),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
-
-                    ElevatedButton.icon(
-                      onPressed: _isSaving ? null : _saveRegistroSalud,
-                      icon: _isSaving
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Icon(Icons.vaccines),
-                      label: Text(_isSaving
-                          ? 'Guardando...'
-                          : 'Guardar Registro Médico'),
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size(double.infinity, 56),
-                      ),
-                    ),
-                    const SizedBox(height: 32),
+                  ] else ...[
+                    _buildEnfermeriaRetiroView(),
                   ],
-                ),
+                ],
               ),
             ),
       bottomNavigationBar: BottomNavBar(
@@ -610,17 +710,136 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
   );
   }
 
-  Widget _buildLabel(String text) {
-    return Text(
-      text,
-      style: Theme.of(context)
-          .textTheme
-          .bodyMedium
-          ?.copyWith(fontWeight: FontWeight.bold),
+  Widget _buildEnfermeriaRetiroView() {
+    if (_animalesEnRetiro.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32.0),
+          child: Column(
+            children: [
+              const Icon(CupertinoIcons.shield_fill, size: 54, color: Color(0xFF16A34A)),
+              const SizedBox(height: 14),
+              const Text('Hato 100% Sano', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              Text(
+                'No hay vacas bajo período de retiro de medicamentos en este momento.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.red.shade50,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.red.shade200),
+          ),
+          child: const Row(
+            children: [
+              Icon(CupertinoIcons.exclamationmark_shield_fill, color: Colors.red, size: 22),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'ATENCIÓN: La leche de estos animales no debe mezclarse con el tanque general.',
+                  style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        ..._animalesEnRetiro.map((vaca) {
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.red.shade300, width: 1.5),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.red.withValues(alpha: 0.05),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade100,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(CupertinoIcons.paw_solid, color: Colors.red, size: 18),
+                        ),
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Arete #${vaca['identificacion']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                            Text(vaca['enfermedad_nombre'] ?? 'Diagnóstico', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
+                          ],
+                        ),
+                      ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.red,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text('NO ORDEÑAR', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
+                    ),
+                  ],
+                ),
+                const Divider(height: 20),
+                Row(
+                  children: [
+                    const Icon(CupertinoIcons.shield_fill, color: Colors.orange, size: 16),
+                    const SizedBox(width: 6),
+                    Text('Medicamento: ${vaca['medicamento_nombre'] ?? 'Tratamiento'}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(CupertinoIcons.clock_fill, color: Colors.grey, size: 16),
+                    const SizedBox(width: 6),
+                    Text('Tiempo de Carencia: ${vaca['dias_retiro_leche']} días de retiro', style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 
-  Widget _buildWarning(String text, {Color color = Colors.orange}) {
+  Widget _buildLabel(String text) {
+    return Text(
+      text,
+      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+    );
+  }
+
+  Widget _buildWarning(String text, {Color color = Colors.orange, IconData? icon}) {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -628,8 +847,19 @@ class _HealthRecordScreenState extends State<HealthRecordScreen> {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: color),
       ),
-      child: Text(text,
-          style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon ?? CupertinoIcons.exclamationmark_triangle_fill, color: color, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(color: color, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

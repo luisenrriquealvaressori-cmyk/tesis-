@@ -66,9 +66,9 @@ const AnimalDrawer = ({ animal, onClose }: AnimalDrawerProps) => {
   }[alertSemaforo];
 
   const semaforoLabel = {
-    verde: '✓ Estado Óptimo',
-    amarillo: '⚠ En Tratamiento (Cuidado)',
-    rojo: '✗ Alerta Clínica Activa',
+    verde: 'Estado Óptimo',
+    amarillo: 'En Tratamiento (Cuidado)',
+    rojo: 'Alerta Clínica Activa',
   }[alertSemaforo];
 
   // Estimación de requerimientos de Materia Seca (3% de peso vivo base 450kg x UGM)
@@ -95,9 +95,13 @@ const AnimalDrawer = ({ animal, onClose }: AnimalDrawerProps) => {
                   Ficha Bovina 360°
                 </span>
                 {animal.sexo === 'Hembra' ? (
-                  <span className="text-pink-300 font-bold text-xs">♀ Hembra</span>
+                  <span className="inline-flex items-center gap-0.5 text-pink-300 font-bold text-xs">
+                    <span className="material-symbols-outlined text-[13px]">female</span> Hembra
+                  </span>
                 ) : (
-                  <span className="text-blue-300 font-bold text-xs">♂ Macho</span>
+                  <span className="inline-flex items-center gap-0.5 text-blue-300 font-bold text-xs">
+                    <span className="material-symbols-outlined text-[13px]">male</span> Macho
+                  </span>
                 )}
               </div>
               <h2 className="text-white text-2xl font-black font-mono tracking-wider" style={{ fontFamily: 'Outfit, monospace' }}>
@@ -116,7 +120,9 @@ const AnimalDrawer = ({ animal, onClose }: AnimalDrawerProps) => {
           {/* Semáforo de estado y UGM */}
           <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
             <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${semaforoColor}`}>
-              <span className="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+              <span className="material-symbols-outlined text-xs">
+                {alertSemaforo === 'verde' ? 'check_circle' : (alertSemaforo === 'amarillo' ? 'warning' : 'cancel')}
+              </span>
               {semaforoLabel}
             </div>
             <div className="text-right">

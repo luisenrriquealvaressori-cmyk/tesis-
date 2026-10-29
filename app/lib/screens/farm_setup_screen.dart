@@ -344,7 +344,7 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
                             controller: _fullNameController,
                             decoration: const InputDecoration(
                               hintText: 'Ej: Juan Pérez Castellón',
-                              prefixIcon: Icon(Icons.person),
+                              prefixIcon: Icon(Icons.badge_outlined, color: Color(0xFF16A34A)),
                             ),
                             validator: (v) =>
                                 (v == null || v.trim().isEmpty) ? 'Ingresa tu nombre completo' : null,

@@ -15,13 +15,13 @@ export function useFormDraft<T extends Record<string, any>>({
   const [hasDraft, setHasDraft] = useState<boolean>(false);
   const [draftRestored, setDraftRestored] = useState<boolean>(false);
 
-  const storageKey = `agrostats_draft_${key}`;
+  const storageKey = `ganaderia_nic_draft_${key}`;
 
   // Verificar si existe un borrador guardado
   useEffect(() => {
     if (!enabled) return;
     try {
-      const saved = localStorage.getItem(storageKey);
+      const saved = localStorage.getItem(storageKey) || localStorage.getItem(`agrostats_draft_${key}`);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {

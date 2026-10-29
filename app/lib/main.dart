@@ -80,7 +80,15 @@ final GoRouter _router = GoRouter(
       builder: (context, state) => const AnimalRegistrationScreen(),
     ),
     GoRoute(
+      path: '/animal_registration',
+      builder: (context, state) => const AnimalRegistrationScreen(),
+    ),
+    GoRoute(
       path: '/milking',
+      builder: (context, state) => const MilkingRegistrationScreen(),
+    ),
+    GoRoute(
+      path: '/milking_registration',
       builder: (context, state) => const MilkingRegistrationScreen(),
     ),
     GoRoute(
@@ -92,11 +100,23 @@ final GoRouter _router = GoRouter(
       builder: (context, state) => const GanadoScreen(),
     ),
     GoRoute(
+      path: '/mi_ganado',
+      builder: (context, state) => const GanadoScreen(),
+    ),
+    GoRoute(
       path: '/logistics',
       builder: (context, state) => const LogisticsScreen(),
     ),
     GoRoute(
       path: '/weight_record',
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        final initialAnimalId = extra?['animalId'] as String?;
+        return WeightRecordScreen(initialAnimalId: initialAnimalId);
+      },
+    ),
+    GoRoute(
+      path: '/weight',
       builder: (context, state) {
         final extra = state.extra as Map<String, dynamic>?;
         final initialAnimalId = extra?['animalId'] as String?;
@@ -112,7 +132,7 @@ class AgroUxApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Agro-UX Cattle',
+      title: 'Ganadería NIC',
       theme: AppTheme.lightTheme,
       routerConfig: _router,
       debugShowCheckedModeBanner: false,

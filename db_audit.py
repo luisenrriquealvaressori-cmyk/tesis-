@@ -3,6 +3,8 @@ db_audit.py — Consultar tablas, columnas y conteos de registros en NeonDB (Pos
 """
 
 import subprocess, sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 # Asegurar psycopg2
 try:
@@ -87,7 +89,7 @@ try:
     tiene_historial = cur.fetchone()[0]
 
     if tiene_historial:
-        cur.execute('SELECT "MigrationId", "ProductVersion" FROM "__EFMigrationsHistory" ORDER BY "MigrationId";')
+        cur.execute('SELECT migration_id, product_version FROM "__EFMigrationsHistory" ORDER BY migration_id;')
         migraciones = cur.fetchall()
         print(bold("  📜 MIGRACIONES APLICADAS:"))
         for m_id, m_ver in migraciones:

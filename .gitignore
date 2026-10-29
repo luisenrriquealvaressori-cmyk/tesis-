@@ -29,3 +29,18 @@ build/
 # Temporary / OS
 .DS_Store
 Thumbs.db
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*.pfx
+
+# Legacy / Alternative projects
+WEB Ganadero/
+__pycache__/
+*.pyc
+API/API/appsettings.Development.json
+
