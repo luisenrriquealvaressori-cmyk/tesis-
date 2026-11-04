@@ -37,9 +37,40 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
               auth.usuarioId != null &&
               auth.token != null)
             CupertinoActionSheetAction(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.pop(ctx);
-                syncProvider.syncFullBidirectional(auth.usuarioId!, auth.token!);
+                if (auth.token!.startsWith('local_token')) {
+                  final okAuth = await auth.ensureServerAuthenticated();
+                  if (!okAuth ||
+                      auth.usuarioId == null ||
+                      auth.token == null ||
+                      auth.token!.startsWith('local_token')) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(auth.lastError ??
+                              'No se pudo validar tu cuenta en el servidor.'),
+                          backgroundColor: IosTheme.systemRed,
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                }
+                final ok = await syncProvider.syncFullBidirectional(
+                    auth.usuarioId!, auth.token!);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(ok
+                          ? '✔ Sincronización completada exitosamente.'
+                          : (syncProvider.lastError ??
+                              'Error al sincronizar con el servidor.')),
+                      backgroundColor:
+                          ok ? IosTheme.systemGreen : IosTheme.systemRed,
+                    ),
+                  );
+                }
               },
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,

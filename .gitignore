@@ -25,6 +25,7 @@ dist/
 .fvm/
 .pub-cache/
 build/
+*.apk
 
 # Temporary / OS
 .DS_Store

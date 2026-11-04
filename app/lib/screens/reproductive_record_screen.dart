@@ -195,6 +195,11 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
       initialDate: _fechaEvento,
       firstDate: DateTime(2000),
       lastDate: DateTime.now(),
+      locale: const Locale('es', 'ES'),
+      fieldHintText: 'dd/mm/aaaa',
+      fieldLabelText: 'Fecha del evento (dd/mm/aaaa)',
+      errorFormatText: 'Usa el formato dd/mm/aaaa (ej: 20/05/2022)',
+      errorInvalidText: 'Fecha fuera del rango permitido',
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(

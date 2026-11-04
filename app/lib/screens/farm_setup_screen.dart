@@ -246,10 +246,15 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
         );
 
         if (!registered) {
-          await authProvider.setLocalSession(
-            nombre: _fullNameController.text.trim(),
-            telefono: _phoneController.text.trim(),
-          );
+          if (mounted) {
+            AppNotificationService.error(
+              context,
+              'No se pudo registrar la cuenta',
+              subtitle: authProvider.lastError ??
+                  'Verifica tus datos o inicia sesión si ya tienes cuenta.',
+            );
+          }
+          return;
         }
       }
 

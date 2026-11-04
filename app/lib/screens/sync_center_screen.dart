@@ -307,18 +307,30 @@ class SyncCenterScreen extends StatelessWidget {
                 onPressed: () async {
                   final authProvider =
                       Provider.of<AuthProvider>(context, listen: false);
-                  final userId = authProvider.usuarioId;
-                  final token = authProvider.token;
 
-                  if (userId == null || token == null || token.startsWith('local_token')) {
-                    AppNotificationService.warning(
-                      context,
-                      'Sesión no sincronizada',
-                      subtitle:
-                          'Debes iniciar sesión con una cuenta registrada en el servidor para sincronizar datos.',
-                    );
-                    return;
+                  if (authProvider.usuarioId == null ||
+                      authProvider.token == null ||
+                      authProvider.token!.startsWith('local_token')) {
+                    final upgraded =
+                        await authProvider.ensureServerAuthenticated();
+                    if (!upgraded ||
+                        authProvider.usuarioId == null ||
+                        authProvider.token == null ||
+                        authProvider.token!.startsWith('local_token')) {
+                      if (context.mounted) {
+                        AppNotificationService.warning(
+                          context,
+                          'Sesión pendiente de validación',
+                          subtitle: authProvider.lastError ??
+                              'Verifica tu conexión a internet para activar tu cuenta en el servidor.',
+                        );
+                      }
+                      return;
+                    }
                   }
+
+                  final userId = authProvider.usuarioId!;
+                  final token = authProvider.token!;
 
                   final ok = await sync.syncFullBidirectional(userId, token);
                   if (context.mounted) {

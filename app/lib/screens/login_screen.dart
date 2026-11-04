@@ -278,7 +278,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 24),
                     Text(
-                      'Ganadería NIC · v1.0',
+                      'Ganadería NIC · v2.0',
                       style: IosTheme.footnote.copyWith(
                         color: Colors.white.withValues(alpha: 0.7),
                       ),

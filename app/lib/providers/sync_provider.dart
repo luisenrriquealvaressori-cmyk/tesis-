@@ -166,7 +166,7 @@ class SyncProvider extends ChangeNotifier {
             },
             body: jsonEncode(payload),
           )
-          .timeout(const Duration(seconds: 30)));
+          .timeout(const Duration(seconds: 60)));
 
       if (response.statusCode == 200) {
         // 4. Marcar todos los registros como sincronizados en SQLite
@@ -196,11 +196,27 @@ class SyncProvider extends ChangeNotifier {
 
         await refreshPendingCount();
         return true;
+      } else if (response.statusCode == 401) {
+        _lastError =
+            'Sesión expirada o no autorizada (401). Cierra sesión y vuelve a ingresar.';
+        _currentState = SyncState.pending;
+        notifyListeners();
+        return false;
       } else {
-        final body = jsonDecode(response.body);
-        final err = body['error'] ?? 'Error del servidor: ${response.statusCode}';
-        final detail = body['detail'] ?? body['message'] ?? '';
-        _lastError = detail.toString().trim().isNotEmpty ? '$err (${detail.toString().trim()})' : err;
+        String err = 'Error del servidor (${response.statusCode})';
+        String detail = '';
+        if (response.body.trim().isNotEmpty) {
+          try {
+            final body = jsonDecode(response.body);
+            if (body is Map) {
+              err = (body['error'] ?? err).toString();
+              detail = (body['detail'] ?? body['message'] ?? '').toString();
+            }
+          } catch (_) {
+            detail = response.body.trim();
+          }
+        }
+        _lastError = detail.trim().isNotEmpty ? '$err (${detail.trim()})' : err;
         _currentState = SyncState.pending;
         notifyListeners();
         return false;

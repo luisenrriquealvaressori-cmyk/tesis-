@@ -187,15 +187,97 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
   Future<void> _pickFechaNacimiento() async {
     final date = await showDatePicker(
       context: context,
-      initialDate: DateTime.now().subtract(const Duration(days: 365)),
+      initialDate: _fechaNacimiento ?? DateTime.now().subtract(const Duration(days: 365)),
       firstDate: DateTime(2000),
       lastDate: DateTime.now(),
-      locale: const Locale('es', 'NI'),
+      locale: const Locale('es', 'ES'),
       helpText: 'Selecciona fecha de nacimiento',
       cancelText: 'Cancelar',
       confirmText: 'Confirmar',
+      fieldHintText: 'dd/mm/aaaa',
+      fieldLabelText: 'Fecha de nacimiento (dd/mm/aaaa)',
+      errorFormatText: 'Usa el formato dd/mm/aaaa (ej: 20/05/2022)',
+      errorInvalidText: 'Fecha fuera del rango permitido (2000 - hoy)',
     );
     if (date != null) setState(() => _fechaNacimiento = date);
+  }
+
+  Future<void> _ingresarFechaManual() async {
+    final ctrl = TextEditingController(
+      text: _fechaNacimiento != null
+          ? '${_fechaNacimiento!.day.toString().padLeft(2, '0')}/${_fechaNacimiento!.month.toString().padLeft(2, '0')}/${_fechaNacimiento!.year}'
+          : '',
+    );
+    String? errorMsg;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Escribir Fecha de Nacimiento'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Ingresa el día, mes y año en formato dd/mm/aaaa:',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                keyboardType: TextInputType.datetime,
+                decoration: InputDecoration(
+                  hintText: 'Ej: 20/05/2022',
+                  prefixIcon: const Icon(Icons.edit_calendar),
+                  errorText: errorMsg,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final raw = ctrl.text.trim();
+                final parts = raw.split(RegExp(r'[/\-\.]'));
+                if (parts.length == 3) {
+                  final d = int.tryParse(parts[0]);
+                  final m = int.tryParse(parts[1]);
+                  final y = int.tryParse(parts[2]);
+                  if (d != null &&
+                      m != null &&
+                      y != null &&
+                      y >= 2000 &&
+                      y <= DateTime.now().year &&
+                      m >= 1 &&
+                      m <= 12 &&
+                      d >= 1 &&
+                      d <= 31) {
+                    final parsed = DateTime(y, m, d);
+                    if (parsed.month == m &&
+                        parsed.day == d &&
+                        !parsed.isAfter(DateTime.now())) {
+                      setState(() => _fechaNacimiento = parsed);
+                      Navigator.of(ctx).pop();
+                      return;
+                    }
+                  }
+                }
+                setDialogState(() {
+                  errorMsg = 'Formato inválido. Usa dd/mm/aaaa (ej: 20/05/2022)';
+                });
+              },
+              child: const Text('Aceptar'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _saveAnimal() async {
@@ -475,7 +557,32 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                           ],
                         ),
                         const SizedBox(height: 16),
-                        _buildLabel('Fecha de Nacimiento *'),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildLabel('Fecha de Nacimiento *'),
+                            InkWell(
+                              onTap: _ingresarFechaManual,
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFDCFCE7),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: const Color(0xFF16A34A).withValues(alpha: 0.3)),
+                                ),
+                                child: const Row(
+                                  children: [
+                                    Icon(Icons.keyboard_alt_outlined, size: 13, color: Color(0xFF15803D)),
+                                    SizedBox(width: 4),
+                                    Text('Escribir dd/mm/aaaa',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF15803D))),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 8),
                         InkWell(
                           onTap: _pickFechaNacimiento,

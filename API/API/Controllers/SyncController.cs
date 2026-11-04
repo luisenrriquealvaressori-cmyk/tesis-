@@ -56,7 +56,19 @@ namespace API.Controllers
                     .Select(e => new EnfermedadCatalogDto { Id = e.Id, Nombre = e.Nombre, Descripcion = e.Descripcion, NotificacionObligatoria = e.NotificacionObligatoria })
                     .ToListAsync(),
                 Sintomas = await _context.Sintomas.AsNoTracking()
-                    .Select(s => new SintomaCatalogDto { Id = s.Id, Nombre = s.Nombre })
+                    .Select(s => new SintomaCatalogDto
+                    {
+                        Id = s.Id,
+                        Nombre = s.Nombre,
+                        EnfermedadId = _context.EnfermedadSintomas
+                            .Where(es => es.SintomaId == s.Id)
+                            .Count() == 1
+                            ? _context.EnfermedadSintomas
+                                .Where(es => es.SintomaId == s.Id)
+                                .Select(es => (Guid?)es.EnfermedadId)
+                                .FirstOrDefault()
+                            : null
+                    })
                     .ToListAsync(),
                 Medicamentos = await _context.Medicamentos.AsNoTracking()
                     .Select(m => new MedicamentoCatalogDto { Id = m.Id, NombreComercial = m.NombreComercial, PrincipioActivo = m.PrincipioActivo, ViaAdministracion = m.ViaAdministracion, DiasRetiroLeche = m.DiasRetiroLeche })
@@ -265,18 +277,25 @@ namespace API.Controllers
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
+                // Catálogos válidos para sanear referencias en caso de catálogos offline base
+                var validMunicipioIds = await _context.Municipios.AsNoTracking().Select(m => m.Id).ToHashSetAsync();
+                var defaultMunicipioId = validMunicipioIds.FirstOrDefault();
+                var validRazaIds = await _context.Razas.AsNoTracking().Select(r => r.Id).ToHashSetAsync();
+                var defaultRazaId = validRazaIds.FirstOrDefault();
+
                 // 1. FINCAS
                 var existingFincas = await _context.Fincas.IgnoreQueryFilters().Where(f => fincasIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id);
 
                 foreach (var fDto in request.FincasNuevas)
                 {
+                    var safeMunicipioId = validMunicipioIds.Contains(fDto.MunicipioId) ? fDto.MunicipioId : defaultMunicipioId;
                     if (!existingFincas.TryGetValue(fDto.Id, out var existing))
                     {
                         _context.Fincas.Add(new Finca
                         {
                             Id = fDto.Id,
                             UsuarioAppId = usuarioIdJwt,
-                            MunicipioId = fDto.MunicipioId,
+                            MunicipioId = safeMunicipioId,
                             Nombre = fDto.Nombre,
                             Comarca = fDto.Comarca,
                             Latitud = fDto.Lat,
@@ -322,13 +341,14 @@ namespace API.Controllers
 
                 foreach (var aDto in request.AnimalesNuevos)
                 {
+                    var safeRazaId = validRazaIds.Contains(aDto.RazaId) ? aDto.RazaId : defaultRazaId;
                     if (!existingAnimales.TryGetValue(aDto.Id, out var existing))
                     {
                         _context.Animales.Add(new Animal
                         {
                             Id = aDto.Id,
                             FincaId = aDto.FincaId,
-                            RazaId = aDto.RazaId,
+                            RazaId = safeRazaId,
                             Identificacion = aDto.Identificacion,
                             Sexo = aDto.Sexo,
                             FechaNacimiento = aDto.FechaNacimiento,
@@ -342,7 +362,7 @@ namespace API.Controllers
                         {
                             return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar ganado ajeno." });
                         }
-                        existing.RazaId = aDto.RazaId;
+                        existing.RazaId = safeRazaId;
                         existing.Identificacion = aDto.Identificacion;
                         existing.Sexo = aDto.Sexo;
                         existing.FechaNacimiento = aDto.FechaNacimiento;
