@@ -1,0 +1,453 @@
+@page
+@model WEB.Pages.Farms.DetailsModel
+@{
+    ViewData["Title"] = $"Ficha Técnica: {Model.Finca?.Nombre}";
+}
+
+@section Styles {
+    @if (Model.Finca != null && Model.Finca.Latitud != 0 && Model.Finca.Longitud != 0)
+    {
+        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    }
+}
+
+<div class="space-y-6">
+    <!-- Header & Farm Overview Card -->
+    <div class="page-header-exec">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+                <a asp-page="/Farms/Index" class="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-emerald-700 mb-2 transition">
+                    <span class="material-symbols-outlined text-sm">arrow_back</span>
+                    <span>Volver al Padrón de Fincas</span>
+                </a>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="text-2xl sm:text-3xl font-black text-blue-950 tracking-tight">@Model.Finca?.Nombre</h1>
+                    @if (Model.AlertasMedicas.Any())
+                    {
+                        <span class="metric-delta delta-danger">
+                            @Model.AlertasMedicas.Count en Retiro Médico
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="metric-delta delta-up">
+                            Inocuidad Conforme
+                        </span>
+                    }
+                </div>
+                <p class="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-3">
+                    <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs text-slate-400">person</span> Propietario: <strong>@(Model.Finca?.UsuarioApp?.Nombre ?? "N/D")</strong></span>
+                    <span>•</span>
+                    <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs text-emerald-600">location_on</span> Municipio: <strong>@(Model.Finca?.Municipio?.Nombre ?? "Chinandega")</strong></span>
+                    <span>•</span>
+                    <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs text-slate-400">call</span> Teléfono: <strong class="font-mono">@(Model.Finca?.UsuarioApp?.Telefono ?? "N/D")</strong></span>
+                </p>
+            </div>
+
+            <!-- Mini Quick Actions -->
+            <div class="flex items-center gap-2">
+                @if (Model.Finca != null && Model.Finca.Latitud != 0 && Model.Finca.Longitud != 0)
+                {
+                    <a href="https://www.google.com/maps?q=@Model.Finca.Latitud.ToString(System.Globalization.CultureInfo.InvariantCulture),@Model.Finca.Longitud.ToString(System.Globalization.CultureInfo.InvariantCulture)" target="_blank" rel="noopener noreferrer" class="btn-exec-ghost">
+                        <span class="material-symbols-outlined text-sm text-blue-700">map</span>
+                        <span>Abrir GPS</span>
+                    </a>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- 4 Biometric & Zootecnic Distribution Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="kpi-card">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-400 uppercase">Censo Pecuario</span>
+                <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs">
+                    <span class="material-symbols-outlined text-base">agriculture</span>
+                </span>
+            </div>
+            <div class="mt-2">
+                <h3 class="text-2xl font-black text-slate-900">@Model.TotalAnimales <span class="text-xs text-slate-500 font-bold">Cabezas</span></h3>
+                <p class="text-xs text-slate-600 mt-0.5">Vacas: <strong>@Model.TotalVacas</strong> | Toros: <strong>@Model.TotalToros</strong></p>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-blue-800 uppercase">Carga Zootécnica</span>
+                <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 flex items-center justify-center font-bold text-xs">
+                    <span class="material-symbols-outlined text-sm">balance</span>
+                </span>
+            </div>
+            <div class="mt-2">
+                <h3 class="text-2xl font-extrabold text-blue-950 num-mono">@Model.TotalUGM <span class="text-xs text-slate-500 font-bold">UGM</span></h3>
+                <p class="text-xs text-slate-600 mt-0.5">Estándar internacional FAO/IICA</p>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-amber-700 uppercase">Novillos y Vaquillas</span>
+                <span class="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-xs">
+                    <span class="material-symbols-outlined text-base">trending_up</span>
+                </span>
+            </div>
+            <div class="mt-2">
+                <h3 class="text-2xl font-black text-amber-600">@Model.TotalNovillos <span class="text-xs text-slate-500 font-bold">Cabezas</span></h3>
+                <p class="text-xs text-slate-600 mt-0.5">Categoría 12 a 24 meses (0.7 UGM)</p>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-blue-700 uppercase">Crías y Terneros</span>
+                <span class="w-8 h-8 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center font-bold text-xs">
+                    <span class="material-symbols-outlined text-base">monitoring</span>
+                </span>
+            </div>
+            <div class="mt-2">
+                <h3 class="text-2xl font-black text-blue-600">@Model.TotalTerneros <span class="text-xs text-slate-500 font-bold">Terneros</span></h3>
+                <p class="text-xs text-slate-600 mt-0.5">Menores a 12 meses (0.4 UGM)</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Active Health Withdrawal Banner if Applicable -->
+    @if (Model.AlertasMedicas.Any())
+    {
+        <div class="p-5 rounded-2xl bg-rose-50 border border-rose-200">
+            <h4 class="text-xs font-black text-rose-950 uppercase tracking-wider flex items-center gap-1.5 mb-2">
+                <span class="material-symbols-outlined text-rose-600 text-base">warning</span>
+                Animales de esta Finca en Retiro Sanitario Activo
+            </h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                @foreach (var al in Model.AlertasMedicas)
+                {
+                    <div class="bg-white p-3 rounded-xl border border-rose-200 text-xs flex justify-between items-center">
+                        <div>
+                            <strong class="text-slate-900 block">Arete: @al.Arete</strong>
+                            <span class="text-slate-500 text-[11px]">@al.Medicamento (@al.Enfermedad)</span>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-md font-black bg-rose-100 text-rose-800 text-[11px]">
+                            @al.DiasRestantes d. restantes
+                        </span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Farm Analytics Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 glass-card p-6">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-emerald-700 text-lg">water_drop</span>
+                        Acopio Lechero Diario (Últimos 30 Días)
+                    </h3>
+                    <p class="text-[11px] text-slate-500">Clasificación automática entre leche comercializable (Apta) y descarte por retiro.</p>
+                </div>
+                <div class="seg-control" role="group" aria-label="Unidad de producción lechera">
+                    <button type="button" class="seg-btn active" data-farm-milk-unit="L" onclick="setFarmMilkUnit('L')">Litros (L)</button>
+                    <button type="button" class="seg-btn" data-farm-milk-unit="KG" onclick="setFarmMilkUnit('KG')">Masa (Kg)</button>
+                    <button type="button" class="seg-btn" data-farm-milk-unit="USD" onclick="setFarmMilkUnit('USD')">Valor ($ USD)</button>
+                </div>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="farmMilkChart" role="img" aria-label="Producción diaria de leche apta versus descarte en los últimos 30 días"></canvas>
+            </div>
+        </div>
+
+        <div class="glass-card p-6 flex flex-col justify-between">
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <div>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-blue-700 text-lg">donut_large</span>
+                        Composición del Hato
+                    </h3>
+                    <p class="text-[11px] text-slate-500">Distribución zootécnica o racial.</p>
+                </div>
+                <div class="seg-control" role="group" aria-label="Agrupación de composición">
+                    <button type="button" class="seg-btn active" data-farm-comp="cat" onclick="setFarmCompMode('cat')">Categorías</button>
+                    <button type="button" class="seg-btn" data-farm-comp="raza" onclick="setFarmCompMode('raza')">Razas</button>
+                </div>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="farmCompositionChart" role="img" aria-label="Composición del hato bovino de la finca"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dual Matrices: Animal Inventory & Milking History -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Farm Livestock Matrix (2 cols) -->
+        <div class="lg:col-span-2 glass-card p-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-emerald-600">format_list_bulleted</span>
+                        Inventario Bovino de la Finca
+                    </h3>
+                    <p class="text-xs text-slate-500">Semovientes registrados en esta unidad productiva.</p>
+                </div>
+                <div class="relative w-full sm:w-56">
+                    <span class="material-symbols-outlined absolute left-3 top-2 text-slate-400 text-base">search</span>
+                    <input type="text" id="farm-animal-search" aria-label="Filtrar animales de esta finca" oninput="filterFarmAnimals()" placeholder="Buscar arete, raza o salud..."
+                           class="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 font-medium" />
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table id="farm-animals-table" class="data-table-pro">
+                    <thead>
+                        <tr>
+                            <th>Arete</th>
+                            <th>Raza / Sexo</th>
+                            <th class="num">Edad</th>
+                            <th class="num">Carga (UGM)</th>
+                            <th>Salud</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (!Model.AnimalesLista.Any())
+                        {
+                            <tr><td colspan="5" class="text-center py-6 text-slate-400">No hay animales registrados en esta finca.</td></tr>
+                        }
+                        @foreach (var a in Model.AnimalesLista)
+                        {
+                            <tr class="farm-animal-row">
+                                <td>
+                                    <a asp-page="/Traceability/Details" asp-route-id="@a.Id"
+                                       class="font-extrabold text-slate-900 hover:text-emerald-700 hover:underline inline-flex items-center gap-1">
+                                        <span>@a.Identificacion</span>
+                                        <span class="material-symbols-outlined text-xs text-slate-400">qr_code_2</span>
+                                    </a>
+                                </td>
+                                <td>
+                                    <span class="font-bold text-slate-700">@a.Raza</span>
+                                    <span class="text-[11px] font-semibold @(a.Sexo == "Hembra" ? "text-emerald-700" : "text-blue-700")">(@a.Sexo)</span>
+                                </td>
+                                <td class="num num-mono">@a.EdadMeses meses</td>
+                                <td class="num font-bold text-blue-800 num-mono">@a.UGM UGM</td>
+                                <td>
+                                    @if (a.EstadoSalud == "Sana")
+                                    {
+                                        <span class="badge-sana px-2 py-0.5 rounded-full text-[11px] font-bold">Sana</span>
+                                    }
+                                    else if (a.EstadoSalud == "Enferma")
+                                    {
+                                        <span class="badge-enferma px-2 py-0.5 rounded-full text-[11px] font-bold">Enferma</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge-tratamiento px-2 py-0.5 rounded-full text-[11px] font-bold">Tratamiento</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Milking History & Map (1 col) -->
+        <div class="space-y-6">
+            <!-- Satellite Location Card -->
+            @if (Model.Finca != null && Model.Finca.Latitud != 0 && Model.Finca.Longitud != 0)
+            {
+                <div class="glass-card p-4">
+                    <h4 class="text-xs font-black text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-emerald-600 text-base">location_on</span>
+                        Coordenadas Satelitales
+                    </h4>
+                    <div id="farm-mini-map" class="h-44 rounded-xl border border-slate-200 overflow-hidden z-10"></div>
+                    <div class="flex justify-between text-[11px] text-slate-500 font-mono mt-2">
+                        <span>Lat: @Model.Finca.Latitud.ToString(System.Globalization.CultureInfo.InvariantCulture)</span>
+                        <span>Lng: @Model.Finca.Longitud.ToString(System.Globalization.CultureInfo.InvariantCulture)</span>
+                    </div>
+                </div>
+            }
+
+            <!-- Recent Milking Records -->
+            <div class="glass-card p-5">
+                <h4 class="text-xs font-black text-slate-800 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-blue-600 text-base">water_drop</span>
+                    Últimos Ordeños Registrados
+                </h4>
+
+                <div class="space-y-2">
+                    @if (!Model.HistorialProduccion.Any())
+                    {
+                        <p class="text-xs text-slate-400 text-center py-4">Sin registros de ordeño recientes.</p>
+                    }
+                    @foreach (var p in Model.HistorialProduccion.Take(6))
+                    {
+                        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between text-xs">
+                            <div>
+                                <span class="font-extrabold text-slate-900 block">Arete: @p.Arete</span>
+                                <span class="text-[10px] text-slate-400">@p.Fecha.ToString("dd/MM/yyyy") • @p.Jornada</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="font-extrabold text-emerald-700 block">@p.Litros L</span>
+                                <span class="text-[10px] text-slate-500">@p.Kg Kg</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+    <script src="~/js/charts-theme.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            const GC = window.GanaderiaCharts;
+            const P = GC ? GC.PALETTE : { blue: '#294e70', green: '#3c7359', amber: '#996b2b', crimson: '#9e414d', teal: '#3d6974' };
+
+            const labels30d = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Leche30dLabels));
+            const apta30d = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Leche30dAptaLitros));
+            const descarte30d = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Leche30dDescarteLitros));
+            const catLabels = ['Vacas', 'Toros', 'Novillos/Vaq.', 'Terneros'];
+            const catCounts = [@Model.TotalVacas, @Model.TotalToros, @Model.TotalNovillos, @Model.TotalTerneros];
+            const razaLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.RazasLabels));
+            const razaCounts = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.RazasCounts));
+
+            let milkUnit = 'L';
+            let compMode = 'cat';
+
+            window.filterFarmAnimals = function () {
+                const q = (document.getElementById('farm-animal-search')?.value || '').toLowerCase().trim();
+                document.querySelectorAll('#farm-animals-table tbody tr.farm-animal-row').forEach(r => {
+                    r.style.display = (!q || r.innerText.toLowerCase().includes(q)) ? '' : 'none';
+                });
+            };
+
+            window.setFarmMilkUnit = function (unit) {
+                milkUnit = unit;
+                document.querySelectorAll('[data-farm-milk-unit]').forEach(b => {
+                    b.classList.toggle('active', b.dataset.farmMilkUnit === unit);
+                });
+                renderFarmMilkChart();
+            };
+
+            window.setFarmCompMode = function (mode) {
+                compMode = mode;
+                document.querySelectorAll('[data-farm-comp]').forEach(b => {
+                    b.classList.toggle('active', b.dataset.farmComp === mode);
+                });
+                renderFarmCompChart();
+            };
+
+            function renderFarmMilkChart() {
+                if (typeof Chart === 'undefined' || !GC) return;
+                const factor = milkUnit === 'KG' ? 1.03 : (milkUnit === 'USD' ? 0.45 : 1);
+                const suf = milkUnit === 'KG' ? ' Kg' : (milkUnit === 'USD' ? ' USD' : ' L');
+                GC.render('farmMilkChart', {
+                    type: 'bar',
+                    data: {
+                        labels: labels30d,
+                        datasets: [
+                            {
+                                label: `Leche Apta (${milkUnit})`,
+                                data: apta30d.map(v => Number((Number(v) * factor).toFixed(2))),
+                                backgroundColor: 'rgba(60, 115, 89, 0.85)',
+                                borderRadius: 4
+                            },
+                            {
+                                label: `Descarte Retiro (${milkUnit})`,
+                                data: descarte30d.map(v => Number((Number(v) * factor).toFixed(2))),
+                                backgroundColor: 'rgba(158, 65, 77, 0.80)',
+                                borderRadius: 4
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            emptyText: 'Sin ordeños en los últimos 30 días',
+                            tooltip: {
+                                callbacks: { label: c => `${c.dataset.label}: ${Number(c.raw).toFixed(1)}${suf}` }
+                            }
+                        },
+                        scales: {
+                            x: { stacked: true, grid: { display: false }, ticks: { maxTicksLimit: 10, font: { size: 10 } } },
+                            y: { stacked: true, beginAtZero: true, grid: { color: '#f1f5f9' } }
+                        }
+                    }
+                });
+            }
+
+            function renderFarmCompChart() {
+                if (typeof Chart === 'undefined' || !GC) return;
+                const isCat = compMode === 'cat';
+                GC.render('farmCompositionChart', {
+                    type: 'doughnut',
+                    data: {
+                        labels: isCat ? catLabels : razaLabels,
+                        datasets: [{
+                            data: isCat ? catCounts : razaCounts,
+                            backgroundColor: isCat ? [P.green, P.blue, P.amber, P.teal] : GC.SERIES_COLORS,
+                            borderColor: '#ffffff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '62%',
+                        plugins: { emptyText: 'Sin inventario registrado en esta finca' }
+                    }
+                });
+            }
+
+            renderFarmMilkChart();
+            renderFarmCompChart();
+        })();
+    </script>
+    @if (Model.Finca != null && Model.Finca.Latitud != 0 && Model.Finca.Longitud != 0)
+    {
+        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+        <script>
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof L === 'undefined') return;
+                const lat = @Model.Finca.Latitud.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                const lng = @Model.Finca.Longitud.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                const map = L.map('farm-mini-map', { zoomControl: false }).setView([lat, lng], 12);
+
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                    maxZoom: 19,
+                    subdomains: 'abcd'
+                }).addTo(map);
+
+                const muniNombre = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Finca.Municipio?.Nombre ?? "Chinandega"));
+                fetch('/chinandega_admin.geojson')
+                    .then(r => r.json())
+                    .then(gj => {
+                        const target = String(muniNombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                        const match = (gj.features || []).filter(f =>
+                            f.properties && f.properties.admin_level === 6 &&
+                            String(f.properties.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() === target);
+                        if (match.length > 0) {
+                            L.geoJSON({ type: 'FeatureCollection', features: match }, {
+                                style: { color: '#294e70', weight: 2, fillColor: '#4e8a6e', fillOpacity: 0.16 }
+                            }).addTo(map);
+                        }
+                    })
+                    .catch(() => {});
+
+                const fincaNombre = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Finca.Nombre));
+                const popupNode = document.createElement('strong');
+                popupNode.textContent = fincaNombre;
+
+                L.marker([lat, lng]).addTo(map)
+                    .bindPopup(popupNode)
+                    .openPopup();
+            });
+        </script>
+    }
+}

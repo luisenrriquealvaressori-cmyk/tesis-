@@ -1,0 +1,2652 @@
+@page
+@model WEB.Pages.IndexModel
+@using System.Globalization
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Torre de Control Pecuaria · Chinandega";
+    var ahoraNic = API.Services.ZootecniaHelper.AhoraNicaragua();
+    var jsonOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    var payloadJson = JsonSerializer.Serialize(Model.AnalyticsPayload, jsonOpts);
+    var alertasCriticasAltas = Model.AlertasPrioritarias.Where(a => a.Severidad == "CRITICA" || a.Severidad == "ALTA").ToList();
+}
+
+<div class="space-y-5">
+    <!-- ========================================================================= -->
+    <!-- BLOQUE 0: MEMBRETE FORMAL SOLO IMPRESIÓN / TESIS                          -->
+    <!-- ========================================================================= -->
+    <div class="print-only border-b-2 border-[#294e70] pb-4 mb-4">
+        <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <img src="~/images/logo_main.png" alt="Ganadería NIC" class="w-12 h-12 rounded-xl border border-slate-200 p-1 bg-white object-contain" />
+                <div>
+                    <p class="text-[10px] font-bold uppercase tracking-widest text-[#3c7359]">Ganadería NIC · Inteligencia Zootécnica</p>
+                    <h1 class="text-xl font-black text-[#1b3249]">Informe Ejecutivo Pecuario — Departamento de Chinandega (NI-CI)</h1>
+                </div>
+            </div>
+            <div class="text-right text-[11px] text-slate-600 num-mono">
+                <p><strong>Emisión:</strong> @ahoraNic.ToString("dd/MM/yyyy HH:mm") CST</p>
+                <p id="print-meta-filter">Filtro: Todos los municipios · Unidad: Litros (L)</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- BLOQUE 1: CABECERA EJECUTIVA + BARRA DE CONTROL GLOBAL UNIFICADA          -->
+    <!-- ========================================================================= -->
+    <header class="page-header-exec">
+        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                        <span class="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true"></span>
+                        Torre de Control · Chinandega (NI-CI)
+                    </span>
+                    <span class="text-[11px] text-slate-500 num-mono">Corte @ahoraNic.ToString("dd/MM/yyyy HH:mm") CST</span>
+                    <span id="active-filter-pill" class="hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-bold">
+                        <span class="material-symbols-outlined text-xs">filter_alt</span>
+                        <span id="active-filter-label"></span>
+                        <button type="button" onclick="resetGlobalMunicipio()" aria-label="Limpiar filtro de municipio" class="ml-0.5 rounded-full hover:bg-blue-200/60 p-0.5 transition">
+                            <span class="material-symbols-outlined text-xs">close</span>
+                        </button>
+                    </span>
+                </div>
+                <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight leading-tight">
+                    Panel Ejecutivo Pecuario
+                </h1>
+                <p class="text-xs text-slate-500 mt-0.5">
+                    Indicadores zootécnicos, sanitarios, reproductivos y territoriales en vivo. Todos los filtros sincronizan el panel completo.
+                </p>
+            </div>
+
+            <!-- Barra de Control Global Unificada -->
+            <div class="flex flex-wrap items-center gap-2 print:hidden">
+                <!-- Filtro Global de Municipio (13 oficiales) -->
+                <div class="relative">
+                    <select id="global-muni-filter" aria-label="Filtrar todo el panel por municipio" onchange="onGlobalFilterChange()"
+                            class="pl-3 pr-7 py-2 bg-[#f5f7f9] border border-[#dfe6ed] rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30">
+                        <option value="TODOS">Todos los Municipios (@Model.MunicipiosActivosCount/13 activos)</option>
+                        @foreach (var m in Model.EstadisticasMunicipios)
+                        {
+                            <option value="@m.Municipio">@m.Municipio @(m.TieneCobertura ? $"({m.TotalGanado} cab.)" : "(sin cobertura)")</option>
+                        }
+                    </select>
+                </div>
+
+                <!-- Filtro Global de Período -->
+                <select id="global-period-filter" aria-label="Filtrar gráficas por período" onchange="onGlobalFilterChange()"
+                        class="px-3 py-2 bg-[#f5f7f9] border border-[#dfe6ed] rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30">
+                    <option value="12">Últimos 12 meses</option>
+                    <option value="6">Últimos 6 meses</option>
+                    <option value="1">Últimos 30 días</option>
+                    <option value="ALL">Todo el histórico</option>
+                </select>
+
+                <!-- Segmented Control de Unidad Láctea -->
+                <div role="group" aria-label="Unidad de producción láctea" class="flex items-center gap-0.5 bg-[#f1f5f8] p-1 rounded-xl border border-[#dfe6ed] text-xs font-bold">
+                    <button type="button" id="btn-unit-l" aria-pressed="true" onclick="setDashboardUnit('L')" class="px-2.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition">L</button>
+                    <button type="button" id="btn-unit-kg" aria-pressed="false" onclick="setDashboardUnit('Kg')" class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition">Kg</button>
+                    <button type="button" id="btn-unit-usd" aria-pressed="false" onclick="setDashboardUnit('USD')" class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition">$ USD</button>
+                </div>
+
+                <a asp-page-handler="ExportWord" class="btn-exec-ghost" title="Exportar Reporte Ejecutivo a Microsoft Word (.docx)">
+                    <span class="material-symbols-outlined text-base text-blue-700">article</span>
+                    <span class="hidden sm:inline">Word</span>
+                </a>
+
+                <button type="button" onclick="exportMunicipiosCsv()" class="btn-exec-ghost" title="Exportar Matriz Municipal a CSV">
+                    <span class="material-symbols-outlined text-base text-emerald-700">table_view</span>
+                    <span class="hidden sm:inline">CSV</span>
+                </button>
+
+                <button type="button" onclick="window.print()" class="btn-exec-primary" title="Imprimir o guardar como PDF para tesis">
+                    <span class="material-symbols-outlined text-base">print</span>
+                    <span class="hidden sm:inline">Imprimir</span>
+                </button>
+
+                <a asp-page="/Reports/Index" class="btn-exec-ghost" title="Ir a Informes Oficiales SHA-256">
+                    <span class="material-symbols-outlined text-base">description</span>
+                    <span class="hidden md:inline">Informe</span>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================================================= -->
+    <!-- BLOQUE 2: BANDA DE 4 KPIS EJECUTIVOS DE ALTA PRECISIÓN (tabular-nums)     -->
+    <!-- ========================================================================= -->
+    <section aria-label="Indicadores clave de desempeño" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <!-- KPI 1: Producción Comercializable Hoy -->
+        <div class="kpi-card kpi-card-interactive cursor-pointer group" role="button" tabindex="0" onclick="openModal('modal-milk-matrix')">
+            <div class="flex items-start justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                    Producción Apta Hoy
+                    <span class="material-symbols-outlined text-xs text-slate-400 group-hover:text-blue-700 transition">arrow_outward</span>
+                </span>
+                <span id="kpi-prod-delta" class="metric-delta @(Model.VariacionVsProm7dPct == null ? "delta-neutral" : (Model.VariacionVsProm7dPct >= 0 ? "delta-up" : "delta-down"))">
+                    @if (Model.VariacionVsProm7dPct.HasValue)
+                    {
+                        <span>@(Model.VariacionVsProm7dPct >= 0 ? "+" : "")@Model.VariacionVsProm7dPct.Value.ToString("0.0")% vs 7d</span>
+                    }
+                    else
+                    {
+                        <span>Sin base 7d</span>
+                    }
+                </span>
+            </div>
+
+            <div class="my-2.5">
+                <div class="flex items-baseline gap-2">
+                    <span id="kpi-prod-val" class="text-[1.85rem] font-extrabold text-blue-950 num-mono leading-none">@Model.ProduccionHoyLitros.ToString("N1")</span>
+                    <span id="kpi-prod-unit" class="text-xs font-bold text-slate-500 uppercase">L</span>
+                </div>
+                <p id="kpi-prod-sub" class="text-xs text-slate-600 mt-1.5 num-mono">
+                    @Model.PromedioLitrosVaca7d.ToString("0.0") L/vaca (7d) · Prom: @Model.PromedioDiario7dLitros.ToString("N1") L/d
+                </p>
+            </div>
+
+            <div class="pt-2.5 border-t border-slate-100">
+                <div class="flex justify-between text-[11px] font-semibold text-slate-500 mb-1">
+                    <span>Meta regional (@Model.MetaRendimientoLitros.ToString("0.0") L/vaca)</span>
+                    <span id="kpi-prod-meta-pct" class="num-mono font-bold text-emerald-700">@Model.CumplimientoMetaPct.ToString("0.0")%</span>
+                </div>
+                <div class="progress-bar-container">
+                    <div id="kpi-prod-meta-bar" class="progress-bar-fill bg-emerald-600" style="width: @Math.Min(100, Model.CumplimientoMetaPct).ToString("0.#", CultureInfo.InvariantCulture)%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- KPI 2: Censo Bovino & Estructura -->
+        <div class="kpi-card kpi-card-interactive cursor-pointer group" role="button" tabindex="0" onclick="openModal('modal-censo-matrix')">
+            <div class="flex items-start justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                    Censo &amp; Estructura
+                    <span class="material-symbols-outlined text-xs text-slate-400 group-hover:text-blue-700 transition">arrow_outward</span>
+                </span>
+                <span id="kpi-censo-pill" class="metric-delta delta-neutral">
+                    @Model.TotalFincas fincas · @Model.GanaderosConFinca prod.
+                </span>
+            </div>
+
+            <div class="my-2.5">
+                <div class="flex items-baseline gap-2">
+                    <span id="kpi-censo-val" class="text-[1.85rem] font-extrabold text-blue-950 num-mono leading-none">@Model.TotalAnimales.ToString("N0")</span>
+                    <span class="text-xs font-bold text-slate-500 uppercase">Cabezas</span>
+                </div>
+                <p id="kpi-censo-sub" class="text-xs text-slate-600 mt-1.5 num-mono">
+                    Vaca:Toro @(Model.ProporcionVacaToro.HasValue ? $"{Model.ProporcionVacaToro.Value:0.0}:1" : "N/D") · Reemplazo @Model.TasaReemplazoPct.ToString("0.0")%
+                </p>
+            </div>
+
+            <div class="pt-2.5 border-t border-slate-100">
+                <div class="flex justify-between text-[11px] font-semibold mb-1 num-mono">
+                    <span id="kpi-censo-hembras" class="text-emerald-700">Hembras @Model.PctHembras.ToString("0.0")%</span>
+                    <span id="kpi-censo-machos" class="text-blue-700">Machos @Model.PctMachos.ToString("0.0")%</span>
+                </div>
+                <div class="w-full h-1.5 rounded-full overflow-hidden bg-blue-100 flex">
+                    <div id="kpi-censo-bar-h" class="h-full bg-emerald-600 transition-all duration-300" style="width: @Model.PctHembras.ToString("0.#", CultureInfo.InvariantCulture)%"></div>
+                    <div id="kpi-censo-bar-m" class="h-full bg-blue-600 transition-all duration-300" style="width: @Model.PctMachos.ToString("0.#", CultureInfo.InvariantCulture)%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- KPI 3: Carga Zootécnica UGM & Pasturas -->
+        <div class="kpi-card kpi-card-interactive cursor-pointer group" role="button" tabindex="0" onclick="openModal('modal-ugm-matrix')">
+            <div class="flex items-start justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                    Carga UGM &amp; Pasturas
+                    <span class="material-symbols-outlined text-xs text-slate-400 group-hover:text-blue-700 transition">arrow_outward</span>
+                </span>
+                <span id="kpi-ugm-pill" class="metric-delta @(Model.PresionForrajeraPct.HasValue ? (Model.PresionForrajeraPct.Value > 105 ? "delta-danger" : (Model.PresionForrajeraPct.Value > 95 ? "delta-warn" : "delta-up")) : "delta-neutral")">
+                    @(Model.PresionForrajeraPct.HasValue ? $"Presión {Model.PresionForrajeraPct.Value:0.0}%" : "Estándar FAO/IICA")
+                </span>
+            </div>
+
+            <div class="my-2.5">
+                <div class="flex items-baseline gap-2">
+                    <span id="kpi-ugm-val" class="text-[1.85rem] font-extrabold text-blue-950 num-mono leading-none">@Model.TotalUGM.ToString("N1")</span>
+                    <span class="text-xs font-bold text-slate-500 uppercase">UGM</span>
+                </div>
+                <p id="kpi-ugm-sub" class="text-xs text-slate-600 mt-1.5 num-mono">
+                    @if (Model.CargaAnimalRealUgmMz.HasValue)
+                    {
+                        <span>@Model.CargaAnimalRealUgmMz.Value.ToString("0.00") UGM/mz (@Model.CargaAnimalRealUgmHa?.ToString("0.00")/ha)</span>
+                    }
+                    else
+                    {
+                        <span>@Model.PromedioUgmPorFinca.ToString("N1") UGM/finca · Sin potreros</span>
+                    }
+                </p>
+            </div>
+
+            <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 num-mono">
+                <span id="kpi-ugm-foot-left">@Model.AreaTotalManzanas.ToString("N1") mz (@Model.AreaTotalHectareas.ToString("N1") ha)</span>
+                <span id="kpi-ugm-foot-right" class="font-bold text-blue-800">@Model.PotrerosListos listos / @Model.PotrerosOcupados ocup.</span>
+            </div>
+        </div>
+
+        <!-- KPI 4: Inocuidad Láctea & Bioseguridad -->
+        <div class="kpi-card kpi-card-interactive cursor-pointer group" role="button" tabindex="0" onclick="openModal('modal-health-matrix')">
+            <div class="flex items-start justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                    Inocuidad &amp; Sanidad
+                    <span class="material-symbols-outlined text-xs text-slate-400 group-hover:text-blue-700 transition">arrow_outward</span>
+                </span>
+                <span id="kpi-inoc-pill" class="metric-delta @(Model.CasosNotifObligatoria30d > 0 || Model.RetirosHembrasProdCount > 0 ? "delta-danger" : "delta-up")">
+                    @if (Model.CasosNotifObligatoria30d > 0)
+                    {
+                        <span>@Model.CasosNotifObligatoria30d IPSA · @Model.RetirosHembrasProdCount retiro</span>
+                    }
+                    else if (Model.RetirosHembrasProdCount > 0)
+                    {
+                        <span>@Model.RetirosHembrasProdCount en retiro</span>
+                    }
+                    else
+                    {
+                        <span>100% Inocua</span>
+                    }
+                </span>
+            </div>
+
+            <div class="my-2.5">
+                <div class="flex items-baseline gap-2">
+                    <span id="kpi-inoc-val" class="text-[1.85rem] font-extrabold @(Model.RetirosHembrasProdCount > 0 ? "text-rose-700" : "text-emerald-700") num-mono leading-none">@Model.IndiceInocuidadPct.ToString("0.0")%</span>
+                    <span class="text-xs font-bold text-slate-500 uppercase">Hato Apto</span>
+                </div>
+                <p id="kpi-inoc-sub" class="text-xs text-slate-600 mt-1.5 num-mono">
+                    Descarte hoy: @Model.LecheDescarteEstimadaLitros.ToString("0.0") L · Morb. 12m: @Model.Morbilidad12mPct.ToString("0.0")%
+                </p>
+            </div>
+
+            <div class="pt-2.5 border-t border-slate-100">
+                <div class="flex justify-between text-[11px] font-semibold text-slate-500 mb-1">
+                    <span>Hembras productivas libres</span>
+                    <span id="kpi-inoc-pct-txt" class="num-mono font-bold @(Model.RetirosHembrasProdCount > 0 ? "text-rose-700" : "text-emerald-700")">@Model.IndiceInocuidadPct.ToString("0.0")%</span>
+                </div>
+                <div class="progress-bar-container">
+                    <div id="kpi-inoc-bar" class="progress-bar-fill @(Model.RetirosHembrasProdCount > 0 ? "bg-rose-600" : "bg-emerald-600")" style="width: @Model.IndiceInocuidadPct.ToString("0.#", CultureInfo.InvariantCulture)%"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- BLOQUE 2B: CINTA COMPACTA DE ALERTAS CRÍTICAS/ALTAS (SIN SATURAR)         -->
+    <!-- ========================================================================= -->
+    <div id="priority-alert-ribbon" class="@(alertasCriticasAltas.Any() ? "" : "hidden") bg-[#fcf4f5] border border-[#efc9cd] border-l-4 border-l-[#9e414d] rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-lg bg-rose-100 text-rose-800 flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-lg">gpp_maybe</span>
+            </div>
+            <div class="min-w-0">
+                <p id="ribbon-title" class="text-xs font-extrabold text-rose-900">
+                    Atención Prioritaria: @alertasCriticasAltas.Count alerta(s) sanitaria(s) u operativa(s) activa(s)
+                </p>
+                <div id="ribbon-chips" class="flex flex-wrap items-center gap-1.5 mt-1">
+                    @foreach (var al in alertasCriticasAltas.Take(3))
+                    {
+                        <span class="px-2 py-0.5 rounded-md bg-white border border-rose-200 text-[11px] font-semibold text-rose-800 truncate max-w-[280px]">
+                            @al.Categoria: @al.Titulo
+                        </span>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 print:hidden">
+            <button type="button" onclick="openModal('modal-health-matrix')" class="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-800 hover:bg-rose-50 text-xs font-bold transition">
+                Matriz Retiros
+            </button>
+            <button type="button" onclick="switchExecTab('health')" class="px-3 py-1.5 rounded-lg bg-[#9e414d] hover:bg-[#84343f] text-white text-xs font-bold transition">
+                Centro de Alertas
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- BLOQUE 3: DIVULGACIÓN PROGRESIVA — 4 PESTAÑAS ANALÍTICAS EJECUTIVAS       -->
+    <!-- ========================================================================= -->
+    <nav class="exec-tabs" role="tablist" aria-label="Secciones analíticas del Dashboard">
+        <button type="button" role="tab" id="tab-overview" data-exec-tab="overview" aria-selected="true" aria-controls="panel-overview" onclick="switchExecTab('overview')" class="exec-tab">
+            <span class="material-symbols-outlined text-base">insights</span>
+            <span>Resumen Ejecutivo</span>
+        </button>
+        <button type="button" role="tab" id="tab-territory" data-exec-tab="territory" aria-selected="false" aria-controls="panel-territory" onclick="switchExecTab('territory')" class="exec-tab">
+            <span class="material-symbols-outlined text-base">leaderboard</span>
+            <span>Territorio &amp; Municipios</span>
+            <span class="exec-tab-count">@Model.MunicipiosActivosCount/13</span>
+        </button>
+        <button type="button" role="tab" id="tab-health" data-exec-tab="health" aria-selected="false" aria-controls="panel-health" onclick="switchExecTab('health')" class="exec-tab">
+            <span class="material-symbols-outlined text-base">health_and_safety</span>
+            <span>Sanidad, Genética &amp; Reproducción</span>
+            <span id="tab-health-count" class="exec-tab-count">@Model.AlertasPrioritarias.Count</span>
+        </button>
+        <button type="button" role="tab" id="tab-matrix" data-exec-tab="matrix" aria-selected="false" aria-controls="panel-matrix" onclick="switchExecTab('matrix')" class="exec-tab">
+            <span class="material-symbols-outlined text-base">table_chart</span>
+            <span>Matrices Detalladas</span>
+            <span class="exec-tab-count">@Model.TotalFincas fincas</span>
+        </button>
+    </nav>
+
+    <!-- ========================================================================= -->
+    <!-- PANEL 1: RESUMEN EJECUTIVO                                                -->
+    <!-- ========================================================================= -->
+    <section id="panel-overview" data-exec-panel="overview" role="tabpanel" aria-labelledby="tab-overview" class="space-y-5 print-expand">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Curva de Producción Láctea (8 cols) -->
+            <div class="lg:col-span-8 glass-card p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                            <span class="material-symbols-outlined text-emerald-700 text-lg">stacked_line_chart</span>
+                            Curva de Producción Láctea &amp; Rendimiento
+                        </h2>
+                        <p id="trend-subtitle" class="text-[11px] text-slate-500">
+                            Acumulado: <strong id="trend-sum-label" class="num-mono text-slate-800">@Model.Produccion7dLitros.ToString("N1") L</strong> · Promedio diario: <strong id="trend-avg-label" class="num-mono text-emerald-700">@Model.PromedioDiario7dLitros.ToString("N1") L/d</strong>
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold print:hidden">
+                        <div class="flex bg-[#f1f5f8] p-0.5 rounded-lg border border-[#dfe6ed]">
+                            <button type="button" id="btn-trend-7d" onclick="setTrendWindow(7)" class="px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-xs">7d</button>
+                            <button type="button" id="btn-trend-30d" onclick="setTrendWindow(30)" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-blue-900">30d</button>
+                        </div>
+                        <select id="trend-mode-select" aria-label="Modo de gráfica de producción" onchange="renderProductionTrendChart()"
+                                class="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-bold">
+                            <option value="apta_descarte">Apta vs Descarte</option>
+                            <option value="am_pm">Jornada AM vs PM</option>
+                            <option value="con_rendimiento">Apta + L/Vaca (Meta 4.5)</option>
+                        </select>
+                        <button type="button" onclick="downloadChartPng('productionTrendChart', 'curva_produccion_lactea.png')" class="p-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-700 rounded-lg border border-slate-200 transition" title="Descargar gráfica como PNG">
+                            <span class="material-symbols-outlined text-sm">image</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="h-72 relative">
+                    <canvas id="productionTrendChart" role="img" aria-label="Curva de producción láctea diaria"></canvas>
+                </div>
+            </div>
+
+            <!-- Estructura Demográfica del Hato (4 cols) -->
+            <div class="lg:col-span-4 glass-card p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h2 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-blue-700 text-lg">donut_large</span>
+                                Estructura del Hato
+                            </h2>
+                            <p class="text-[11px] text-slate-500">Composición etaria y reproductiva</p>
+                        </div>
+                        <div class="flex items-center gap-1 text-[11px] font-bold print:hidden">
+                            <button type="button" id="btn-demo-cab" onclick="setDemoMetric('cabezas')" class="px-2 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200">Cab.</button>
+                            <button type="button" id="btn-demo-ugm" onclick="setDemoMetric('ugm')" class="px-2 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200">UGM</button>
+                        </div>
+                    </div>
+
+                    <div class="h-44 relative flex items-center justify-center">
+                        <canvas id="demographicsChart" role="img" aria-label="Estructura demográfica del hato"></canvas>
+                        <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <span id="demo-center-val" class="text-xl font-extrabold text-blue-950 num-mono leading-none">@Model.TotalAnimales</span>
+                            <span id="demo-center-lbl" class="text-[10px] font-bold text-slate-500 uppercase mt-0.5">Cabezas</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-3 pt-3 border-t border-slate-100">
+                    <table class="w-full text-[11px]">
+                        <tbody id="demo-breakdown-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Franja de Síntesis Ejecutiva Cruzada (3 tarjetas sin redundancia) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <!-- Síntesis 1: Reproducción & Crecimiento Ponderal -->
+            <div class="glass-card p-4 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-base text-emerald-700">favorite</span>
+                        Reproducción &amp; Crecimiento
+                    </span>
+                    <button type="button" onclick="openModal('modal-repro-matrix')" class="text-[11px] font-bold text-blue-700 hover:underline print:hidden">Matriz →</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5 my-1">
+                    <div class="p-2.5 rounded-xl bg-[#f5f7f9] border border-[#dfe6ed]">
+                        <span class="block text-[10px] font-bold text-slate-500 uppercase">Preñez Conf.</span>
+                        <span id="syn-prenez" class="text-base font-extrabold text-blue-950 num-mono">@Model.TasaPrenezConfirmadaPct.ToString("0.0")%</span>
+                        <span id="syn-prenez-sub" class="block text-[10px] text-slate-500 num-mono">@Model.GestacionesConfirmadas conf. · @Model.ServiciosPendientesDiag pend.</span>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-[#f5f7f9] border border-[#dfe6ed]">
+                        <span class="block text-[10px] font-bold text-slate-500 uppercase">GDP Promedio</span>
+                        <span id="syn-gdp" class="text-base font-extrabold text-emerald-700 num-mono">@(Model.GdpPromedioGramosDia.HasValue ? $"{Model.GdpPromedioGramosDia.Value:0} g/d" : "N/D")</span>
+                        <span id="syn-gdp-sub" class="block text-[10px] text-slate-500 num-mono">Pesaje: @Model.CoberturaPesajePct.ToString("0.0")% hato</span>
+                    </div>
+                </div>
+                <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600 num-mono">
+                    <span id="syn-partos">Partos ≤30d: <strong class="text-amber-700">@Model.ProximosPartos30d</strong>@(Model.PartosAtrasados > 0 ? $" ({Model.PartosAtrasados} atras.)" : "")</span>
+                    <span id="syn-secado">Secado: <strong class="text-teal-700">@Model.VacasEnSecado</strong></span>
+                </div>
+            </div>
+
+            <!-- Síntesis 2: Balance Económico Estimado 30d -->
+            <div class="glass-card p-4 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-base text-blue-700">payments</span>
+                        Balance Estimado (30d)
+                    </span>
+                    <a asp-page="/Finance/Index" class="text-[11px] font-bold text-blue-700 hover:underline print:hidden">Finanzas →</a>
+                </div>
+                <div class="my-1">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <span id="syn-margen-usd" class="text-xl font-extrabold @(Model.MargenNetoEst30dUsd >= 0 ? "text-emerald-700" : "text-rose-700") num-mono">
+                            @(Model.MargenNetoEst30dUsd >= 0 ? "+" : "")$@Model.MargenNetoEst30dUsd.ToString("N2")
+                        </span>
+                        <span id="syn-margen-pct" class="metric-delta @(Model.MargenNetoEst30dPct.HasValue ? (Model.MargenNetoEst30dPct >= 25 ? "delta-up" : (Model.MargenNetoEst30dPct >= 0 ? "delta-warn" : "delta-danger")) : "delta-neutral")">
+                            @(Model.MargenNetoEst30dPct.HasValue ? $"{Model.MargenNetoEst30dPct.Value:0.0}% margen" : "Sin acopio 30d")
+                        </span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 mt-2 text-[11px] num-mono">
+                        <span class="text-slate-600">Ingresos: <strong id="syn-ing-30d" class="text-slate-900">$@Model.IngresosEst30dUsd.ToString("N2")</strong></span>
+                        <span class="text-slate-600 text-right">Costos: <strong id="syn-cos-30d" class="text-slate-900">$@Model.CostosEst30dUsd.ToString("N2")</strong></span>
+                    </div>
+                </div>
+                <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
+                    <span>Modelo ref. $0.45/L · $0.80/UGM·d</span>
+                    <span id="syn-perdida-30d" class="num-mono font-bold @(Model.PerdidaRetiro30dUsd > 0 ? "text-rose-700" : "text-slate-600")">Retiro: -$@Model.PerdidaRetiro30dUsd.ToString("N2")</span>
+                </div>
+            </div>
+
+            <!-- Síntesis 3: Cobertura Territorial & Adopción App -->
+            <div class="glass-card p-4 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-base text-teal-700">public</span>
+                        Cobertura &amp; Sincronización
+                    </span>
+                    <button type="button" onclick="switchExecTab('territory')" class="text-[11px] font-bold text-blue-700 hover:underline print:hidden">Territorio →</button>
+                </div>
+                <div class="space-y-1.5 text-xs my-1">
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-600">#1 Ganado (CR1)</span>
+                        <strong class="text-blue-950 num-mono">@Model.MunicipioLiderGanado · @Model.LiderGanadoCantidad (@Model.ConcentracionCr1GanadoPct.ToString("0.0")%)</strong>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-600">#1 Ganaderos</span>
+                        <strong class="text-emerald-800 num-mono">@Model.MunicipioLiderGanaderos · @Model.LiderGanaderosCantidad prod.</strong>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-600">Sync App ≤ 7 días</span>
+                        <strong id="syn-sync-pct" class="num-mono @(Model.AdopcionSync7dPct >= 75 ? "text-emerald-700" : "text-amber-700")">@Model.FincasSync7dCount/@Model.TotalFincas fincas (@Model.AdopcionSync7dPct.ToString("0.0")%)</strong>
+                    </div>
+                </div>
+                <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 num-mono">
+                    <span>Cobertura: <strong class="text-blue-900">@Model.MunicipiosActivosCount/13</strong> (@Model.CoberturaDepartamentalPct.ToString("0.0")%)</span>
+                    <span>CR3: <strong class="text-slate-800">@Model.ConcentracionCr3GanadoPct.ToString("0.0")%</strong></span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- PANEL 2: TERRITORIO, COMPARADOR MUNICIPAL Y EFICIENCIA DE FINCAS          -->
+    <!-- ========================================================================= -->
+    <section id="panel-territory" data-exec-panel="territory" role="tabpanel" aria-labelledby="tab-territory" class="hidden space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Ranking Municipal Interactivo (7 cols) -->
+            <div class="lg:col-span-7 glass-card p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                            <span class="material-symbols-outlined text-blue-700 text-lg">leaderboard</span>
+                            Ranking Territorial — Chinandega (13 Municipios)
+                        </h2>
+                        <p class="text-[11px] text-slate-500">Clic en cualquier barra para aplicar filtro global. Línea punteada: promedio de municipios activos.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                        <select id="ranking-metric-select" aria-label="Métrica del ranking municipal" onchange="renderMunicipalRankingChart()"
+                                class="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-bold">
+                            <option value="ganado_ganaderos">Cabezas vs. Ganaderos</option>
+                            <option value="ganado">Cabezas de Ganado</option>
+                            <option value="ugm">Carga Zootécnica (UGM)</option>
+                            <option value="leche30">Leche 30d (L / Kg / $)</option>
+                            <option value="morbilidad">Morbilidad (%)</option>
+                            <option value="presion">Presión Forrajera (%)</option>
+                        </select>
+                        <button type="button" id="btn-ranking-scope" onclick="toggleRankingScope()" class="px-2.5 py-1.5 bg-blue-50 text-blue-800 border border-blue-200 rounded-lg transition">13 Oficiales</button>
+                        <button type="button" onclick="toggleRankingOrientation()" title="Cambiar orientación" class="p-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                            <span class="material-symbols-outlined text-sm">swap_horiz</span>
+                        </button>
+                        <button type="button" onclick="downloadChartPng('municipalRankingChart', 'ranking_territorial_chinandega.png')" title="Descargar gráfica como PNG" class="p-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                            <span class="material-symbols-outlined text-sm">image</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="h-80 relative">
+                    <canvas id="municipalRankingChart" role="img" aria-label="Ranking territorial por municipio de Chinandega"></canvas>
+                </div>
+            </div>
+
+            <!-- Comparador Directo Municipio A vs B (5 cols, escala normalizada 0-100% + valores reales) -->
+            <div class="lg:col-span-5 glass-card p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h2 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-emerald-700 text-lg">compare_arrows</span>
+                                Comparador Directo A vs. B
+                            </h2>
+                            <p class="text-[11px] text-slate-500">Escala normalizada (% del líder); hover muestra valores reales y brecha Δ%.</p>
+                        </div>
+                        <button type="button" onclick="downloadChartPng('muniCompareChart', 'comparador_municipios_ab.png')" title="Descargar gráfica como PNG" class="p-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                            <span class="material-symbols-outlined text-sm">image</span>
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5 mb-3 text-xs">
+                        <div>
+                            <label for="cmp-muni-a" class="block text-[10px] font-bold text-blue-700 uppercase mb-1">Municipio A</label>
+                            <select id="cmp-muni-a" onchange="renderMunicipalityCompareChart()" class="w-full px-2.5 py-1.5 bg-blue-50/70 border border-blue-200 rounded-lg font-bold text-blue-950">
+                                @foreach (var m in Model.EstadisticasMunicipios)
+                                {
+                                    <option value="@m.Municipio">@m.Municipio</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label for="cmp-muni-b" class="block text-[10px] font-bold text-emerald-700 uppercase mb-1">Municipio B</label>
+                            <select id="cmp-muni-b" onchange="renderMunicipalityCompareChart()" class="w-full px-2.5 py-1.5 bg-emerald-50/70 border border-emerald-200 rounded-lg font-bold text-emerald-950">
+                                @foreach (var m in Model.EstadisticasMunicipios)
+                                {
+                                    <option value="@m.Municipio">@m.Municipio</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="h-56 relative">
+                        <canvas id="muniCompareChart" role="img" aria-label="Comparador normalizado entre dos municipios"></canvas>
+                    </div>
+                </div>
+
+                <div id="cmp-summary-strip" class="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-[11px]"></div>
+            </div>
+        </div>
+
+        <!-- Mapa de Eficiencia de Fincas (Dispersión 4 Cuadrantes) -->
+        <div class="glass-card p-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                    <h2 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-teal-700 text-lg">bubble_chart</span>
+                        Mapa de Eficiencia por Finca (Carga UGM vs. Rendimiento L/Vaca 7d)
+                    </h2>
+                    <p class="text-[11px] text-slate-500">Tamaño de burbuja = cabezas · Verde = inocua ≥4.5 L · Ámbar = bajo meta · Rojo = retiro o IPSA. Clic abre ficha de finca.</p>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                    <button type="button" onclick="downloadChartPng('farmEfficiencyChart', 'eficiencia_fincas_chinandega.png')" class="btn-exec-ghost !py-1.5 !px-2.5" title="Descargar gráfica como PNG">
+                        <span class="material-symbols-outlined text-sm">image</span>
+                        <span>PNG</span>
+                    </button>
+                    <a asp-page="/Farms/Index" class="btn-exec-ghost !py-1.5 !px-3">
+                        <span class="material-symbols-outlined text-sm">map</span>
+                        <span>Mapa SIG</span>
+                    </a>
+                    <button type="button" onclick="switchExecTab('matrix')" class="btn-exec-primary !py-1.5 !px-3">
+                        <span>Matriz Completa</span>
+                    </button>
+                </div>
+            </div>
+            <div class="h-64 relative">
+                <canvas id="farmEfficiencyChart" role="img" aria-label="Dispersión de eficiencia productiva de fincas"></canvas>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- PANEL 3: SANIDAD, GENÉTICA, REPRODUCCIÓN & CENTRO DE ALERTAS              -->
+    <!-- ========================================================================= -->
+    <section id="panel-health" data-exec-panel="health" role="tabpanel" aria-labelledby="tab-health" class="hidden space-y-5">
+        <!-- 4 Micro-KPIs sincronizados -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="glass-card p-4 cursor-pointer glass-card-interactive" role="button" tabindex="0" onclick="openModal('modal-repro-matrix')">
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Preñez Confirmada</span>
+                <div class="flex items-baseline gap-2 mt-1">
+                    <span id="hlth-prenez-val" class="text-xl font-extrabold text-blue-950 num-mono">@Model.TasaPrenezConfirmadaPct.ToString("0.0")%</span>
+                    <span id="hlth-prenez-sub" class="text-[11px] text-slate-500 num-mono">@Model.GestacionesConfirmadas conf. / @Model.ServiciosPendientesDiag serv.</span>
+                </div>
+            </div>
+            <div class="glass-card p-4 cursor-pointer glass-card-interactive" role="button" tabindex="0" onclick="openModal('modal-repro-matrix')">
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Partos ≤ 30d / Atrasados</span>
+                <div class="flex items-baseline gap-2 mt-1">
+                    <span id="hlth-partos-val" class="text-xl font-extrabold text-amber-700 num-mono">@Model.ProximosPartos30d</span>
+                    <span id="hlth-partos-sub" class="text-[11px] text-slate-500 num-mono">@Model.PartosAtrasados atras. · @Model.VacasEnSecado en secado</span>
+                </div>
+            </div>
+            <div class="glass-card p-4">
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Morbilidad del Período</span>
+                <div class="flex items-baseline gap-2 mt-1">
+                    <span id="hlth-morb-val" class="text-xl font-extrabold text-rose-700 num-mono">@Model.Morbilidad12mPct.ToString("0.0")%</span>
+                    <span id="hlth-morb-sub" class="text-[11px] text-slate-500 num-mono">@Model.CasosNotifObligatoria30d IPSA (30d)</span>
+                </div>
+            </div>
+            <div class="glass-card p-4">
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Crecimiento Ponderal (GDP)</span>
+                <div class="flex items-baseline gap-2 mt-1">
+                    <span id="hlth-gdp-val" class="text-xl font-extrabold text-emerald-700 num-mono">@(Model.GdpPromedioGramosDia.HasValue ? $"{Model.GdpPromedioGramosDia.Value:0} g/d" : "N/D")</span>
+                    <span id="hlth-gdp-sub" class="text-[11px] text-slate-500 num-mono">Peso prom: @(Model.PesoPromedioActualKg.HasValue ? $"{Model.PesoPromedioActualKg.Value:0.0} kg" : "N/D")</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3 Gráficas Analíticas Interactivas -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <!-- Nacimientos Hembras vs Machos + Partos -->
+            <div class="glass-card p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-emerald-700 text-lg">monitoring</span>
+                                Nacimientos (H vs. M) &amp; Partos
+                            </h3>
+                            <p id="births-subtitle" class="text-[11px] text-slate-500">Serie mensual continua con promedio</p>
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <button type="button" onclick="toggleBirthsChartType()" title="Barras / Líneas" class="p-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                                <span class="material-symbols-outlined text-sm">show_chart</span>
+                            </button>
+                            <button type="button" onclick="downloadChartPng('birthsChart', 'nacimientos_hembras_machos.png')" title="Descargar gráfica como PNG" class="p-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                                <span class="material-symbols-outlined text-sm">image</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="h-60 relative">
+                        <canvas id="birthsChart" role="img" aria-label="Curva continua de nacimientos por sexo"></canvas>
+                    </div>
+                </div>
+                <div id="births-footer" class="mt-3 pt-2.5 border-t border-slate-100 flex justify-between text-[11px] font-bold text-slate-600 num-mono"></div>
+            </div>
+
+            <!-- Perfil Epidemiológico (Casos Reales) -->
+            <div class="glass-card p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-rose-700 text-lg">medical_information</span>
+                                Perfil Epidemiológico (Casos)
+                            </h3>
+                            <p id="diseases-subtitle" class="text-[11px] text-slate-500">Basado en diagnósticos clínicos reales</p>
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <button type="button" onclick="toggleDiseasesChartType()" title="Barras / Dona" class="p-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                                <span class="material-symbols-outlined text-sm">donut_large</span>
+                            </button>
+                            <button type="button" onclick="downloadChartPng('diseasesChart', 'perfil_epidemiologico.png')" title="Descargar gráfica como PNG" class="p-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                                <span class="material-symbols-outlined text-sm">image</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="h-60 relative">
+                        <canvas id="diseasesChart" role="img" aria-label="Distribución de enfermedades clínicas"></canvas>
+                    </div>
+                </div>
+                <div id="diseases-footer" class="mt-3 pt-2.5 border-t border-slate-100 flex justify-between text-[11px] font-bold text-slate-600 num-mono"></div>
+            </div>
+
+            <!-- Distribución de Razas & Propósito -->
+            <div class="glass-card p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-blue-700 text-lg">biotech</span>
+                                Razas &amp; Propósito Genético
+                            </h3>
+                            <p id="breeds-subtitle" class="text-[11px] text-slate-500">Clic en raza abre padrón filtrado</p>
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <select id="breeds-proposito-filter" aria-label="Filtrar por propósito genético" onchange="renderBreedsChart()"
+                                    class="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold text-slate-700">
+                                <option value="TODOS">Todos</option>
+                                <option value="Doble">Doble</option>
+                                <option value="Leche">Leche</option>
+                                <option value="Carne">Carne</option>
+                            </select>
+                            <button type="button" onclick="toggleBreedsChartType()" title="Dona / Barras" class="p-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                                <span class="material-symbols-outlined text-sm">bar_chart</span>
+                            </button>
+                            <button type="button" onclick="downloadChartPng('breedsChart', 'distribucion_razas.png')" title="Descargar gráfica como PNG" class="p-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-700 rounded-lg border border-slate-200 transition">
+                                <span class="material-symbols-outlined text-sm">image</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="h-60 relative">
+                        <canvas id="breedsChart" role="img" aria-label="Distribución de razas bovinas"></canvas>
+                    </div>
+                </div>
+                <div id="breeds-footer" class="mt-3 pt-2.5 border-t border-slate-100 flex justify-between text-[11px] font-bold text-slate-600 num-mono"></div>
+            </div>
+        </div>
+
+        <!-- Bandeja de Alertas Accionables Priorizadas -->
+        <div class="glass-card p-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                <div>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-rose-700 text-lg">notifications_active</span>
+                        Bandeja de Alertas Accionables Priorizadas
+                    </h3>
+                    <p class="text-[11px] text-slate-500">Bioseguridad IPSA, retiros lácteos, obstetricia, inconsistencias de secado, sobrepastoreo y sincronización.</p>
+                </div>
+                <span id="alerts-count-badge" class="metric-delta delta-neutral">@Model.AlertasPrioritarias.Count alertas</span>
+            </div>
+            <div id="actionable-alerts-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- PANEL 4: MATRICES DETALLADAS (13 MUNICIPIOS + RANKING DE FINCAS)          -->
+    <!-- ========================================================================= -->
+    <section id="panel-matrix" data-exec-panel="matrix" role="tabpanel" aria-labelledby="tab-matrix" class="hidden space-y-5 print-expand print-break-before">
+        <!-- Selector interno de Matriz -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
+            <div class="inline-flex bg-[#f1f5f8] p-1 rounded-xl border border-[#dfe6ed] text-xs font-bold">
+                <button type="button" id="btn-mat-munis" onclick="switchMatrixView('municipios')" class="px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition">
+                    13 Municipios de Chinandega
+                </button>
+                <button type="button" id="btn-mat-fincas" onclick="switchMatrixView('fincas')" class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition">
+                    Ranking de Fincas (@Model.TotalFincas)
+                </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <a asp-page-handler="ExportWord" class="btn-exec-ghost !py-1.5" title="Descargar reporte consolidado de municipios y fincas en Word (.docx)">
+                    <span class="material-symbols-outlined text-sm text-blue-700">article</span>
+                    <span>Word (.docx)</span>
+                </a>
+                <button type="button" onclick="exportMunicipiosCsv()" class="btn-exec-ghost !py-1.5">
+                    <span class="material-symbols-outlined text-sm text-emerald-700">table_view</span>
+                    <span>CSV Municipios</span>
+                </button>
+                <button type="button" onclick="exportFincasCsv()" class="btn-exec-accent !py-1.5">
+                    <span class="material-symbols-outlined text-sm">table_view</span>
+                    <span>CSV Fincas</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- MATRIZ A: 13 Municipios de Chinandega -->
+        <div id="matrix-municipios-card" class="glass-card overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-extrabold text-blue-950">Matriz Comparativa Departamental — 13 Municipios de Chinandega</h2>
+                    <p id="muni-table-meta" class="text-[11px] text-slate-500">Clic en columnas para ordenar · Clic en una fila para filtrar el Dashboard · Totales departamentales ponderados.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 print:hidden">
+                    <input type="search" id="muni-table-search" oninput="renderMasterMunicipiosTable()" placeholder="Buscar municipio o raza..."
+                           class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 w-48" />
+                    <button type="button" id="btn-muni-scope" onclick="toggleTableMuniScope()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                        13 Oficiales
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="data-table-pro">
+                    <thead>
+                        <tr>
+                            <th data-sort="municipio" onclick="sortMuniTable('municipio')">Municipio ↕</th>
+                            <th class="num" data-sort="totalFincas" onclick="sortMuniTable('totalFincas')">Fincas ↕</th>
+                            <th class="num" data-sort="totalGanaderosOperativos" onclick="sortMuniTable('totalGanaderosOperativos')" title="Productores activos con finca en el municipio">Ganad. ↕</th>
+                            <th class="num" data-sort="totalGanado" onclick="sortMuniTable('totalGanado')">Cabezas (% Dep.) ↕</th>
+                            <th class="num" data-sort="totalUGM" onclick="sortMuniTable('totalUGM')">UGM ↕</th>
+                            <th class="num" data-sort="presionForrajeraPct" onclick="sortMuniTable('presionForrajeraPct')">Pastura / Presión ↕</th>
+                            <th class="num" data-sort="produccionHoyLitros" onclick="sortMuniTable('produccionHoyLitros')" id="th-muni-leche-hoy">Hoy (L) ↕</th>
+                            <th class="num" data-sort="produccion30dLitros" onclick="sortMuniTable('produccion30dLitros')" id="th-muni-leche-30d">30d (L) ↕</th>
+                            <th class="num" data-sort="rendimiento7dLitrosVaca" onclick="sortMuniTable('rendimiento7dLitrosVaca')">L/Vaca 7d ↕</th>
+                            <th class="num" data-sort="inocuidadHatoPct" onclick="sortMuniTable('inocuidadHatoPct')">Inocuidad ↕</th>
+                            <th class="num" data-sort="morbilidadDinamica" onclick="sortMuniTable('morbilidadDinamica')">Morbilidad ↕</th>
+                            <th class="num" data-sort="nacimientos12m" onclick="sortMuniTable('nacimientos12m')">Crías / Preñez ↕</th>
+                            <th data-sort="razaPrincipal" onclick="sortMuniTable('razaPrincipal')">Raza Top / GDP ↕</th>
+                        </tr>
+                    </thead>
+                    <tbody id="muni-master-tbody"></tbody>
+                    <tfoot id="muni-master-tfoot"></tfoot>
+                </table>
+            </div>
+            <div class="px-5 py-2.5 bg-[#f8fafc] border-t border-slate-200/80 text-[11px] text-slate-500 flex flex-wrap justify-between gap-2">
+                <span>Nota metodológica: el total departamental cuenta productores únicos con finca (@Model.GanaderosConFinca) + @Model.GanaderosSinFinca registrados en app sin finca = <strong class="num-mono text-slate-700">@Model.TotalGanaderosActivos ganaderos activos</strong>.</span>
+                <span>1 manzana = 0.7026 ha (MAGFOR/INIDE).</span>
+            </div>
+        </div>
+
+        <!-- MATRIZ B: Ranking de Fincas (Atención Prioritaria / Top Desempeño) -->
+        <div id="matrix-fincas-card" class="hidden glass-card overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-extrabold text-blue-950">Ranking de Fincas — Diagnóstico Operativo y Productivo</h2>
+                    <p class="text-[11px] text-slate-500">Alterna entre fincas que requieren atención prioritaria (Score Riesgo 0–100) y las de mayor desempeño.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 print:hidden">
+                    <div class="inline-flex bg-[#f1f5f8] p-0.5 rounded-lg border border-[#dfe6ed] text-[11px] font-bold">
+                        <button type="button" id="btn-finca-risk" onclick="setFincaRankMode('riesgo')" class="px-2.5 py-1 rounded-md bg-white text-rose-800 shadow-xs">Atención Prioritaria</button>
+                        <button type="button" id="btn-finca-top" onclick="setFincaRankMode('top')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-emerald-800">Top Desempeño</button>
+                    </div>
+                    <input type="search" id="finca-table-search" oninput="renderMasterFincasTable()" placeholder="Buscar finca, ganadero..."
+                           class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 w-48" />
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="data-table-pro">
+                    <thead>
+                        <tr>
+                            <th>Finca &amp; Ganadero</th>
+                            <th>Municipio</th>
+                            <th class="num">Hato / UGM</th>
+                            <th class="num">Pastura / Presión</th>
+                            <th class="num">Leche 30d / Rend.</th>
+                            <th class="num">Margen Est. 30d</th>
+                            <th>Sanidad &amp; Riesgo</th>
+                            <th class="num">Último Sync</th>
+                            <th class="print:hidden">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="finca-master-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODALES INTERACTIVOS DE MATRICES DETALLADAS (CLIC EN CADA KPI)            -->
+<!-- ========================================================================= -->
+
+<!-- Modal 1: Matriz de Ordeños de Hoy -->
+<div id="modal-milk-matrix" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-milk-matrix-title" aria-hidden="true" class="fixed inset-0 z-50 hidden bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 max-h-[85vh] flex flex-col">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-xl">water_drop</span>
+                </div>
+                <div>
+                    <h3 id="modal-milk-matrix-title" class="text-base font-extrabold text-blue-950">Matriz de Ordeños de Hoy</h3>
+                    <p class="text-xs text-slate-500">Registros individuales clasificados por inocuidad sanitaria</p>
+                </div>
+            </div>
+            <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-milk-matrix')" class="p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+        <div class="overflow-y-auto overflow-x-auto my-4">
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Arete</th>
+                        <th>Finca</th>
+                        <th>Municipio</th>
+                        <th>Jornada</th>
+                        <th class="num">Litros (L)</th>
+                        <th class="num">Kg Masa</th>
+                        <th>Destino</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.MatrizProduccionHoy.Any())
+                    {
+                        <tr><td colspan="7" class="text-center py-8 text-slate-500">No hay ordeños registrados hoy aún.</td></tr>
+                    }
+                    @foreach (var o in Model.MatrizProduccionHoy)
+                    {
+                        <tr class="@(o.EnRetiro ? "bg-rose-50/40" : "")">
+                            <td class="font-bold text-blue-950 num-mono">@o.Arete</td>
+                            <td>@o.Finca</td>
+                            <td class="text-slate-600">@o.Municipio</td>
+                            <td><span class="px-2 py-0.5 rounded bg-slate-100 text-[11px] font-bold">@o.Jornada</span></td>
+                            <td class="num font-bold @(o.EnRetiro ? "text-rose-700" : "text-emerald-700")">@o.Litros.ToString("0.0")</td>
+                            <td class="num text-slate-600">@o.Kg.ToString("0.0")</td>
+                            <td>
+                                @if (o.EnRetiro)
+                                {
+                                    <span class="metric-delta delta-danger">Retiro (Descarte)</span>
+                                }
+                                else
+                                {
+                                    <span class="metric-delta delta-up">Apto Tanque</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="pt-3 border-t border-slate-100 flex flex-wrap justify-between items-center gap-2 text-xs num-mono text-slate-600">
+            <span>Vacas ordeñadas: <strong>@Model.VacasOrdenadasHoy</strong> · Rendimiento: <strong>@Model.PromedioLitrosVacaHoy.ToString("0.0") L/vaca</strong></span>
+            <span class="text-emerald-700 font-bold">Apto Tanque: @Model.ProduccionHoyLitros.ToString("N1") L (@Model.ProduccionHoyKg.ToString("N1") Kg)</span>
+        </div>
+    </div>
+</div>
+
+<!-- Modal 2: Matriz Sanitaria de Retiros Activos -->
+<div id="modal-health-matrix" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-health-matrix-title" aria-hidden="true" class="fixed inset-0 z-50 hidden bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-xl border border-slate-200 max-h-[85vh] flex flex-col">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-xl">verified_user</span>
+                </div>
+                <div>
+                    <h3 id="modal-health-matrix-title" class="text-base font-extrabold text-blue-950">Matriz de Control de Retiros Sanitarios</h3>
+                    <p class="text-xs text-slate-500">Separación entre hembras productivas (@Model.RetirosHembrasProdCount) y no-lactantes (@Model.RetirosNoLactantesCount)</p>
+                </div>
+            </div>
+            <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-health-matrix')" class="p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+        <div class="overflow-y-auto overflow-x-auto my-4">
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Arete</th>
+                        <th>Categoría</th>
+                        <th>Finca / Municipio</th>
+                        <th>Enfermedad</th>
+                        <th>Fármaco</th>
+                        <th class="num">Días Rest.</th>
+                        <th class="num">Libre Tanque</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.AlertasActivas.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center py-8 text-emerald-700 font-bold">
+                                100% del hato se encuentra libre de períodos de carencia farmacológica.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var al in Model.AlertasActivas)
+                    {
+                        <tr>
+                            <td class="font-bold text-blue-950 num-mono">@al.IdentificacionAnimal</td>
+                            <td>
+                                <span class="metric-delta @(al.EsHembraProductiva ? "delta-danger" : "delta-neutral")">
+                                    @(al.EsHembraProductiva ? "Hembra Prod." : "No-Lactante")
+                                </span>
+                            </td>
+                            <td><strong>@al.FincaNombre</strong> <span class="text-slate-500 text-xs">(@al.Municipio)</span></td>
+                            <td class="text-rose-800 font-semibold">@al.Enfermedad</td>
+                            <td>@al.Medicamento <span class="text-slate-400 text-[11px] num-mono">(@al.DiasRetiro d)</span></td>
+                            <td class="num font-bold text-rose-700">@al.DiasRestantes d</td>
+                            <td class="num font-bold text-slate-700">@al.FechaFinRetiro.AddDays(1).ToString("dd/MM/yyyy")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
+            <span class="text-slate-500">Inocuidad del hato lechero: <strong class="num-mono text-blue-950">@Model.IndiceInocuidadPct.ToString("0.0")%</strong></span>
+            <a asp-page="/Animals/Index" asp-route-Estado="EnTratamiento" class="text-blue-700 font-bold hover:underline">Ver bovinos en tratamiento →</a>
+        </div>
+    </div>
+</div>
+
+<!-- Modal 3: Matriz de Próximos Partos y Atrasados -->
+<div id="modal-repro-matrix" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-repro-matrix-title" aria-hidden="true" class="fixed inset-0 z-50 hidden bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 max-h-[85vh] flex flex-col">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-xl">event_upcoming</span>
+                </div>
+                <div>
+                    <h3 id="modal-repro-matrix-title" class="text-base font-extrabold text-blue-950">Calendario de Próximos Partos (≤ 30 días y Atrasados)</h3>
+                    <p class="text-xs text-slate-500">Proyección obstétrica (283 días) · Confirmadas: @Model.GestacionesConfirmadas · En espera diag.: @Model.ServiciosPendientesDiag</p>
+                </div>
+            </div>
+            <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-repro-matrix')" class="p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+        <div class="overflow-y-auto overflow-x-auto my-4">
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Arete</th>
+                        <th>Finca / Municipio</th>
+                        <th>Estado</th>
+                        <th class="num">Fecha Servicio</th>
+                        <th class="num">Parto Est.</th>
+                        <th class="num">Días</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.MatrizProximosPartos.Any())
+                    {
+                        <tr><td colspan="6" class="text-center py-8 text-slate-500">No hay partos programados en los próximos 30 días ni atrasados.</td></tr>
+                    }
+                    @foreach (var p in Model.MatrizProximosPartos)
+                    {
+                        <tr>
+                            <td class="font-bold text-blue-950 num-mono">@p.Arete</td>
+                            <td>@p.Finca <span class="text-slate-500 text-xs">(@p.Municipio)</span></td>
+                            <td>
+                                <span class="metric-delta @(p.Confirmada ? "delta-up" : "delta-neutral")">@(p.Confirmada ? "Preñez Conf." : p.TipoEvento)</span>
+                            </td>
+                            <td class="num text-slate-600">@p.FechaEvento.ToString("dd/MM/yyyy")</td>
+                            <td class="num font-bold text-blue-950">@p.FechaParto.ToString("dd/MM/yyyy")</td>
+                            <td class="num">
+                                @if (p.DiasRestantes < 0)
+                                {
+                                    <span class="metric-delta delta-danger">Atrasado @Math.Abs(p.DiasRestantes)d</span>
+                                }
+                                else if (p.DiasRestantes <= 10)
+                                {
+                                    <span class="metric-delta delta-warn">@p.DiasRestantes d</span>
+                                }
+                                else
+                                {
+                                    <span class="metric-delta delta-neutral">@p.DiasRestantes d</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
+            <span class="text-slate-500">Tasa de preñez confirmada sobre hembras ≥15m: <strong class="num-mono text-emerald-700">@Model.TasaPrenezConfirmadaPct.ToString("0.0")%</strong></span>
+            <a asp-page="/Reproduction/Index" class="text-blue-700 font-bold hover:underline">Ir al Módulo Reproductivo →</a>
+        </div>
+    </div>
+</div>
+
+<!-- Modal 4: Balance UGM y Pasturas -->
+<div id="modal-ugm-matrix" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-ugm-matrix-title" aria-hidden="true" class="fixed inset-0 z-50 hidden bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 max-h-[85vh] flex flex-col">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-xl">balance</span>
+                </div>
+                <div>
+                    <h3 id="modal-ugm-matrix-title" class="text-base font-extrabold text-blue-950">Balance de Carga Animal (UGM) y Pasturas</h3>
+                    <p class="text-xs text-slate-500">Estándar FAO/IICA (1 UGM = 450 kg) cruzado con potreros reales (1 mz = 0.7026 ha)</p>
+                </div>
+            </div>
+            <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-ugm-matrix')" class="p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+        <div class="overflow-y-auto overflow-x-auto my-4 space-y-4">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div class="p-3 rounded-xl bg-[#f5f7f9] border border-[#dfe6ed]">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase">Carga Total</span>
+                    <p class="text-lg font-extrabold text-blue-950 num-mono mt-0.5">@Model.TotalUGM.ToString("N1")</p>
+                </div>
+                <div class="p-3 rounded-xl bg-[#f5f7f9] border border-[#dfe6ed]">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase">Área Forrajera</span>
+                    <p class="text-lg font-extrabold text-emerald-700 num-mono mt-0.5">@Model.AreaTotalManzanas.ToString("N1") mz</p>
+                </div>
+                <div class="p-3 rounded-xl bg-[#f5f7f9] border border-[#dfe6ed]">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase">Carga Real</span>
+                    <p class="text-lg font-extrabold text-blue-800 num-mono mt-0.5">@(Model.CargaAnimalRealUgmMz.HasValue ? $"{Model.CargaAnimalRealUgmMz.Value:0.00}/mz" : "N/D")</p>
+                </div>
+                <div class="p-3 rounded-xl bg-[#f5f7f9] border border-[#dfe6ed]">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase">Presión Forrajera</span>
+                    <p class="text-lg font-extrabold @(Model.PresionForrajeraPct > 105 ? "text-rose-700" : "text-emerald-700") num-mono mt-0.5">@(Model.PresionForrajeraPct.HasValue ? $"{Model.PresionForrajeraPct.Value:0.0}%" : "N/D")</p>
+                </div>
+            </div>
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Municipio Activo</th>
+                        <th class="num">Fincas</th>
+                        <th class="num">Cabezas</th>
+                        <th class="num">UGM</th>
+                        <th class="num">Área (mz)</th>
+                        <th class="num">Presión %</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in Model.EstadisticasMunicipios.Where(x => x.TieneCobertura))
+                    {
+                        <tr>
+                            <td class="font-bold text-blue-950">@m.Municipio</td>
+                            <td class="num">@m.TotalFincas</td>
+                            <td class="num">@m.TotalGanado</td>
+                            <td class="num font-bold text-blue-800">@m.TotalUGM.ToString("N1")</td>
+                            <td class="num">@m.AreaPotrerosMz.ToString("N1")</td>
+                            <td class="num">@(m.PresionForrajeraPct.HasValue ? $"{m.PresionForrajeraPct.Value:0.0}%" : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
+            <span class="text-slate-500">Cobertura de potreros: <strong class="num-mono">@Model.FincasConPotreros/@Model.TotalFincas fincas (@Model.CoberturaPotrerosPct.ToString("0.0")%)</strong></span>
+            <a asp-page="/Pastures/Index" class="text-blue-700 font-bold hover:underline">Gestionar Potreros →</a>
+        </div>
+    </div>
+</div>
+
+<!-- Modal 5: Desglose Demográfico -->
+<div id="modal-censo-matrix" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-censo-matrix-title" aria-hidden="true" class="fixed inset-0 z-50 hidden bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-xl">agriculture</span>
+                </div>
+                <div>
+                    <h3 id="modal-censo-matrix-title" class="text-base font-extrabold text-blue-950">Desglose Demográfico y Zootécnico</h3>
+                    <p class="text-xs text-slate-500">Estructura del hato por categoría, edad y relación reproductiva</p>
+                </div>
+            </div>
+            <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-censo-matrix')" class="p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+        <div class="my-4 space-y-4">
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+                <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                    <span class="text-[10px] font-bold text-emerald-800 uppercase">Vacas</span>
+                    <p class="text-lg font-extrabold text-emerald-900 num-mono">@Model.VacasAdultas</p>
+                </div>
+                <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
+                    <span class="text-[10px] font-bold text-blue-800 uppercase">Toros</span>
+                    <p class="text-lg font-extrabold text-blue-900 num-mono">@Model.TorosAdultos</p>
+                </div>
+                <div class="p-3 rounded-xl bg-teal-50/70 border border-teal-200">
+                    <span class="text-[10px] font-bold text-teal-800 uppercase">Vaquillas</span>
+                    <p class="text-lg font-extrabold text-teal-900 num-mono">@Model.Vaquillas</p>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-100 border border-slate-200">
+                    <span class="text-[10px] font-bold text-slate-700 uppercase">Novillos</span>
+                    <p class="text-lg font-extrabold text-slate-900 num-mono">@Model.Novillos</p>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200">
+                    <span class="text-[10px] font-bold text-amber-800 uppercase">Terneros</span>
+                    <p class="text-lg font-extrabold text-amber-900 num-mono">@Model.Terneros</p>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-[#f5f7f9] p-3.5 rounded-xl border border-[#dfe6ed]">
+                <div><span class="text-slate-500 block">Relación Vaca : Toro</span><strong class="num-mono text-blue-950">@(Model.ProporcionVacaToro.HasValue ? $"{Model.ProporcionVacaToro.Value:0.0} : 1" : "N/D (0 toros)")</strong></div>
+                <div><span class="text-slate-500 block">Tasa Reemplazo (Vaq/Vac)</span><strong class="num-mono text-emerald-700">@Model.TasaReemplazoPct.ToString("0.0")%</strong></div>
+                <div><span class="text-slate-500 block">Vacas en Ordeño (7d)</span><strong class="num-mono text-blue-800">@Model.ProporcionVacasOrdeno7dPct.ToString("0.0")%</strong></div>
+            </div>
+        </div>
+        <div class="pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
+            <span class="text-slate-500">Total inventario: <strong class="num-mono text-blue-950">@Model.TotalAnimales cabezas</strong></span>
+            <a asp-page="/Animals/Index" class="btn-exec-primary">Abrir Padrón Bovino →</a>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous"></script>
+    <script src="~/js/charts-theme.js" asp-append-version="true"></script>
+    <script>
+        // =========================================================================
+        // 1. PAYLOAD BI COMPLETO & ESTADO REACTIVO GLOBAL (CROSS-FILTERING)
+        // =========================================================================
+        const BI = @Html.Raw(payloadJson);
+
+        const MATTE = {
+            blueDark: '#294e70',
+            blueMid: '#35628b',
+            blueSoft: '#6e99c3',
+            greenDark: '#3c7359',
+            greenMid: '#4e8a6e',
+            greenSoft: '#6fa68b',
+            teal: '#3d6974',
+            tealSoft: '#6a9ea9',
+            amber: '#b5843a',
+            danger: '#9e414d',
+            dangerBright: '#b85460',
+            slate: '#64748b',
+            grid: '#e6edf3',
+            palette: ['#294e70', '#3c7359', '#3d6974', '#b5843a', '#4c7ca8', '#6fa68b', '#9e414d', '#6a9ea9', '#7b8fa3']
+        };
+
+        Chart.defaults.font.family = "'Plus Jakarta Sans', -apple-system, sans-serif";
+        Chart.defaults.color = '#475569';
+
+        // Plugin nativo de estado vacío (cero gráficos rotos o NaN)
+        const emptyStatePlugin = {
+            id: 'emptyStatePlugin',
+            afterDraw(chart) {
+                const datasets = chart.data.datasets || [];
+                const hasData = datasets.some(ds =>
+                    (ds.data || []).some(pt => {
+                        if (pt == null) return false;
+                        if (typeof pt === 'object') return (pt.x != null || pt.y != null);
+                        return Number(pt) > 0;
+                    })
+                );
+                if (hasData) return;
+
+                const { ctx, width, height } = chart;
+                ctx.save();
+                ctx.fillStyle = 'rgba(255,255,255,0.72)';
+                ctx.fillRect(0, 0, width, height);
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = '#64748b';
+                ctx.font = "600 12px 'Plus Jakarta Sans', sans-serif";
+                ctx.fillText('Sin registros en el período o municipio seleccionado', width / 2, height / 2);
+                ctx.restore();
+            }
+        };
+
+        // Plugin nativo de líneas de referencia (Promedios y Meta 4.5 L/vaca)
+        const referenceLinePlugin = {
+            id: 'referenceLinePlugin',
+            afterDatasetsDraw(chart, args, pluginOptions) {
+                const lines = (pluginOptions && pluginOptions.lines) || [];
+                if (!lines.length) return;
+                const { ctx, chartArea } = chart;
+                if (!chartArea) return;
+
+                lines.forEach(line => {
+                    if (line.value == null || isNaN(line.value)) return;
+                    const axisId = line.axis || 'y';
+                    const scale = chart.scales[axisId];
+                    if (!scale) return;
+
+                    const pos = scale.getPixelForValue(line.value);
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.setLineDash(line.dash || [5, 4]);
+                    ctx.lineWidth = line.width || 1.5;
+                    ctx.strokeStyle = line.color || '#294e70';
+
+                    if (scale.isHorizontal()) {
+                        if (pos < chartArea.left || pos > chartArea.right) { ctx.restore(); return; }
+                        ctx.moveTo(pos, chartArea.top);
+                        ctx.lineTo(pos, chartArea.bottom);
+                        ctx.stroke();
+                        if (line.label) {
+                            ctx.setLineDash([]);
+                            ctx.fillStyle = line.color || '#294e70';
+                            ctx.font = "700 10px 'JetBrains Mono', monospace";
+                            ctx.textAlign = 'left';
+                            ctx.fillText(line.label, pos + 4, chartArea.top + 12);
+                        }
+                    } else {
+                        if (pos < chartArea.top || pos > chartArea.bottom) { ctx.restore(); return; }
+                        ctx.moveTo(chartArea.left, pos);
+                        ctx.lineTo(chartArea.right, pos);
+                        ctx.stroke();
+                        if (line.label) {
+                            ctx.setLineDash([]);
+                            ctx.fillStyle = line.color || '#294e70';
+                            ctx.font = "700 10px 'JetBrains Mono', monospace";
+                            ctx.textAlign = 'right';
+                            ctx.fillText(line.label, chartArea.right - 4, pos - 5);
+                        }
+                    }
+                    ctx.restore();
+                });
+            }
+        };
+
+        Chart.register(emptyStatePlugin, referenceLinePlugin);
+
+        const state = {
+            municipio: 'TODOS',
+            period: '12',
+            unit: 'L',
+            activeTab: 'overview',
+            trendWindow: 7,
+            demoMetric: 'cabezas',
+            rankingHorizontal: true,
+            rankingAll13: true,
+            birthsType: 'bar',
+            diseasesType: 'bar',
+            breedsType: 'doughnut',
+            tableAll13: true,
+            muniSortKey: 'totalGanado',
+            muniSortDir: 'desc',
+            matrixView: 'municipios',
+            fincaRankMode: 'riesgo'
+        };
+
+        const charts = {};
+
+        // =========================================================================
+        // 2. HELPERS DE FECHA (SIN BUG DÍA 31), UNIDADES Y FORMATO
+        // =========================================================================
+        function parseIsoDate(iso) {
+            const [y, m, d] = iso.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function formatIsoDate(dt) {
+            const y = dt.getFullYear();
+            const m = String(dt.getMonth() + 1).padStart(2, '0');
+            const d = String(dt.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function buildDateRange(days) {
+            const hoy = parseIsoDate(BI.hoyNicaraguaIso);
+            const arr = [];
+            for (let i = days - 1; i >= 0; i--) {
+                const dt = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - i);
+                arr.push({
+                    iso: formatIsoDate(dt),
+                    label: `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`
+                });
+            }
+            return arr;
+        }
+
+        function buildContinuousMonths(monthsCount) {
+            const hoy = parseIsoDate(BI.hoyNicaraguaIso);
+            const arr = [];
+            for (let i = monthsCount - 1; i >= 0; i--) {
+                const dt = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+                arr.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`);
+            }
+            return arr;
+        }
+
+        function getPeriodCutoffIso() {
+            if (state.period === 'ALL') return null;
+            const hoy = parseIsoDate(BI.hoyNicaraguaIso);
+            if (state.period === '1') {
+                return formatIsoDate(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 29));
+            }
+            const months = parseInt(state.period, 10) || 12;
+            const start = new Date(hoy.getFullYear(), hoy.getMonth() - (months - 1), 1);
+            return formatIsoDate(start);
+        }
+
+        function convertMilk(litros) {
+            if (state.unit === 'Kg') return +(litros * BI.densidadKgL).toFixed(1);
+            if (state.unit === 'USD') return +(litros * BI.precioLitroUsd).toFixed(2);
+            return +litros.toFixed(1);
+        }
+
+        function unitLabel() {
+            return state.unit === 'Kg' ? 'Kg' : (state.unit === 'USD' ? 'USD' : 'L');
+        }
+
+        function fmtNum(val, dec = 1) {
+            return Number(val || 0).toLocaleString('es-NI', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+        }
+
+        function fmtInt(val) {
+            return Math.round(Number(val || 0)).toLocaleString('es-NI');
+        }
+
+        function fmtMoney(val) {
+            const v = Number(val || 0);
+            return `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+
+        function matchMuni(muni) {
+            return state.municipio === 'TODOS' || (muni || '').toLowerCase() === state.municipio.toLowerCase();
+        }
+
+        function matchPeriodIso(dateIso) {
+            const cutoff = getPeriodCutoffIso();
+            if (!cutoff) return true;
+            return (dateIso || '') >= cutoff;
+        }
+
+        function matchPeriodYm(ym) {
+            if (state.period === 'ALL') return true;
+            const cutoffIso = getPeriodCutoffIso();
+            const cutoffYm = cutoffIso ? cutoffIso.slice(0, 7) : null;
+            return !cutoffYm || (ym || '') >= cutoffYm;
+        }
+
+        function safePct(num, den, dec = 1, cap = null) {
+            if (!den || den <= 0) return 0;
+            let val = (num / den) * 100;
+            if (cap != null) val = Math.min(cap, val);
+            return +val.toFixed(dec);
+        }
+
+        function getFilteredData() {
+            const animales = BI.animales.filter(a => matchMuni(a.m));
+            const fincas = BI.fincas.filter(f => matchMuni(f.municipio));
+            const prod30 = BI.produccion30d.filter(p => matchMuni(p.m));
+            const saludPeriodo = BI.casosSalud.filter(s => matchMuni(s.m) && matchPeriodIso(s.f));
+            const salud30 = BI.casosSalud.filter(s => matchMuni(s.m) && s.f >= buildDateRange(30)[0].iso);
+            const partos = BI.partos12m.filter(p => matchMuni(p.m) && matchPeriodYm(p.ym));
+            const alertas = BI.alertasPrioritarias.filter(a => a.municipio === 'TODOS' || matchMuni(a.municipio));
+            return { animales, fincas, prod30, saludPeriodo, salud30, partos, alertas };
+        }
+
+        // =========================================================================
+        // 3. SINCRONIZACIÓN DE KPIS, CINTA DE ALERTAS Y PESTAÑAS
+        // =========================================================================
+        function updateKpiCardsAndSynthesis() {
+            const { animales, fincas, prod30, saludPeriodo, salud30, alertas } = getFilteredData();
+            const hoyIso = BI.hoyNicaraguaIso;
+            const days7 = new Set(buildDateRange(7).map(d => d.iso));
+
+            // 1) Producción
+            let hoyApt = 0, hoyDes = 0, hoyVacas = 0, sum7Apt = 0, sum7Tot = 0, vacasDias7 = 0, sum30Apt = 0, sum30Des = 0;
+            prod30.forEach(p => {
+                sum30Apt += p.aptL;
+                sum30Des += p.desL;
+                if (days7.has(p.f)) {
+                    sum7Apt += p.aptL;
+                    sum7Tot += (p.aptL + p.desL);
+                    vacasDias7 += p.vacas;
+                }
+                if (p.f === hoyIso) {
+                    hoyApt += p.aptL;
+                    hoyDes += p.desL;
+                    hoyVacas += p.vacas;
+                }
+            });
+
+            const prom7dApt = sum7Apt / 7;
+            const rendHoy = hoyVacas > 0 ? (hoyApt + hoyDes) / hoyVacas : 0;
+            const rend7d = vacasDias7 > 0 ? sum7Tot / vacasDias7 : 0;
+            const rendRef = hoyVacas > 0 ? rendHoy : rend7d;
+            const cumpMeta = safePct(rendRef, BI.metaRendimientoL);
+            const delta7d = prom7dApt > 0 ? +(((hoyApt - prom7dApt) / prom7dApt) * 100).toFixed(1) : null;
+
+            document.getElementById('kpi-prod-val').textContent = state.unit === 'USD'
+                ? fmtMoney(convertMilk(hoyApt))
+                : fmtNum(convertMilk(hoyApt), 1);
+            document.getElementById('kpi-prod-unit').textContent = state.unit === 'USD' ? 'USD' : unitLabel();
+
+            const deltaEl = document.getElementById('kpi-prod-delta');
+            if (delta7d === null) {
+                deltaEl.className = 'metric-delta delta-neutral';
+                deltaEl.textContent = 'Sin base 7d';
+            } else {
+                deltaEl.className = `metric-delta ${delta7d >= 0 ? 'delta-up' : 'delta-down'}`;
+                deltaEl.textContent = `${delta7d >= 0 ? '+' : ''}${delta7d}% vs 7d`;
+            }
+
+            const subProd = state.unit === 'USD'
+                ? `≈ C$ ${fmtNum(convertMilk(hoyApt) * BI.tipoCambioNio, 2)} · ${rendRef.toFixed(1)} L/vaca`
+                : `${rendRef.toFixed(1)} L/vaca · Prom 7d: ${fmtNum(convertMilk(prom7dApt), 1)} ${unitLabel()}/d`;
+            document.getElementById('kpi-prod-sub').textContent = subProd;
+            document.getElementById('kpi-prod-meta-pct').textContent = `${cumpMeta.toFixed(1)}%`;
+            document.getElementById('kpi-prod-meta-bar').style.width = `${Math.min(100, cumpMeta)}%`;
+
+            // 2) Censo
+            const totalCab = animales.length;
+            const hembras = animales.filter(a => a.s === 'Hembra').length;
+            const machos = totalCab - hembras;
+            const pctH = safePct(hembras, totalCab);
+            const pctM = safePct(machos, totalCab);
+            const vacas = animales.filter(a => a.cat === 'Vaca').length;
+            const toros = animales.filter(a => a.cat === 'Toro').length;
+            const vaquillas = animales.filter(a => a.cat === 'Vaquilla').length;
+            const prodUnicos = state.municipio === 'TODOS'
+                ? BI.totalGanaderosConFincaUnicos
+                : (BI.municipios13.find(m => matchMuni(m.municipio))?.totalGanaderosOperativos || 0);
+
+            document.getElementById('kpi-censo-val').textContent = fmtInt(totalCab);
+            document.getElementById('kpi-censo-pill').textContent = `${fincas.length} fincas · ${prodUnicos} prod.`;
+            document.getElementById('kpi-censo-sub').textContent = `Vaca:Toro ${toros > 0 ? (vacas / toros).toFixed(1) + ':1' : 'N/D'} · Reemplazo ${safePct(vaquillas, vacas).toFixed(1)}%`;
+            document.getElementById('kpi-censo-hembras').textContent = `Hembras ${pctH.toFixed(1)}%`;
+            document.getElementById('kpi-censo-machos').textContent = `Machos ${pctM.toFixed(1)}%`;
+            document.getElementById('kpi-censo-bar-h').style.width = `${pctH}%`;
+            document.getElementById('kpi-censo-bar-m').style.width = `${pctM}%`;
+
+            // 3) UGM & Pasturas
+            const totalUgm = animales.reduce((acc, a) => acc + (a.ugm || 0), 0);
+            const areaMz = fincas.reduce((acc, f) => acc + (f.areaMz || 0), 0);
+            const areaHa = areaMz * 0.7026;
+            const ugmConPot = fincas.filter(f => f.areaMz > 0).reduce((acc, f) => acc + (f.totalUGM || 0), 0);
+            const capPot = state.municipio === 'TODOS'
+                ? BI.municipios13.reduce((acc, m) => acc + (m.capacidadPotrerosUgm || 0), 0)
+                : (BI.municipios13.find(m => matchMuni(m.municipio))?.capacidadPotrerosUgm || 0);
+            const presion = capPot > 0 ? safePct(ugmConPot, capPot) : null;
+            const cargaMz = areaMz > 0 ? +(ugmConPot / areaMz).toFixed(2) : null;
+
+            document.getElementById('kpi-ugm-val').textContent = fmtNum(totalUgm, 1);
+            const ugmPill = document.getElementById('kpi-ugm-pill');
+            if (presion != null) {
+                ugmPill.className = `metric-delta ${presion > 105 ? 'delta-danger' : (presion > 95 ? 'delta-warn' : 'delta-up')}`;
+                ugmPill.textContent = `Presión ${presion.toFixed(1)}%`;
+            } else {
+                ugmPill.className = 'metric-delta delta-neutral';
+                ugmPill.textContent = 'Estándar FAO/IICA';
+            }
+            document.getElementById('kpi-ugm-sub').textContent = cargaMz != null
+                ? `${cargaMz.toFixed(2)} UGM/mz (${(cargaMz / 0.7026).toFixed(2)}/ha)`
+                : `${fincas.length > 0 ? (totalUgm / fincas.length).toFixed(1) : '0.0'} UGM/finca · Sin potreros`;
+            document.getElementById('kpi-ugm-foot-left').textContent = `${fmtNum(areaMz, 1)} mz (${fmtNum(areaHa, 1)} ha)`;
+
+            // 4) Inocuidad & Morbilidad
+            const hProd = animales.filter(a => a.hProd);
+            const retHProd = hProd.filter(a => a.ret).length;
+            const inocPct = hProd.length > 0 ? safePct(hProd.length - retHProd, hProd.length) : 100;
+            const enfUnicos = new Set(saludPeriodo.map(s => s.aId)).size;
+            const morbPct = safePct(enfUnicos, totalCab);
+            const ipsa30 = salud30.filter(s => s.obl).length;
+
+            const inocVal = document.getElementById('kpi-inoc-val');
+            inocVal.textContent = `${inocPct.toFixed(1)}%`;
+            inocVal.className = `text-[1.85rem] font-extrabold ${retHProd > 0 ? 'text-rose-700' : 'text-emerald-700'} num-mono leading-none`;
+
+            const inocPill = document.getElementById('kpi-inoc-pill');
+            if (ipsa30 > 0) {
+                inocPill.className = 'metric-delta delta-danger';
+                inocPill.textContent = `${ipsa30} IPSA · ${retHProd} retiro`;
+            } else if (retHProd > 0) {
+                inocPill.className = 'metric-delta delta-danger';
+                inocPill.textContent = `${retHProd} en retiro`;
+            } else {
+                inocPill.className = 'metric-delta delta-up';
+                inocPill.textContent = '100% Inocua';
+            }
+
+            document.getElementById('kpi-inoc-sub').textContent = `Descarte hoy: ${hoyDes.toFixed(1)} L · Morb.: ${morbPct.toFixed(1)}%`;
+            document.getElementById('kpi-inoc-pct-txt').textContent = `${inocPct.toFixed(1)}%`;
+            const inocBar = document.getElementById('kpi-inoc-bar');
+            inocBar.style.width = `${inocPct}%`;
+            inocBar.className = `progress-bar-fill ${retHProd > 0 ? 'bg-rose-600' : 'bg-emerald-600'}`;
+
+            // Síntesis Cruzada + Micro-KPIs Tab 3
+            const hVientre = animales.filter(a => a.hVien).length;
+            const prConf = animales.filter(a => a.prC).length;
+            const prPend = animales.filter(a => a.prS).length;
+            const prenezPct = safePct(prConf, hVientre, 1, 100);
+            const partos30 = animales.filter(a => a.dp != null && a.dp >= 0 && a.dp <= 30).length;
+            const partosAtr = animales.filter(a => a.dp != null && a.dp < 0).length;
+            const secado = animales.filter(a => a.sec).length;
+            const gdps = animales.filter(a => a.gdp != null).map(a => a.gdp);
+            const pesos = animales.filter(a => a.peso != null).map(a => a.peso);
+            const gdpAvg = gdps.length ? Math.round(gdps.reduce((a, b) => a + b, 0) / gdps.length) : null;
+            const pesoAvg = pesos.length ? (pesos.reduce((a, b) => a + b, 0) / pesos.length) : null;
+
+            document.getElementById('syn-prenez').textContent = `${prenezPct.toFixed(1)}%`;
+            document.getElementById('syn-prenez-sub').textContent = `${prConf} conf. · ${prPend} pend.`;
+            document.getElementById('syn-gdp').textContent = gdpAvg != null ? `${gdpAvg} g/d` : 'N/D';
+            document.getElementById('syn-gdp-sub').textContent = `Pesaje: ${safePct(pesos.length, totalCab).toFixed(1)}% hato`;
+            document.getElementById('syn-partos').innerHTML = `Partos ≤30d: <strong class="text-amber-700">${partos30}</strong>${partosAtr > 0 ? ` (${partosAtr} atras.)` : ''}`;
+            document.getElementById('syn-secado').innerHTML = `Secado: <strong class="text-teal-700">${secado}</strong>`;
+
+            document.getElementById('hlth-prenez-val').textContent = `${prenezPct.toFixed(1)}%`;
+            document.getElementById('hlth-prenez-sub').textContent = `${prConf} conf. / ${prPend} serv.`;
+            document.getElementById('hlth-partos-val').textContent = `${partos30}`;
+            document.getElementById('hlth-partos-sub').textContent = `${partosAtr} atras. · ${secado} secado`;
+            document.getElementById('hlth-morb-val').textContent = `${morbPct.toFixed(1)}%`;
+            document.getElementById('hlth-morb-sub').textContent = `${ipsa30} IPSA (30d) · ${saludPeriodo.length} casos`;
+            document.getElementById('hlth-gdp-val').textContent = gdpAvg != null ? `${gdpAvg} g/d` : 'N/D';
+            document.getElementById('hlth-gdp-sub').textContent = `Peso prom: ${pesoAvg != null ? pesoAvg.toFixed(1) + ' kg' : 'N/D'}`;
+
+            // Finanzas Est. 30d filtradas
+            const trats30 = salud30.reduce((acc, s) => acc + (s.trats || 0), 0);
+            const ing30 = +(sum30Apt * BI.precioLitroUsd).toFixed(2);
+            const perd30 = +(sum30Des * BI.precioLitroUsd).toFixed(2);
+            const cos30 = +(totalUgm * BI.costoAlimUgmDiaUsd * 30 + trats30 * BI.costoTratamientoUsd).toFixed(2);
+            const mar30 = +(ing30 - cos30).toFixed(2);
+            const marPct = ing30 > 0 ? +((mar30 / ing30) * 100).toFixed(1) : null;
+
+            const marEl = document.getElementById('syn-margen-usd');
+            marEl.textContent = `${mar30 >= 0 ? '+' : ''}${fmtMoney(mar30)}`;
+            marEl.className = `text-xl font-extrabold ${mar30 >= 0 ? 'text-emerald-700' : 'text-rose-700'} num-mono`;
+
+            const marPctEl = document.getElementById('syn-margen-pct');
+            if (marPct == null) {
+                marPctEl.className = 'metric-delta delta-neutral';
+                marPctEl.textContent = 'Sin acopio 30d';
+            } else {
+                marPctEl.className = `metric-delta ${marPct >= 25 ? 'delta-up' : (marPct >= 0 ? 'delta-warn' : 'delta-danger')}`;
+                marPctEl.textContent = `${marPct.toFixed(1)}% margen`;
+            }
+            document.getElementById('syn-ing-30d').textContent = fmtMoney(ing30);
+            document.getElementById('syn-cos-30d').textContent = fmtMoney(cos30);
+            document.getElementById('syn-perdida-30d').textContent = `Retiro: -${fmtMoney(perd30)}`;
+
+            // Adopción Sync filtrada
+            const sync7 = fincas.filter(f => f.diasSinSync != null && f.diasSinSync <= 7).length;
+            const syncPct = safePct(sync7, fincas.length);
+            const syncEl = document.getElementById('syn-sync-pct');
+            syncEl.textContent = `${sync7}/${fincas.length} fincas (${syncPct.toFixed(1)}%)`;
+            syncEl.className = `num-mono ${syncPct >= 75 ? 'text-emerald-700' : 'text-amber-700'}`;
+
+            // Cinta de alertas + badge Tab 3
+            document.getElementById('tab-health-count').textContent = alertas.length;
+            const prio = alertas.filter(a => a.severidad === 'CRITICA' || a.severidad === 'ALTA');
+            const ribbon = document.getElementById('priority-alert-ribbon');
+            if (prio.length === 0) {
+                ribbon.classList.add('hidden');
+            } else {
+                ribbon.classList.remove('hidden');
+                document.getElementById('ribbon-title').textContent = `Atención Prioritaria: ${prio.length} alerta(s) sanitaria(s) u operativa(s) activa(s)`;
+                document.getElementById('ribbon-chips').innerHTML = prio.slice(0, 3).map(a =>
+                    `<span class="px-2 py-0.5 rounded-md bg-white border border-rose-200 text-[11px] font-semibold text-rose-800 truncate max-w-[280px]">${escapeHtml(a.categoria)}: ${escapeHtml(a.titulo)}</span>`
+                ).join('');
+            }
+
+            // Pill de filtro activo + Membrete Print
+            const pill = document.getElementById('active-filter-pill');
+            if (state.municipio !== 'TODOS') {
+                pill.classList.remove('hidden');
+                document.getElementById('active-filter-label').textContent = state.municipio;
+            } else {
+                pill.classList.add('hidden');
+            }
+            const printMeta = document.getElementById('print-meta-filter');
+            if (printMeta) {
+                printMeta.textContent = `Filtro: ${state.municipio === 'TODOS' ? 'Todos los municipios (13)' : state.municipio} · Unidad: ${unitLabel()}`;
+            }
+        }
+
+        // =========================================================================
+        // 4. GRÁFICAS EJECUTIVAS (CON LAZY-RENDER Y REFERENCIAS)
+        // =========================================================================
+        function destroyChart(id) {
+            if (charts[id]) { charts[id].destroy(); charts[id] = null; }
+        }
+
+        function renderProductionTrendChart() {
+            const { prod30 } = getFilteredData();
+            const days = buildDateRange(state.trendWindow);
+            const mode = document.getElementById('trend-mode-select').value;
+            const byDate = {};
+            days.forEach(d => { byDate[d.iso] = { apt: 0, des: 0, am: 0, pm: 0, vacas: 0 }; });
+
+            prod30.forEach(p => {
+                if (byDate[p.f]) {
+                    byDate[p.f].apt += p.aptL;
+                    byDate[p.f].des += p.desL;
+                    byDate[p.f].am += p.amL;
+                    byDate[p.f].pm += p.pmL;
+                    byDate[p.f].vacas += p.vacas;
+                }
+            });
+
+            const labels = days.map(d => d.label);
+            const aptArr = days.map(d => convertMilk(byDate[d.iso].apt));
+            const desArr = days.map(d => convertMilk(byDate[d.iso].des));
+            const amArr = days.map(d => convertMilk(byDate[d.iso].am));
+            const pmArr = days.map(d => convertMilk(byDate[d.iso].pm));
+            const rendArr = days.map(d => {
+                const rec = byDate[d.iso];
+                return rec.vacas > 0 ? +((rec.apt + rec.des) / rec.vacas).toFixed(2) : null;
+            });
+
+            const totalApt = aptArr.reduce((a, b) => a + b, 0);
+            const avgApt = totalApt / days.length;
+            const u = unitLabel();
+            document.getElementById('trend-sum-label').textContent = state.unit === 'USD' ? fmtMoney(totalApt) : `${fmtNum(totalApt, 1)} ${u}`;
+            document.getElementById('trend-avg-label').textContent = state.unit === 'USD' ? `${fmtMoney(avgApt)}/d` : `${fmtNum(avgApt, 1)} ${u}/d`;
+
+            const datasets = [];
+            const refLines = [{ axis: 'y', value: avgApt, color: MATTE.blueDark, label: `Prom: ${state.unit === 'USD' ? fmtMoney(avgApt) : fmtNum(avgApt, 1) + ' ' + u}` }];
+
+            if (mode === 'am_pm') {
+                datasets.push(
+                    { label: `Jornada AM (${u})`, data: amArr, backgroundColor: MATTE.greenDark, borderRadius: 5, stack: 'j' },
+                    { label: `Jornada PM (${u})`, data: pmArr, backgroundColor: MATTE.blueMid, borderRadius: 5, stack: 'j' }
+                );
+            } else if (mode === 'con_rendimiento') {
+                datasets.push(
+                    { type: 'bar', label: `Leche Apta (${u})`, data: aptArr, backgroundColor: 'rgba(60, 115, 89, 0.78)', borderRadius: 5, yAxisID: 'y' },
+                    { type: 'line', label: 'Rendimiento (L/vaca)', data: rendArr, borderColor: MATTE.blueDark, backgroundColor: MATTE.blueDark, borderWidth: 2.2, tension: 0.3, spanGaps: true, pointRadius: 3, yAxisID: 'y1' }
+                );
+                refLines.push({ axis: 'y1', value: BI.metaRendimientoL, color: MATTE.amber, dash: [3, 3], label: `Meta ${BI.metaRendimientoL} L/vaca` });
+            } else {
+                datasets.push(
+                    { label: `Apta Tanque (${u})`, data: aptArr, backgroundColor: MATTE.greenDark, borderRadius: 5, stack: 's' },
+                    { label: `Descarte Retiro (${u})`, data: desArr, backgroundColor: MATTE.dangerBright, borderRadius: 5, stack: 's' }
+                );
+            }
+
+            destroyChart('trend');
+            const ctx = document.getElementById('productionTrendChart').getContext('2d');
+            charts.trend = new Chart(ctx, {
+                type: 'bar',
+                data: { labels, datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', align: 'end', labels: { boxWidth: 10, font: { size: 11, weight: 'bold' } } },
+                        referenceLinePlugin: { lines: totalApt > 0 ? refLines : [] },
+                        tooltip: {
+                            backgroundColor: '#1b3249',
+                            padding: 11,
+                            cornerRadius: 10,
+                            callbacks: {
+                                afterBody: items => {
+                                    const idx = items[0]?.dataIndex;
+                                    if (idx == null) return '';
+                                    const rec = byDate[days[idx].iso];
+                                    const tot = rec.apt + rec.des;
+                                    const inoc = tot > 0 ? ((rec.apt / tot) * 100).toFixed(1) : '100.0';
+                                    const rv = rec.vacas > 0 ? (tot / rec.vacas).toFixed(1) : '0.0';
+                                    return [`Inocuidad día: ${inoc}%`, `Vacas ordeñadas: ${rec.vacas} (${rv} L/vaca)`];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+                        y: { beginAtZero: true, grid: { color: MATTE.grid }, ticks: { font: { size: 10 } } },
+                        ...(mode === 'con_rendimiento' ? {
+                            y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { font: { size: 10 }, callback: v => `${v} L` } }
+                        } : {})
+                    }
+                }
+            });
+        }
+
+        function renderDemographicsChart() {
+            const { animales } = getFilteredData();
+            const cats = [
+                { key: 'Vaca', label: 'Vacas Adultas', color: MATTE.greenDark },
+                { key: 'Toro', label: 'Toros Adultos', color: MATTE.blueDark },
+                { key: 'Vaquilla', label: 'Vaquillas (12–24m)', color: MATTE.teal },
+                { key: 'Novillo', label: 'Novillos (12–24m)', color: MATTE.blueSoft },
+                { key: 'Ternero', label: 'Terneros (<12m)', color: MATTE.amber }
+            ];
+
+            const rows = cats.map(c => {
+                const sub = animales.filter(a => a.cat === c.key);
+                return {
+                    ...c,
+                    cab: sub.length,
+                    ugm: +(sub.reduce((acc, x) => acc + (x.ugm || 0), 0)).toFixed(1)
+                };
+            });
+
+            const values = rows.map(r => state.demoMetric === 'ugm' ? r.ugm : r.cab);
+            const total = values.reduce((a, b) => a + b, 0);
+
+            document.getElementById('demo-center-val').textContent = state.demoMetric === 'ugm' ? fmtNum(total, 1) : fmtInt(total);
+            document.getElementById('demo-center-lbl').textContent = state.demoMetric === 'ugm' ? 'UGM Total' : 'Cabezas';
+
+            document.getElementById('demo-breakdown-body').innerHTML = rows.map(r => {
+                const val = state.demoMetric === 'ugm' ? r.ugm : r.cab;
+                const pct = safePct(val, total);
+                return `<tr>
+                    <td class="py-1.5 flex items-center gap-2 text-slate-700 font-semibold">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${r.color}"></span>${r.label}
+                    </td>
+                    <td class="py-1.5 text-right num-mono font-bold text-blue-950">${state.demoMetric === 'ugm' ? fmtNum(val, 1) : fmtInt(val)}</td>
+                    <td class="py-1.5 text-right num-mono text-slate-500 w-14">${pct.toFixed(1)}%</td>
+                </tr>`;
+            }).join('');
+
+            destroyChart('demo');
+            const ctx = document.getElementById('demographicsChart').getContext('2d');
+            charts.demo = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: rows.map(r => r.label),
+                    datasets: [{
+                        data: values,
+                        backgroundColor: rows.map(r => r.color),
+                        borderColor: '#ffffff',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '70%',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#1b3249',
+                            padding: 10,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: ctx => {
+                                    const r = rows[ctx.dataIndex];
+                                    return ` ${r.label}: ${r.cab} cab. · ${r.ugm} UGM (${safePct(values[ctx.dataIndex], total).toFixed(1)}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function getEnrichedMunicipiosForPeriod() {
+            const saludByMuni = {};
+            BI.casosSalud.filter(s => matchPeriodIso(s.f)).forEach(s => {
+                if (!saludByMuni[s.m]) saludByMuni[s.m] = { casos: 0, unicos: new Set() };
+                saludByMuni[s.m].casos++;
+                saludByMuni[s.m].unicos.add(s.aId);
+            });
+            return BI.municipios13.map(m => {
+                const s = saludByMuni[m.municipio] || { casos: 0, unicos: new Set() };
+                return {
+                    ...m,
+                    casosDinamicos: s.casos,
+                    morbilidadDinamica: safePct(s.unicos.size, m.totalGanado)
+                };
+            });
+        }
+
+        function renderMunicipalRankingChart() {
+            const metric = document.getElementById('ranking-metric-select').value;
+            let list = getEnrichedMunicipiosForPeriod();
+            if (!state.rankingAll13) list = list.filter(m => m.tieneCobertura);
+
+            const valOf = m => {
+                if (metric === 'ugm') return m.totalUGM;
+                if (metric === 'leche30') return convertMilk(m.produccion30dLitros);
+                if (metric === 'morbilidad') return m.morbilidadDinamica;
+                if (metric === 'presion') return m.presionForrajeraPct || 0;
+                return m.totalGanado;
+            };
+
+            list = [...list].sort((a, b) => valOf(b) - valOf(a) || a.municipio.localeCompare(b.municipio));
+            const labels = list.map(m => m.municipio);
+            const activeVals = list.filter(m => m.tieneCobertura).map(valOf);
+            const avgVal = activeVals.length ? activeVals.reduce((a, b) => a + b, 0) / activeVals.length : 0;
+
+            const barColor = (baseHex, muniName) => {
+                if (state.municipio === 'TODOS' || muniName.toLowerCase() === state.municipio.toLowerCase()) return baseHex;
+                return baseHex + '40';
+            };
+
+            let datasets = [];
+            const refLines = [];
+            const refAxis = state.rankingHorizontal ? 'x' : 'y';
+
+            if (metric === 'ganado_ganaderos') {
+                datasets = [
+                    { label: 'Cabezas de Ganado', data: list.map(m => m.totalGanado), backgroundColor: list.map(m => barColor(MATTE.blueDark, m.municipio)), borderRadius: 5 },
+                    { label: 'Ganaderos Operativos', data: list.map(m => m.totalGanaderosOperativos), backgroundColor: list.map(m => barColor(MATTE.greenDark, m.municipio)), borderRadius: 5 }
+                ];
+            } else {
+                const cfg = {
+                    ganado: { label: 'Cabezas de Ganado', color: MATTE.blueDark },
+                    ugm: { label: 'Carga Zootécnica (UGM)', color: MATTE.blueMid },
+                    leche30: { label: `Leche 30d (${unitLabel()})`, color: MATTE.greenDark },
+                    morbilidad: { label: 'Morbilidad (%)', color: MATTE.danger },
+                    presion: { label: 'Presión Forrajera (%)', color: MATTE.teal }
+                }[metric];
+                datasets = [{
+                    label: cfg.label,
+                    data: list.map(valOf),
+                    backgroundColor: list.map(m => barColor(cfg.color, m.municipio)),
+                    borderRadius: 5
+                }];
+                if (avgVal > 0) refLines.push({ axis: refAxis, value: avgVal, color: MATTE.amber, label: `Prom: ${fmtNum(avgVal, 1)}` });
+                if (metric === 'presion') refLines.push({ axis: refAxis, value: 100, color: MATTE.danger, dash: [3, 3], label: '100% Cap.' });
+            }
+
+            destroyChart('ranking');
+            const ctx = document.getElementById('municipalRankingChart').getContext('2d');
+            charts.ranking = new Chart(ctx, {
+                type: 'bar',
+                data: { labels, datasets },
+                options: {
+                    indexAxis: state.rankingHorizontal ? 'y' : 'x',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: (_, elements) => {
+                        if (!elements || !elements.length) return;
+                        const clickedMuni = labels[elements[0].index];
+                        const next = state.municipio.toLowerCase() === clickedMuni.toLowerCase() ? 'TODOS' : clickedMuni;
+                        document.getElementById('global-muni-filter').value = next;
+                        onGlobalFilterChange();
+                    },
+                    plugins: {
+                        legend: { display: metric === 'ganado_ganaderos', position: 'top', align: 'end', labels: { boxWidth: 10, font: { size: 11, weight: 'bold' } } },
+                        referenceLinePlugin: { lines: refLines },
+                        tooltip: {
+                            backgroundColor: '#1b3249',
+                            padding: 10,
+                            cornerRadius: 10,
+                            callbacks: {
+                                afterBody: items => {
+                                    const m = list[items[0]?.dataIndex];
+                                    if (!m) return '';
+                                    return [
+                                        `Fincas: ${m.totalFincas} · Ganaderos: ${m.totalGanaderosOperativos}`,
+                                        `Participación hato: ${m.participacionHatoPct.toFixed(1)}% · UGM: ${m.totalUGM}`
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { beginAtZero: true, grid: { color: state.rankingHorizontal ? MATTE.grid : 'transparent' }, ticks: { font: { size: 10 } } },
+                        y: { beginAtZero: true, grid: { color: state.rankingHorizontal ? 'transparent' : MATTE.grid }, ticks: { font: { size: 10, weight: '600' } } }
+                    }
+                }
+            });
+        }
+
+        function renderMunicipalityCompareChart() {
+            const enriched = getEnrichedMunicipiosForPeriod();
+            const selA = document.getElementById('cmp-muni-a');
+            const selB = document.getElementById('cmp-muni-b');
+            if (!selA || !selB || !enriched.length) return;
+
+            const mA = enriched.find(m => m.municipio === selA.value) || enriched[0];
+            const mB = enriched.find(m => m.municipio === selB.value) || enriched[Math.min(1, enriched.length - 1)];
+
+            const dims = [
+                { label: 'Cabezas', a: mA.totalGanado, b: mB.totalGanado, fmt: v => `${fmtInt(v)} cab.` },
+                { label: 'Ganaderos', a: mA.totalGanaderosOperativos, b: mB.totalGanaderosOperativos, fmt: v => `${fmtInt(v)} prod.` },
+                { label: 'Fincas', a: mA.totalFincas, b: mB.totalFincas, fmt: v => `${fmtInt(v)}` },
+                { label: 'Carga UGM', a: mA.totalUGM, b: mB.totalUGM, fmt: v => `${fmtNum(v, 1)} UGM` },
+                { label: `Leche 30d`, a: convertMilk(mA.produccion30dLitros), b: convertMilk(mB.produccion30dLitros), fmt: v => `${fmtNum(v, 1)} ${unitLabel()}` },
+                { label: 'Crías 12m', a: mA.nacimientos12m, b: mB.nacimientos12m, fmt: v => `${fmtInt(v)}` }
+            ];
+
+            const normA = dims.map(d => { const mx = Math.max(d.a, d.b); return mx > 0 ? +((d.a / mx) * 100).toFixed(1) : 0; });
+            const normB = dims.map(d => { const mx = Math.max(d.a, d.b); return mx > 0 ? +((d.b / mx) * 100).toFixed(1) : 0; });
+
+            destroyChart('compare');
+            const ctx = document.getElementById('muniCompareChart').getContext('2d');
+            charts.compare = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: dims.map(d => d.label),
+                    datasets: [
+                        { label: mA.municipio, data: normA, backgroundColor: MATTE.blueDark, borderRadius: 4 },
+                        { label: mB.municipio, data: normB, backgroundColor: MATTE.greenDark, borderRadius: 4 }
+                    ]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top', labels: { boxWidth: 10, font: { size: 11, weight: 'bold' } } },
+                        tooltip: {
+                            backgroundColor: '#1b3249',
+                            padding: 10,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: ctx => {
+                                    const d = dims[ctx.dataIndex];
+                                    const val = ctx.datasetIndex === 0 ? d.a : d.b;
+                                    return ` ${ctx.dataset.label}: ${d.fmt(val)} (${ctx.parsed.x}%)`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { beginAtZero: true, max: 100, grid: { color: MATTE.grid }, ticks: { font: { size: 10 }, callback: v => `${v}%` } },
+                        y: { grid: { display: false }, ticks: { font: { size: 10, weight: '600' } } }
+                    }
+                }
+            });
+
+            document.getElementById('cmp-summary-strip').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-blue-50/60 border border-blue-200/70">
+                    <span class="block text-[10px] font-bold text-blue-800 uppercase truncate">${escapeHtml(mA.municipio)}</span>
+                    <span class="text-slate-700 num-mono">Raza: <strong>${escapeHtml(mA.razaPrincipal)}</strong> · Morb: <strong>${mA.morbilidadDinamica.toFixed(1)}%</strong></span>
+                </div>
+                <div class="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200/70">
+                    <span class="block text-[10px] font-bold text-emerald-800 uppercase truncate">${escapeHtml(mB.municipio)}</span>
+                    <span class="text-slate-700 num-mono">Raza: <strong>${escapeHtml(mB.razaPrincipal)}</strong> · Morb: <strong>${mB.morbilidadDinamica.toFixed(1)}%</strong></span>
+                </div>
+            `;
+        }
+
+        function renderFarmEfficiencyChart() {
+            const { fincas } = getFilteredData();
+            const avgUgm = fincas.length ? fincas.reduce((a, f) => a + f.totalUGM, 0) / fincas.length : 0;
+
+            const points = fincas.map(f => ({
+                x: f.totalUGM,
+                y: f.rendimiento7dLitrosVaca,
+                r: Math.max(5, Math.min(18, Math.sqrt(Math.max(1, f.totalAnimales)) * 2.2)),
+                finca: f
+            }));
+
+            const colors = fincas.map(f => {
+                if (f.notifObligatoria30d > 0 || f.retirosActivos > 0) return 'rgba(158, 65, 77, 0.78)';
+                if (f.rendimiento7dLitrosVaca >= BI.metaRendimientoL) return 'rgba(60, 115, 89, 0.78)';
+                return 'rgba(181, 132, 58, 0.75)';
+            });
+
+            destroyChart('efficiency');
+            const ctx = document.getElementById('farmEfficiencyChart').getContext('2d');
+            charts.efficiency = new Chart(ctx, {
+                type: 'bubble',
+                data: {
+                    datasets: [{
+                        label: 'Fincas',
+                        data: points,
+                        backgroundColor: colors,
+                        borderColor: '#ffffff',
+                        borderWidth: 1.5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: (_, elements) => {
+                        if (!elements || !elements.length) return;
+                        const f = points[elements[0].index]?.finca;
+                        if (f) window.location.href = `/Farms/Details?id=${encodeURIComponent(f.fincaId)}`;
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        referenceLinePlugin: {
+                            lines: fincas.length ? [
+                                { axis: 'y', value: BI.metaRendimientoL, color: MATTE.greenDark, label: `Meta ${BI.metaRendimientoL} L/vaca` },
+                                { axis: 'x', value: avgUgm, color: MATTE.blueDark, label: `Prom ${avgUgm.toFixed(1)} UGM` }
+                            ] : []
+                        },
+                        tooltip: {
+                            backgroundColor: '#1b3249',
+                            padding: 11,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: ctx => {
+                                    const f = ctx.raw.finca;
+                                    return [
+                                        `${f.nombre} (${f.municipio})`,
+                                        `Hato: ${f.totalAnimales} cab. · ${f.totalUGM} UGM`,
+                                        `Rend. 7d: ${f.rendimiento7dLitrosVaca.toFixed(1)} L/vaca · Margen Est 30d: ${fmtMoney(f.margenEst30dUsd)}`,
+                                        f.retirosActivos > 0 ? `Retiros activos: ${f.retirosActivos}` : 'Estado sanitario: Inocua'
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { title: { display: true, text: 'Carga Zootécnica (UGM)', font: { size: 11, weight: 'bold' } }, beginAtZero: true, grid: { color: MATTE.grid } },
+                        y: { title: { display: true, text: 'Rendimiento 7d (L/vaca/día)', font: { size: 11, weight: 'bold' } }, beginAtZero: true, grid: { color: MATTE.grid } }
+                    }
+                }
+            });
+        }
+
+        function renderBirthsChart() {
+            const { animales, partos } = getFilteredData();
+            let buckets = [];
+            let groupByYear = false;
+
+            if (state.period === 'ALL') {
+                groupByYear = true;
+                const years = [...new Set(animales.map(a => String(a.y)))].sort();
+                buckets = years.length ? years : [BI.hoyNicaraguaIso.slice(0, 4)];
+            } else {
+                const count = state.period === '6' ? 6 : (state.period === '1' ? 3 : 12);
+                buckets = buildContinuousMonths(count);
+            }
+
+            const map = {};
+            buckets.forEach(b => { map[b] = { h: 0, m: 0, p: 0 }; });
+            animales.forEach(a => {
+                const k = groupByYear ? String(a.y) : a.ym;
+                if (!map[k]) return;
+                if (a.s === 'Hembra') map[k].h++; else map[k].m++;
+            });
+            partos.forEach(p => {
+                const k = groupByYear ? p.ym.slice(0, 4) : p.ym;
+                if (map[k]) map[k].p++;
+            });
+
+            const hVals = buckets.map(b => map[b].h);
+            const mVals = buckets.map(b => map[b].m);
+            const pVals = buckets.map(b => map[b].p);
+            const totalH = hVals.reduce((a, b) => a + b, 0);
+            const totalM = mVals.reduce((a, b) => a + b, 0);
+            const total = totalH + totalM;
+            const avg = buckets.length ? total / buckets.length : 0;
+
+            document.getElementById('births-footer').innerHTML = `
+                <span class="text-emerald-700">Hembras: ${totalH} (${safePct(totalH, total).toFixed(0)}%)</span>
+                <span class="text-blue-700">Machos: ${totalM} (${safePct(totalM, total).toFixed(0)}%)</span>
+                <span class="text-amber-700">Partos reg: ${pVals.reduce((a, b) => a + b, 0)}</span>
+            `;
+
+            destroyChart('births');
+            const ctx = document.getElementById('birthsChart').getContext('2d');
+            charts.births = new Chart(ctx, {
+                type: state.birthsType,
+                data: {
+                    labels: buckets,
+                    datasets: [
+                        { label: 'Hembras', data: hVals, backgroundColor: MATTE.greenDark, borderColor: MATTE.greenDark, borderRadius: 4, tension: 0.3, stack: state.birthsType === 'bar' ? 'n' : undefined },
+                        { label: 'Machos', data: mVals, backgroundColor: MATTE.blueMid, borderColor: MATTE.blueMid, borderRadius: 4, tension: 0.3, stack: state.birthsType === 'bar' ? 'n' : undefined },
+                        { type: 'line', label: 'Partos Reg.', data: pVals, borderColor: MATTE.amber, backgroundColor: MATTE.amber, borderWidth: 2, borderDash: [4, 3], tension: 0.25, pointRadius: 2.5 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 'bold' } } },
+                        referenceLinePlugin: { lines: avg > 0 ? [{ axis: 'y', value: avg, color: MATTE.slate, label: `Prom: ${avg.toFixed(1)}` }] : [] },
+                        tooltip: { backgroundColor: '#1b3249', padding: 10, cornerRadius: 10 }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+                        y: { beginAtZero: true, grid: { color: MATTE.grid }, ticks: { precision: 0, font: { size: 10 } } }
+                    }
+                }
+            });
+        }
+
+        function renderDiseasesChart() {
+            const { saludPeriodo, animales } = getFilteredData();
+            const counts = {};
+            saludPeriodo.forEach(s => {
+                if (!counts[s.e]) counts[s.e] = { casos: 0, unicos: new Set(), obl: false };
+                counts[s.e].casos++;
+                counts[s.e].unicos.add(s.aId);
+                if (s.obl) counts[s.e].obl = true;
+            });
+
+            const sorted = Object.entries(counts).sort((a, b) => b[1].casos - a[1].casos).slice(0, 8);
+            const labels = sorted.map(x => x[0]);
+            const values = sorted.map(x => x[1].casos);
+            const colors = sorted.map((x, i) => x[1].obl ? '#b91c1c' : MATTE.palette[(i + 6) % MATTE.palette.length]);
+            const unicosTot = new Set(saludPeriodo.map(s => s.aId)).size;
+
+            document.getElementById('diseases-footer').innerHTML = `
+                <span>Total: ${saludPeriodo.length} casos (${unicosTot} anim.)</span>
+                <span class="text-rose-700">Morbilidad: ${safePct(unicosTot, animales.length).toFixed(1)}%</span>
+            `;
+
+            destroyChart('diseases');
+            const ctx = document.getElementById('diseasesChart').getContext('2d');
+            charts.diseases = new Chart(ctx, {
+                type: state.diseasesType,
+                data: {
+                    labels,
+                    datasets: [{
+                        label: 'Casos Clínicos',
+                        data: values,
+                        backgroundColor: colors,
+                        borderRadius: state.diseasesType === 'bar' ? 5 : 0,
+                        borderColor: '#ffffff',
+                        borderWidth: state.diseasesType === 'doughnut' ? 2 : 0
+                    }]
+                },
+                options: {
+                    indexAxis: state.diseasesType === 'bar' ? 'y' : 'x',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: state.diseasesType === 'doughnut', position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } },
+                        tooltip: {
+                            backgroundColor: '#1b3249',
+                            padding: 10,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: ctx => {
+                                    const info = sorted[ctx.dataIndex][1];
+                                    const pct = safePct(info.casos, saludPeriodo.length);
+                                    return ` ${ctx.label}: ${info.casos} casos (${pct.toFixed(1)}%) · ${info.unicos.size} anim.${info.obl ? ' [IPSA OBLIG.]' : ''}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: state.diseasesType === 'bar' ? {
+                        x: { beginAtZero: true, grid: { color: MATTE.grid }, ticks: { precision: 0, font: { size: 10 } } },
+                        y: { grid: { display: false }, ticks: { font: { size: 10, weight: '600' } } }
+                    } : {}
+                }
+            });
+        }
+
+        function renderBreedsChart() {
+            const propFilter = document.getElementById('breeds-proposito-filter')?.value || 'TODOS';
+            const { animales } = getFilteredData();
+            const filtered = propFilter === 'TODOS' ? animales : animales.filter(a => a.pr === propFilter);
+
+            const counts = {};
+            filtered.forEach(a => {
+                if (!counts[a.r]) counts[a.r] = { cab: 0, ugm: 0, pr: a.pr };
+                counts[a.r].cab++;
+                counts[a.r].ugm += (a.ugm || 0);
+            });
+
+            let sorted = Object.entries(counts).sort((a, b) => b[1].cab - a[1].cab);
+            if (sorted.length > 8) {
+                const top7 = sorted.slice(0, 7);
+                const rest = sorted.slice(7).reduce((acc, x) => ({ cab: acc.cab + x[1].cab, ugm: acc.ugm + x[1].ugm, pr: 'Mixto' }), { cab: 0, ugm: 0, pr: 'Mixto' });
+                sorted = [...top7, ['Otras razas', rest]];
+            }
+
+            const labels = sorted.map(x => x[0]);
+            const values = sorted.map(x => x[1].cab);
+            const top = sorted[0];
+
+            document.getElementById('breeds-footer').innerHTML = `
+                <span>Diversidad: ${Object.keys(counts).length} razas</span>
+                <span class="text-blue-800">${top ? `${escapeHtml(top[0])} (${safePct(top[1].cab, filtered.length).toFixed(1)}%)` : 'Sin datos'}</span>
+            `;
+
+            destroyChart('breeds');
+            const ctx = document.getElementById('breedsChart').getContext('2d');
+            charts.breeds = new Chart(ctx, {
+                type: state.breedsType,
+                data: {
+                    labels,
+                    datasets: [{
+                        label: 'Cabezas',
+                        data: values,
+                        backgroundColor: labels.map((_, i) => MATTE.palette[i % MATTE.palette.length]),
+                        borderRadius: state.breedsType === 'bar' ? 5 : 0,
+                        borderWidth: state.breedsType === 'doughnut' ? 2 : 0,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    indexAxis: state.breedsType === 'bar' ? 'y' : 'x',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: (_, elements) => {
+                        if (!elements || !elements.length) return;
+                        const breed = labels[elements[0].index];
+                        if (breed && breed !== 'Otras razas') {
+                            window.location.href = `/Animals/Index?Raza=${encodeURIComponent(breed)}`;
+                        }
+                    },
+                    plugins: {
+                        legend: { display: state.breedsType === 'doughnut', position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } },
+                        tooltip: {
+                            backgroundColor: '#1b3249',
+                            padding: 10,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: ctx => {
+                                    const info = sorted[ctx.dataIndex][1];
+                                    return ` ${ctx.label} (${info.pr}): ${info.cab} cab. (${safePct(info.cab, filtered.length).toFixed(1)}%) · ${info.ugm.toFixed(1)} UGM`;
+                                }
+                            }
+                        }
+                    },
+                    scales: state.breedsType === 'bar' ? {
+                        x: { beginAtZero: true, grid: { color: MATTE.grid }, ticks: { precision: 0, font: { size: 10 } } },
+                        y: { grid: { display: false }, ticks: { font: { size: 10, weight: '600' } } }
+                    } : {}
+                }
+            });
+        }
+
+        function renderActionableAlertsList() {
+            const { alertas } = getFilteredData();
+            document.getElementById('alerts-count-badge').textContent = `${alertas.length} alertas`;
+            const el = document.getElementById('actionable-alerts-list');
+
+            if (!alertas.length) {
+                el.innerHTML = `<div class="md:col-span-2 empty-state-exec">
+                    <div class="empty-icon"><span class="material-symbols-outlined">verified_user</span></div>
+                    <p class="text-sm font-bold text-emerald-800">Sin alertas operativas ni sanitarias pendientes</p>
+                    <p class="text-xs text-slate-500">Todas las fincas en el filtro activo operan dentro de los parámetros esperados.</p>
+                </div>`;
+                return;
+            }
+
+            el.innerHTML = alertas.map(a => {
+                const cls = a.severidad === 'CRITICA' ? 'delta-danger' : (a.severidad === 'ALTA' ? 'delta-warn' : 'delta-neutral');
+                const border = a.severidad === 'CRITICA' ? 'border-l-rose-600' : (a.severidad === 'ALTA' ? 'border-l-amber-500' : 'border-l-blue-600');
+                return `<div class="p-3.5 rounded-xl bg-[#f8fafc] border border-slate-200/80 border-l-4 ${border} flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span class="metric-delta ${cls}">${escapeHtml(a.severidad)}</span>
+                            <span class="text-[10px] font-bold text-slate-500 uppercase">${escapeHtml(a.categoria)}</span>
+                        </div>
+                        <p class="text-xs font-extrabold text-blue-950">${escapeHtml(a.titulo)}</p>
+                        <p class="text-[11px] text-slate-600 mt-0.5">${escapeHtml(a.detalle)}</p>
+                    </div>
+                    <a href="${escapeHtml(a.url)}" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-[11px] font-bold text-blue-800 transition">
+                        ${escapeHtml(a.accionTexto)} →
+                    </a>
+                </div>`;
+            }).join('');
+        }
+
+        // =========================================================================
+        // 5. TABLAS MAESTRAS (13 MUNICIPIOS + RANKING DE FINCAS) Y EXPORTACIÓN CSV
+        // =========================================================================
+        function renderMasterMunicipiosTable() {
+            const q = (document.getElementById('muni-table-search')?.value || '').trim().toLowerCase();
+            let rows = getEnrichedMunicipiosForPeriod();
+            if (!state.tableAll13) rows = rows.filter(m => m.tieneCobertura);
+            if (q) rows = rows.filter(m => m.municipio.toLowerCase().includes(q) || (m.razaPrincipal || '').toLowerCase().includes(q));
+
+            const key = state.muniSortKey;
+            const dir = state.muniSortDir === 'asc' ? 1 : -1;
+            rows.sort((a, b) => {
+                const va = a[key] ?? -1, vb = b[key] ?? -1;
+                if (typeof va === 'string') return va.localeCompare(vb) * dir;
+                return (va - vb) * dir;
+            });
+
+            const u = unitLabel();
+            document.getElementById('th-muni-leche-hoy').textContent = `Hoy (${u}) ↕`;
+            document.getElementById('th-muni-leche-30d').textContent = `30d (${u}) ↕`;
+
+            const tbody = document.getElementById('muni-master-tbody');
+            tbody.innerHTML = rows.map(m => {
+                const selected = state.municipio !== 'TODOS' && m.municipio.toLowerCase() === state.municipio.toLowerCase();
+                const rendCls = m.rendimiento7dLitrosVaca >= BI.metaRendimientoL ? 'delta-up' : (m.rendimiento7dLitrosVaca >= 3.2 ? 'delta-warn' : (m.rendimiento7dLitrosVaca > 0 ? 'delta-danger' : 'delta-neutral'));
+                const presTxt = m.areaPotrerosMz > 0
+                    ? `${fmtNum(m.areaPotrerosMz, 1)} mz · <strong class="${(m.presionForrajeraPct || 0) > 105 ? 'text-rose-700' : 'text-emerald-700'}">${(m.presionForrajeraPct || 0).toFixed(0)}%</strong>`
+                    : `<span class="text-slate-400">Sin potreros</span>`;
+                return `<tr onclick="selectMuniFromRow('${escapeHtml(m.municipio).replace(/'/g, "\\'")}')" class="cursor-pointer ${selected ? 'bg-blue-50/70' : ''} ${!m.tieneCobertura ? 'opacity-60' : ''}">
+                    <td>
+                        <div class="flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full ${m.tieneCobertura ? 'bg-emerald-600' : 'bg-slate-300'} shrink-0"></span>
+                            <div>
+                                <span class="font-bold text-blue-950">${escapeHtml(m.municipio)}</span>
+                                ${!m.tieneCobertura ? '<span class="ml-1.5 text-[10px] text-slate-400 font-semibold">Sin cobertura</span>' : ''}
+                            </div>
+                        </div>
+                    </td>
+                    <td class="num">${m.totalFincas}</td>
+                    <td class="num" title="Domiciliados en app: ${m.totalGanaderosDomiciliados}">${m.totalGanaderosOperativos}</td>
+                    <td class="num">
+                        <span class="font-bold text-blue-950">${fmtInt(m.totalGanado)}</span>
+                        <span class="text-[10px] text-slate-500 ml-1">(${m.participacionHatoPct.toFixed(1)}%)</span>
+                    </td>
+                    <td class="num font-bold text-blue-800">${fmtNum(m.totalUGM, 1)}</td>
+                    <td class="num text-[11px]">${presTxt}</td>
+                    <td class="num font-semibold text-emerald-700">${state.unit === 'USD' ? fmtMoney(convertMilk(m.produccionHoyLitros)) : fmtNum(convertMilk(m.produccionHoyLitros), 1)}</td>
+                    <td class="num">${state.unit === 'USD' ? fmtMoney(convertMilk(m.produccion30dLitros)) : fmtNum(convertMilk(m.produccion30dLitros), 1)}</td>
+                    <td class="num"><span class="metric-delta ${rendCls}">${m.rendimiento7dLitrosVaca > 0 ? m.rendimiento7dLitrosVaca.toFixed(1) : '—'}</span></td>
+                    <td class="num">
+                        <span class="${m.retirosActivos > 0 ? 'text-rose-700 font-bold' : 'text-emerald-700 font-semibold'}">${m.inocuidadHatoPct.toFixed(1)}%</span>
+                        ${m.retirosActivos > 0 ? `<span class="block text-[10px] text-rose-700">${m.retirosActivos} ret.</span>` : ''}
+                    </td>
+                    <td class="num">${m.casosDinamicos} <span class="text-[10px] text-slate-500">(${m.morbilidadDinamica.toFixed(1)}%)</span></td>
+                    <td class="num">${m.nacimientos12m} <span class="text-[10px] text-slate-500">/ ${m.tasaPrenezConfirmadaPct.toFixed(0)}%</span></td>
+                    <td>
+                        <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">${escapeHtml(m.razaPrincipal)}</span>
+                        ${m.gdpPromedioGramosDia != null ? `<span class="block text-[10px] num-mono text-emerald-700 mt-0.5">${m.gdpPromedioGramosDia} g/d</span>` : ''}
+                    </td>
+                </tr>`;
+            }).join('');
+
+            // Totales Consolidados Ponderados (sin doble conteo de ganaderos)
+            const sumF = rows.reduce((a, m) => a + m.totalFincas, 0);
+            const sumG = rows.reduce((a, m) => a + m.totalGanado, 0);
+            const sumU = rows.reduce((a, m) => a + m.totalUGM, 0);
+            const sumMz = rows.reduce((a, m) => a + m.areaPotrerosMz, 0);
+            const sumHoy = rows.reduce((a, m) => a + m.produccionHoyLitros, 0);
+            const sum30 = rows.reduce((a, m) => a + m.produccion30dLitros, 0);
+            const sumCas = rows.reduce((a, m) => a + m.casosDinamicos, 0);
+            const sumNac = rows.reduce((a, m) => a + m.nacimientos12m, 0);
+            const ganTot = q ? rows.reduce((a, m) => a + m.totalGanaderosOperativos, 0) : BI.totalGanaderosConFincaUnicos;
+
+            document.getElementById('muni-master-tfoot').innerHTML = `<tr>
+                <td>TOTAL CONSOLIDADO (${rows.length} mun.)</td>
+                <td class="num">${sumF}</td>
+                <td class="num">${ganTot}</td>
+                <td class="num">${fmtInt(sumG)} (100%)</td>
+                <td class="num">${fmtNum(sumU, 1)}</td>
+                <td class="num">${fmtNum(sumMz, 1)} mz</td>
+                <td class="num">${state.unit === 'USD' ? fmtMoney(convertMilk(sumHoy)) : fmtNum(convertMilk(sumHoy), 1)}</td>
+                <td class="num">${state.unit === 'USD' ? fmtMoney(convertMilk(sum30)) : fmtNum(convertMilk(sum30), 1)}</td>
+                <td class="num">—</td>
+                <td class="num">—</td>
+                <td class="num">${sumCas}</td>
+                <td class="num">${sumNac}</td>
+                <td>Chinandega</td>
+            </tr>`;
+        }
+
+        function renderMasterFincasTable() {
+            const q = (document.getElementById('finca-table-search')?.value || '').trim().toLowerCase();
+            let rows = BI.fincas.filter(f => matchMuni(f.municipio));
+            if (q) rows = rows.filter(f => f.nombre.toLowerCase().includes(q) || f.ganadero.toLowerCase().includes(q) || f.municipio.toLowerCase().includes(q));
+
+            if (state.fincaRankMode === 'riesgo') {
+                rows.sort((a, b) => b.scoreRiesgo - a.scoreRiesgo || b.retirosActivos - a.retirosActivos);
+            } else {
+                rows.sort((a, b) => b.rendimiento7dLitrosVaca - a.rendimiento7dLitrosVaca || b.margenEst30dUsd - a.margenEst30dUsd);
+            }
+
+            const tbody = document.getElementById('finca-master-tbody');
+            if (!rows.length) {
+                tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-slate-500">No se encontraron fincas con los filtros aplicados.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = rows.map(f => {
+                const riskCls = f.scoreRiesgo >= 40 ? 'delta-danger' : (f.scoreRiesgo >= 15 ? 'delta-warn' : 'delta-up');
+                const syncCls = f.diasSinSync != null && f.diasSinSync <= 7 ? 'text-emerald-700' : 'text-amber-700';
+                const badges = [];
+                if (f.notifObligatoria30d > 0) badges.push(`<span class="metric-delta delta-danger">IPSA (${f.notifObligatoria30d})</span>`);
+                if (f.retirosActivos > 0) badges.push(`<span class="metric-delta delta-danger">${f.retirosActivos} retiro</span>`);
+                if (f.partosAtrasados > 0) badges.push(`<span class="metric-delta delta-warn">${f.partosAtrasados} p. atras.</span>`);
+                if (!badges.length) badges.push(`<span class="metric-delta ${riskCls}">Score ${f.scoreRiesgo}</span>`);
+
+                return `<tr>
+                    <td>
+                        <a href="/Farms/Details?id=${encodeURIComponent(f.fincaId)}" class="font-bold text-blue-950 hover:text-blue-700 hover:underline">${escapeHtml(f.nombre)}</a>
+                        <span class="block text-[11px] text-slate-500">${escapeHtml(f.ganadero)}</span>
+                    </td>
+                    <td><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">${escapeHtml(f.municipio)}</span></td>
+                    <td class="num"><strong>${f.totalAnimales}</strong> <span class="text-[10px] text-slate-500">(${f.vacasAdultas} vac.)</span><span class="block text-[10px] text-blue-800">${f.totalUGM.toFixed(1)} UGM</span></td>
+                    <td class="num">${f.areaMz > 0 ? `${f.areaMz.toFixed(1)} mz<span class="block text-[10px] ${(f.presionForrajeraPct || 0) > 105 ? 'text-rose-700 font-bold' : 'text-emerald-700'}">${(f.presionForrajeraPct || 0).toFixed(0)}% pres.</span>` : '<span class="text-slate-400">Sin potr.</span>'}</td>
+                    <td class="num"><strong>${fmtNum(convertMilk(f.litros30dAptos), 1)} ${unitLabel()}</strong><span class="block text-[10px] ${f.rendimiento7dLitrosVaca >= BI.metaRendimientoL ? 'text-emerald-700' : 'text-slate-500'}">${f.rendimiento7dLitrosVaca.toFixed(1)} L/vaca</span></td>
+                    <td class="num font-bold ${f.margenEst30dUsd >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${f.margenEst30dUsd >= 0 ? '+' : ''}${fmtMoney(f.margenEst30dUsd)}${f.margenEst30dPct != null ? `<span class="block text-[10px] text-slate-500">${f.margenEst30dPct.toFixed(0)}%</span>` : ''}</td>
+                    <td><div class="flex flex-wrap gap-1">${badges.join('')}</div></td>
+                    <td class="num font-bold ${syncCls}">${escapeHtml(f.ultimoSyncTexto)}</td>
+                    <td class="print:hidden">
+                        <div class="flex items-center gap-1">
+                            <a href="/Farms/Details?id=${encodeURIComponent(f.fincaId)}" class="px-2 py-1 rounded bg-blue-50 text-blue-800 hover:bg-blue-100 text-[11px] font-bold">Ficha</a>
+                            <a href="/Animals/Index?Finca=${encodeURIComponent(f.nombre)}" class="px-2 py-1 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 text-[11px] font-bold">Hato</a>
+                            <a href="/Pastures/Index?FincaFilter=${encodeURIComponent(f.fincaId)}" class="px-2 py-1 rounded bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[11px] font-bold">Potr.</a>
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+
+        function escapeCsvCell(v) {
+            let s = v == null ? '' : String(v);
+            if (/^[=+\-@@\t\r]/.test(s)) s = "'" + s;
+            if (/[",\r\n]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
+            return s;
+        }
+
+        function downloadCsv(filename, headerCols, rowArrays) {
+            const lines = [headerCols.map(escapeCsvCell).join(','), ...rowArrays.map(r => r.map(escapeCsvCell).join(','))];
+            const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function exportMunicipiosCsv() {
+            const rows = getEnrichedMunicipiosForPeriod();
+            downloadCsv(`matriz_municipios_chinandega_${BI.hoyNicaraguaIso}.csv`,
+                ['Municipio', 'Cobertura', 'Fincas', 'Ganaderos_Operativos', 'Cabezas', 'Participacion_Pct', 'Vacas_Adultas', 'Carga_UGM', 'Area_Potreros_Mz', 'Area_Potreros_Ha', 'Presion_Forrajera_Pct', 'Leche_Hoy_L', 'Leche_30d_L', 'Rendimiento_7d_L_Vaca', 'Inocuidad_Hato_Pct', 'Retiros_Activos', 'Casos_Salud_Periodo', 'Morbilidad_Pct', 'Crias_12m', 'Prenez_Confirmada_Pct', 'GDP_g_dia', 'Raza_Principal'],
+                rows.map(m => [m.municipio, m.tieneCobertura ? 'ACTIVO' : 'SIN COBERTURA', m.totalFincas, m.totalGanaderosOperativos, m.totalGanado, m.participacionHatoPct, m.vacasAdultas, m.totalUGM, m.areaPotrerosMz, m.areaPotrerosHa, m.presionForrajeraPct ?? '', m.produccionHoyLitros, m.produccion30dLitros, m.rendimiento7dLitrosVaca, m.inocuidadHatoPct, m.retirosActivos, m.casosDinamicos, m.morbilidadDinamica, m.nacimientos12m, m.tasaPrenezConfirmadaPct, m.gdpPromedioGramosDia ?? '', m.razaPrincipal])
+            );
+        }
+
+        function exportFincasCsv() {
+            const rows = BI.fincas.filter(f => matchMuni(f.municipio));
+            downloadCsv(`ranking_fincas_chinandega_${BI.hoyNicaraguaIso}.csv`,
+                ['Finca', 'Ganadero', 'Telefono', 'Municipio', 'Comarca', 'Cabezas', 'Vacas_Adultas', 'Carga_UGM', 'Area_Mz', 'Presion_Forrajera_Pct', 'Leche_Apta_30d_L', 'Leche_Descarte_30d_L', 'Rendimiento_7d_L_Vaca', 'Ingresos_Est_30d_USD', 'Costos_Est_30d_USD', 'Margen_Est_30d_USD', 'Retiros_Activos', 'Notif_Obligatoria_30d', 'Partos_Atrasados', 'GDP_g_dia', 'Score_Riesgo', 'Ultimo_Sync'],
+                rows.map(f => [f.nombre, f.ganadero, f.telefono, f.municipio, f.comarca, f.totalAnimales, f.vacasAdultas, f.totalUGM, f.areaMz, f.presionForrajeraPct ?? '', f.litros30dAptos, f.litros30dDescarte, f.rendimiento7dLitrosVaca, f.ingresosEst30dUsd, f.costosEst30dUsd, f.margenEst30dUsd, f.retirosActivos, f.notifObligatoria30d, f.partosAtrasados, f.gdpGramosDia ?? '', f.scoreRiesgo, f.ultimoSyncTexto])
+            );
+        }
+
+        // =========================================================================
+        // 6. CONTROLADORES DE INTERACCIÓN, PESTAÑAS Y EXPORTACIÓN PNG
+        // =========================================================================
+        function renderActiveTabContent() {
+            if (state.activeTab === 'overview') {
+                renderProductionTrendChart();
+                renderDemographicsChart();
+            } else if (state.activeTab === 'territory') {
+                renderMunicipalRankingChart();
+                renderMunicipalityCompareChart();
+                renderFarmEfficiencyChart();
+            } else if (state.activeTab === 'health') {
+                renderBirthsChart();
+                renderDiseasesChart();
+                renderBreedsChart();
+                renderActionableAlertsList();
+            } else if (state.activeTab === 'matrix') {
+                renderMasterMunicipiosTable();
+                renderMasterFincasTable();
+            }
+        }
+
+        function switchExecTab(tabId) {
+            state.activeTab = tabId;
+            try {
+                sessionStorage.setItem('gnic_exec_tab', tabId);
+                if (window.location.hash !== '#' + tabId) {
+                    history.replaceState(null, '', '#' + tabId);
+                }
+            } catch (_) { }
+            document.querySelectorAll('[role="tab"][data-exec-tab]').forEach(btn => {
+                btn.setAttribute('aria-selected', btn.dataset.execTab === tabId ? 'true' : 'false');
+            });
+            document.querySelectorAll('[data-exec-panel]').forEach(panel => {
+                panel.classList.toggle('hidden', panel.dataset.execPanel !== tabId);
+            });
+            requestAnimationFrame(renderActiveTabContent);
+        }
+
+        function onGlobalFilterChange() {
+            state.municipio = document.getElementById('global-muni-filter').value;
+            state.period = document.getElementById('global-period-filter').value;
+            updateKpiCardsAndSynthesis();
+            renderActiveTabContent();
+        }
+
+        function resetGlobalMunicipio() {
+            document.getElementById('global-muni-filter').value = 'TODOS';
+            onGlobalFilterChange();
+        }
+
+        function selectMuniFromRow(muniName) {
+            const next = state.municipio.toLowerCase() === muniName.toLowerCase() ? 'TODOS' : muniName;
+            document.getElementById('global-muni-filter').value = next;
+            onGlobalFilterChange();
+        }
+
+        function setDashboardUnit(unit) {
+            state.unit = unit;
+            ['L', 'Kg', 'USD'].forEach(u => {
+                const btn = document.getElementById(`btn-unit-${u.toLowerCase()}`);
+                const active = u === unit;
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                btn.className = active
+                    ? 'px-2.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition'
+                    : 'px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition';
+            });
+            updateKpiCardsAndSynthesis();
+            renderActiveTabContent();
+        }
+
+        function setTrendWindow(days) {
+            state.trendWindow = days;
+            document.getElementById('btn-trend-7d').className = days === 7 ? 'px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-xs' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-blue-900';
+            document.getElementById('btn-trend-30d').className = days === 30 ? 'px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-xs' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-blue-900';
+            renderProductionTrendChart();
+        }
+
+        function setDemoMetric(metric) {
+            state.demoMetric = metric;
+            document.getElementById('btn-demo-cab').className = metric === 'cabezas' ? 'px-2 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200' : 'px-2 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200';
+            document.getElementById('btn-demo-ugm').className = metric === 'ugm' ? 'px-2 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200' : 'px-2 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200';
+            renderDemographicsChart();
+        }
+
+        function toggleRankingOrientation() { state.rankingHorizontal = !state.rankingHorizontal; renderMunicipalRankingChart(); }
+        function toggleRankingScope() {
+            state.rankingAll13 = !state.rankingAll13;
+            document.getElementById('btn-ranking-scope').textContent = state.rankingAll13 ? '13 Oficiales' : 'Solo Activos';
+            renderMunicipalRankingChart();
+        }
+        function toggleBirthsChartType() { state.birthsType = state.birthsType === 'bar' ? 'line' : 'bar'; renderBirthsChart(); }
+        function toggleDiseasesChartType() { state.diseasesType = state.diseasesType === 'bar' ? 'doughnut' : 'bar'; renderDiseasesChart(); }
+        function toggleBreedsChartType() { state.breedsType = state.breedsType === 'doughnut' ? 'bar' : 'doughnut'; renderBreedsChart(); }
+        function toggleTableMuniScope() {
+            state.tableAll13 = !state.tableAll13;
+            document.getElementById('btn-muni-scope').textContent = state.tableAll13 ? '13 Oficiales' : 'Solo Activos';
+            renderMasterMunicipiosTable();
+        }
+        function sortMuniTable(key) {
+            if (state.muniSortKey === key) state.muniSortDir = state.muniSortDir === 'desc' ? 'asc' : 'desc';
+            else { state.muniSortKey = key; state.muniSortDir = key === 'municipio' || key === 'razaPrincipal' ? 'asc' : 'desc'; }
+            renderMasterMunicipiosTable();
+        }
+        function switchMatrixView(view) {
+            state.matrixView = view;
+            document.getElementById('matrix-municipios-card').classList.toggle('hidden', view !== 'municipios');
+            document.getElementById('matrix-fincas-card').classList.toggle('hidden', view !== 'fincas');
+            document.getElementById('btn-mat-munis').className = view === 'municipios' ? 'px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition' : 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition';
+            document.getElementById('btn-mat-fincas').className = view === 'fincas' ? 'px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition' : 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition';
+        }
+        function setFincaRankMode(mode) {
+            state.fincaRankMode = mode;
+            document.getElementById('btn-finca-risk').className = mode === 'riesgo' ? 'px-2.5 py-1 rounded-md bg-white text-rose-800 shadow-xs' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-rose-800';
+            document.getElementById('btn-finca-top').className = mode === 'top' ? 'px-2.5 py-1 rounded-md bg-white text-emerald-800 shadow-xs' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-emerald-800';
+            renderMasterFincasTable();
+        }
+
+        function downloadChartPng(canvasId, filename) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+            const exportCanvas = document.createElement('canvas');
+            exportCanvas.width = canvas.width;
+            exportCanvas.height = canvas.height;
+            const ectx = exportCanvas.getContext('2d');
+            ectx.fillStyle = '#ffffff';
+            ectx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+            ectx.drawImage(canvas, 0, 0);
+            const a = document.createElement('a');
+            a.download = filename;
+            a.href = exportCanvas.toDataURL('image/png', 1.0);
+            a.click();
+        }
+
+        // Navegación con teclado en tabs (ArrowLeft / ArrowRight)
+        document.querySelectorAll('[role="tab"][data-exec-tab]').forEach((tab, idx, all) => {
+            tab.addEventListener('keydown', e => {
+                if (e.key === 'ArrowRight') { e.preventDefault(); const n = all[(idx + 1) % all.length]; n.focus(); switchExecTab(n.dataset.execTab); }
+                if (e.key === 'ArrowLeft') { e.preventDefault(); const p = all[(idx - 1 + all.length) % all.length]; p.focus(); switchExecTab(p.dataset.execTab); }
+            });
+        });
+
+        // Pre-poblar tabla maestra antes de imprimir para que salga completa en PDF
+        window.addEventListener('beforeprint', () => {
+            renderMasterMunicipiosTable();
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const selB = document.getElementById('cmp-muni-b');
+            if (selB && selB.options.length > 1) selB.selectedIndex = 1;
+            updateKpiCardsAndSynthesis();
+            renderMasterMunicipiosTable();
+            renderMasterFincasTable();
+            renderActionableAlertsList();
+
+            const validTabs = ['overview', 'territory', 'health', 'matrix'];
+            const hashTab = (window.location.hash || '').replace('#', '').trim();
+            let savedTab = '';
+            try { savedTab = sessionStorage.getItem('gnic_exec_tab') || ''; } catch (_) { }
+            const initialTab = validTabs.includes(hashTab)
+                ? hashTab
+                : (validTabs.includes(savedTab) ? savedTab : 'overview');
+
+            if (initialTab !== 'overview') {
+                switchExecTab(initialTab);
+            } else {
+                renderProductionTrendChart();
+                renderDemographicsChart();
+            }
+        });
+    </script>
+}

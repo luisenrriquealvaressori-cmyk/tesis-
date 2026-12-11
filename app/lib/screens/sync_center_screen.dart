@@ -22,6 +22,14 @@ class SyncCenterScreen extends StatelessWidget {
         e.contains('connection')) {
       return 'No hay conexión con el servidor. Tus datos están seguros en el teléfono y se enviarán cuando haya señal.';
     }
+    if (e.contains('409') ||
+        e.contains('conflicto') ||
+        e.contains('propiedad')) {
+      return 'Conflicto de seguridad (409): uno o más registros pertenecen a otra cuenta o finca. Verifica tu sesión.';
+    }
+    if (e.contains('429')) {
+      return 'Demasiados intentos seguidos. Espera un minuto y vuelve a intentar.';
+    }
     if (e.contains('401') || e.contains('unauthorized')) {
       return 'Tu sesión expiró. Cierra sesión e inicia de nuevo para sincronizar.';
     }
@@ -39,7 +47,8 @@ class SyncCenterScreen extends StatelessWidget {
             elevation: 0,
             leading: IconButton(
               icon: const Icon(CupertinoIcons.back, color: IosTheme.labelPrimary),
-              onPressed: () => context.pop(),
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go('/dashboard'),
             ),
             title: Text(
               'Centro de Sincronización',
@@ -110,7 +119,15 @@ class SyncCenterScreen extends StatelessWidget {
         statusColor = IosTheme.systemBlue;
         statusIcon = CupertinoIcons.arrow_2_circlepath;
         statusTitle = 'Sincronizando...';
-        statusSubtitle = 'Enviando y recibiendo tus datos...';
+        statusSubtitle = sync.syncStepMessage.isNotEmpty
+            ? sync.syncStepMessage
+            : 'Enviando y recibiendo tus datos...';
+        break;
+      case SyncState.error:
+        statusColor = IosTheme.systemRed;
+        statusIcon = CupertinoIcons.exclamationmark_triangle_fill;
+        statusTitle = 'Error de Sincronización';
+        statusSubtitle = _friendlyError(sync.lastError ?? '');
         break;
     }
 
@@ -357,6 +374,17 @@ class SyncCenterScreen extends StatelessWidget {
     );
   }
 
+  String _formatLastSync(DateTime? dt) {
+    if (dt == null) return 'Sin sincronización previa';
+    final local = dt.toLocal();
+    final d = local.day.toString().padLeft(2, '0');
+    final m = local.month.toString().padLeft(2, '0');
+    final y = local.year.toString();
+    final h = local.hour.toString().padLeft(2, '0');
+    final min = local.minute.toString().padLeft(2, '0');
+    return '$d/$m/$y $h:$min';
+  }
+
   Widget _buildIosInfoCard(BuildContext context, SyncProvider sync) {
     return IosGroupedCard(
       margin: EdgeInsets.zero,
@@ -370,12 +398,40 @@ class SyncCenterScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Datos respaldados en la nube', style: IosTheme.subheadline),
+                  Expanded(
+                    child: Text(
+                      'Datos respaldados en la nube',
+                      overflow: TextOverflow.ellipsis,
+                      style: IosTheme.subheadline,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Text(
                     sync.lastError != null
                         ? 'Atención'
                         : (sync.pendingCount == 0 ? 'Al día' : 'En cola'),
                     style: IosTheme.callout.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Última sincronización',
+                      overflow: TextOverflow.ellipsis,
+                      style: IosTheme.subheadline,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _formatLastSync(sync.lastSyncAt),
+                    style: IosTheme.footnote.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: IosTheme.labelPrimary,
+                    ),
                   ),
                 ],
               ),

@@ -1,0 +1,261 @@
+@page
+@model WEB.Pages.Traceability.DetailsModel
+@{
+    ViewData["Title"] = $"Pasaporte de Trazabilidad: Arete {Model.Animal?.Identificacion}";
+    bool autenticado = User.Identity?.IsAuthenticated == true;
+    int edadMeses = Model.Animal != null
+        ? (int)Math.Floor((API.Services.ZootecniaHelper.AhoraNicaragua() - Model.Animal.FechaNacimiento).TotalDays / 30.4375)
+        : 0;
+    string categoriaSexo = Model.Animal?.Sexo == SexoAnimal.Hembra
+        ? (edadMeses >= 24 ? "Hembra (Vaca)" : (edadMeses >= 12 ? "Hembra (Vaquilla)" : "Hembra (Ternera)"))
+        : (edadMeses >= 24 ? "Macho (Toro)" : (edadMeses >= 12 ? "Macho (Novillo)" : "Macho (Ternero)"));
+}
+
+<div class="max-w-4xl mx-auto space-y-6 print:p-0 print:max-w-full">
+    <!-- Back to internal or Public verification banner -->
+    <div class="flex items-center justify-between print:hidden">
+        @if (autenticado)
+        {
+            <a asp-page="/Animals/Index" class="inline-flex items-center gap-1.5 text-xs font-black text-slate-500 hover:text-emerald-700 transition">
+                <span class="material-symbols-outlined text-sm">arrow_back</span>
+                <span>Volver al Padrón Bovino</span>
+            </a>
+        }
+        else
+        {
+            <span class="inline-flex items-center gap-1.5 text-xs font-black text-emerald-700">
+                <span class="material-symbols-outlined text-sm">verified_user</span>
+                <span>Portal Público de Verificación Sanitaria</span>
+            </span>
+        }
+
+        <div class="flex items-center gap-3">
+            <button type="button" onclick="window.print()" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-md transition inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-base">print</span>
+                <span>Imprimir Pasaporte Oficial</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Official Bovine Passport Document -->
+    <div class="bg-white rounded-3xl border-2 border-slate-200 shadow-xl overflow-hidden print:border-none print:shadow-none">
+        
+        <!-- Header Banner with Certificate Badge (azul pizarra mate + complemento verde salvia; claro en impresión) -->
+        <div class="bg-gradient-to-r from-blue-900 via-blue-800 to-emerald-800 text-white p-6 sm:p-8 relative overflow-hidden print:bg-none print:bg-white print:text-slate-900 print:border-b-2 print:border-blue-800">
+            <div class="absolute top-0 right-0 w-64 h-64 bg-emerald-400/10 rounded-full blur-3xl -translate-y-12 translate-x-12 print:hidden"></div>
+
+            <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                <div>
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="px-3 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 uppercase tracking-wider print:border print:border-emerald-700">
+                            Pasaporte Bovino Digital
+                        </span>
+                        <span class="text-xs text-blue-100 print:text-slate-700 font-mono font-bold">@Model.SelloCertificacionCodigo</span>
+                    </div>
+                    <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-white print:text-slate-900">
+                        Arete: @Model.Animal?.Identificacion
+                    </h1>
+                    <p class="text-xs text-blue-100/90 print:text-slate-600 mt-1">
+                        Certificado Oficial de Origen, Biometría e Inocuidad Farmacológica
+                    </p>
+                </div>
+
+                <!-- Live Local SVG QR Code for Verification -->
+                <div class="bg-white p-2.5 rounded-2xl shadow-lg print:shadow-none print:border print:border-slate-300 shrink-0 flex flex-col items-center">
+                    <div class="w-24 h-24 rounded-lg overflow-hidden [&_svg]:w-full [&_svg]:h-full" aria-label="QR Verificación">@Html.Raw(Model.QrSvgMarkup)</div>
+                    <span class="text-[9px] font-black text-slate-800 uppercase mt-1 tracking-wider">Escanear para Validar</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Inocuity Sanitary Status Alert Banner -->
+        <div class="p-4 px-6 sm:px-8 @(Model.InocuidadConforme ? "bg-emerald-50 border-b border-emerald-100" : "bg-rose-50 border-b border-rose-100") flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl @(Model.InocuidadConforme ? "bg-emerald-600 text-white" : "bg-rose-600 text-white") flex items-center justify-center font-black">
+                    <span class="material-symbols-outlined text-lg">@(Model.InocuidadConforme ? "verified" : "warning")</span>
+                </div>
+                <div>
+                    <h3 class="text-xs font-black @(Model.InocuidadConforme ? "text-emerald-950" : "text-rose-950")">
+                        @(Model.InocuidadConforme ? "CERTIFICACIÓN DE INOCUIDAD CONFORME" : "ALERTA: PERÍODO DE RETIRO SANITARIO ACTIVO")
+                    </h3>
+                    <p class="text-[11px] @(Model.InocuidadConforme ? "text-emerald-700" : "text-rose-700")">
+                        @(Model.InocuidadConforme 
+                            ? "Animal 100% apto para acopio lechero, subasta o faenamiento (Libre de residuos farmacológicos)." 
+                            : $"Faltan {Model.DiasRetiroRestantes} días de carencia para que su leche o carne sea apta para consumo.")
+                    </p>
+                </div>
+            </div>
+
+            <span class="hidden sm:inline-block px-3 py-1 rounded-full text-xs font-black @(Model.InocuidadConforme ? "bg-emerald-200 text-emerald-900" : "bg-rose-200 text-rose-900")">
+                @(Model.InocuidadConforme ? "Apto Comercialización" : "Descarte Preventivo")
+            </span>
+        </div>
+
+        <!-- Animal Profile & 3D Breed Model Section -->
+        <div class="p-6 sm:p-8 space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- 3D Photo -->
+                <div class="rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative group bg-slate-900">
+                    <img src="@Model.RazaFotoUrl" alt="@Model.Animal?.Raza?.Nombre" class="w-full h-48 md:h-full object-cover" />
+                    <div class="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent text-white">
+                        <span class="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block">Estándar Racial</span>
+                        <h4 class="text-sm font-black">@Model.Animal?.Raza?.Nombre</h4>
+                        <span class="text-[10px] text-slate-300">@Model.Animal?.Raza?.OrigenGenetico • @Model.Animal?.Raza?.Proposito</span>
+                    </div>
+                </div>
+
+                <!-- Zootechnical & Farm Identity Details -->
+                <div class="md:col-span-2 space-y-4">
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Sexo / Categoría</span>
+                            <strong class="text-slate-800 font-bold block mt-0.5">
+                                @categoriaSexo
+                            </strong>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Fecha Nacimiento</span>
+                            <strong class="text-slate-800 font-bold block mt-0.5">
+                                @Model.Animal?.FechaNacimiento.ToString("dd/MM/yyyy")
+                            </strong>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Carga Zootécnica</span>
+                            <strong class="text-blue-800 font-extrabold num-mono block mt-0.5">
+                                @Model.UGMCalculada UGM (FAO)
+                            </strong>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Finca de Origen</span>
+                            <strong class="text-slate-800 font-bold block mt-0.5">
+                                @(Model.Finca?.Nombre ?? "N/D")
+                            </strong>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Municipio / Región</span>
+                            <strong class="text-slate-800 font-bold block mt-0.5">
+                                @(Model.Finca?.Municipio?.Nombre ?? "Chinandega")
+                            </strong>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Propietario</span>
+                            <strong class="text-slate-800 font-bold block mt-0.5">
+                                @Model.PropietarioMostrado
+                            </strong>
+                            @if (!string.IsNullOrEmpty(Model.TelefonoContactoMostrado))
+                            {
+                                <span class="text-[10px] text-slate-500 font-mono">Tel: @Model.TelefonoContactoMostrado</span>
+                            }
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Último Pesaje</span>
+                            <strong class="text-slate-800 font-bold block mt-0.5">
+                                @(Model.UltimoPesoKg.HasValue ? $"{Model.UltimoPesoKg.Value:0.#} kg" : "Sin pesajes")
+                            </strong>
+                            @if (Model.HistorialPesajes.Any())
+                            {
+                                <span class="text-[10px] text-slate-500">@Model.HistorialPesajes[0].Metodo · @Model.HistorialPesajes[0].Fecha.ToString("dd/MM/yyyy")</span>
+                            }
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 col-span-2">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">Genealogía</span>
+                            <div class="flex flex-wrap gap-x-4 gap-y-1 mt-0.5 text-slate-800 font-bold">
+                                <span>Madre: @(Model.MadreArete ?? "Sin registro")</span>
+                                <span>Padre: @(Model.PadreArete ?? "Sin registro")</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Geolocation coordinates tag (exact coordinates hidden from unauthenticated public scans) -->
+                    @if (Model.Finca != null && Model.Finca.Latitud != 0 && Model.Finca.Longitud != 0)
+                    {
+                        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="material-symbols-outlined text-emerald-700 text-base">location_on</span>
+                                @if (autenticado)
+                                {
+                                    <span class="text-slate-700 font-medium">Coordenadas Satelitales: <strong>@Model.Finca.Latitud.ToString("F4", System.Globalization.CultureInfo.InvariantCulture), @Model.Finca.Longitud.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)</strong></span>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-700 font-medium">Ubicación Verificada: <strong>@(Model.Finca.Municipio?.Nombre ?? "Chinandega"), Nicaragua</strong></span>
+                                }
+                            </div>
+                            <span class="text-[10px] font-bold text-emerald-800 uppercase">Trazabilidad SIG</span>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Health & Pharmacological Treatments History -->
+            <div class="space-y-3 pt-4 border-t border-slate-100">
+                <h3 class="text-sm font-black text-slate-800 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-rose-600 text-base">medical_services</span>
+                    Historial de Tratamientos & Farmacovigilancia
+                </h3>
+
+                @if (!Model.HistorialTratamientos.Any())
+                {
+                    <p class="text-xs text-slate-400 italic bg-slate-50 p-4 rounded-xl border border-slate-100">
+                        No registra tratamientos con antibióticos o fármacos en los últimos períodos. Hato sano.
+                    </p>
+                }
+                else
+                {
+                    <div class="overflow-x-auto">
+                        <table class="table-custom text-xs">
+                            <thead>
+                                <tr>
+                                    <th>Fecha Aplicación</th>
+                                    <th>Diagnóstico</th>
+                                    <th>Medicamento / Fármaco</th>
+                                    <th>Dosis / Vía</th>
+                                    <th>Período Retiro</th>
+                                    <th>Estado de Carencia</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var t in Model.HistorialTratamientos)
+                                {
+                                    <tr>
+                                        <td class="font-mono text-slate-600">@t.Fecha.ToString("dd/MM/yyyy")</td>
+                                        <td class="font-bold text-slate-800">@t.Enfermedad</td>
+                                        <td class="text-slate-700">@t.Medicamento</td>
+                                        <td class="text-slate-600">@t.Dosis ml (@t.Via)</td>
+                                        <td>@t.DiasRetiro días</td>
+                                        <td>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(t.RetiroVencido ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800")">
+                                                @(t.RetiroVencido ? "Cumplido (Inocuo)" : "En Retiro Activo")
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+
+            <!-- Official Institutional Footer with Signatures -->
+            <div class="pt-6 border-t-2 border-dashed border-slate-200 mt-6 grid grid-cols-1 sm:grid-cols-2 gap-8 text-center text-xs">
+                <div>
+                    <div class="h-12 border-b border-slate-400 mx-auto w-48 mb-2"></div>
+                    <strong class="text-slate-800 block">Médico Veterinario Zootecnista</strong>
+                    <span class="text-[10px] text-slate-400">Colegiatura Profesional / Registro IPSA</span>
+                </div>
+                <div>
+                    <div class="h-12 border-b border-slate-400 mx-auto w-48 mb-2"></div>
+                    <strong class="text-slate-800 block">Propietario / Responsable de Finca</strong>
+                    <span class="text-[10px] text-slate-400">Declaración Jurada de Inocuidad</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

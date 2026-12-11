@@ -1,0 +1,550 @@
+@page
+@model WEB.Pages.Reports.IndexModel
+@{
+    ViewData["Title"] = "Informe Ejecutivo & Balance Zootécnico Consolidado";
+}
+
+<div class="space-y-8 print:space-y-4 print:p-0">
+    <!-- Corporate Institutional Header & Actions -->
+    <div class="page-header-exec print:shadow-none print:border-b-2 print:border-slate-800">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div class="flex items-start gap-4">
+                <div class="w-13 h-13 rounded-xl bg-white p-1 border border-slate-200 shrink-0 flex items-center justify-center">
+                    <img src="~/images/logo_main.png" alt="Ganadería NIC" class="w-11 h-11 object-contain rounded-lg" />
+                </div>
+                <div>
+                    <div class="flex flex-wrap items-center gap-2 mb-1">
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                            DOCUMENTO OFICIAL
+                        </span>
+                        <span class="text-xs num-mono text-slate-500 font-bold">Código: @Model.ReporteCodigo</span>
+                    </div>
+                    <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">
+                        Informe Ejecutivo &amp; Balance Zootécnico Regional
+                    </h1>
+                    <p class="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-3">
+                        <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">calendar_today</span> Emisión: <strong class="num-mono">@Model.FechaEmision.ToString("dd/MM/yyyy HH:mm:ss") CST</strong></span>
+                        <span>•</span>
+                        <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs text-emerald-700">location_on</span> Cobertura: <strong>Departamento de Chinandega</strong></span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Print & Export Toolbar -->
+            <div class="flex flex-wrap items-center gap-2.5 print:hidden">
+                <a asp-page-handler="ExportWord" class="btn-exec-ghost" title="Descargar Informe Ejecutivo en Microsoft Word (.docx)">
+                    <span class="material-symbols-outlined text-base text-blue-700">article</span>
+                    <span>Descargar Word</span>
+                </a>
+                <a asp-page-handler="ExportCsv" class="btn-exec-ghost" title="Descargar matriz de fincas en CSV">
+                    <span class="material-symbols-outlined text-base text-emerald-700">table_view</span>
+                    <span>Descargar CSV</span>
+                </a>
+                <button type="button" onclick="window.print()" class="btn-exec-primary">
+                    <span class="material-symbols-outlined text-base">print</span>
+                    <span>Imprimir / PDF</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 6 Executive Corporate Metric Cards -->
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div class="p-4 rounded-xl bg-white border border-slate-200/90">
+            <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Unidades Prod.</span>
+            <h4 class="text-2xl font-extrabold text-blue-950 num-mono mt-1">@Model.TotalFincas</h4>
+            <span class="text-[11px] text-slate-500 font-semibold num-mono">@Model.TotalGanaderosApp ganaderos</span>
+        </div>
+
+        <div class="p-4 rounded-xl bg-white border border-slate-200/90">
+            <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Censo Bovino</span>
+            <h4 class="text-2xl font-extrabold text-blue-950 num-mono mt-1">@Model.TotalGanado</h4>
+            <span class="text-[11px] text-emerald-700 font-bold num-mono">H: @Model.TotalHembras · M: @Model.TotalMachos</span>
+        </div>
+
+        <div class="p-4 rounded-xl bg-white border border-slate-200/90">
+            <span class="text-[10px] font-bold text-blue-800 uppercase tracking-wider block">Carga Zootécnica</span>
+            <h4 class="text-2xl font-extrabold text-blue-900 num-mono mt-1">@Model.TotalUGM.ToString("N1")</h4>
+            <span class="text-[11px] text-slate-600 font-semibold num-mono">@Model.PromedioUgmFinca.ToString("N1") UGM / finca</span>
+        </div>
+
+        <div class="p-4 rounded-xl bg-white border border-slate-200/90">
+            <span class="text-[10px] font-bold text-blue-700 uppercase tracking-wider block">Acopio Apto</span>
+            <h4 class="text-2xl font-extrabold text-blue-800 num-mono mt-1">@Model.TotalLitrosHistoricos.ToString("N1") <span class="text-xs">L</span></h4>
+            <span class="text-[11px] text-slate-600 font-semibold num-mono">@Model.PromedioLitrosVaca.ToString("0.0") L/vaca/día</span>
+        </div>
+
+        <div class="p-4 rounded-xl bg-white border border-slate-200/90">
+            <span class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Facturación Est.</span>
+            <h4 class="text-2xl font-extrabold text-emerald-800 num-mono mt-1">$@Model.FacturacionUsdTotal.ToString("N2")</h4>
+            <span class="text-[11px] text-slate-600 font-semibold num-mono">C$ @Model.FacturacionNioTotal.ToString("N0")</span>
+        </div>
+
+        <div class="p-4 rounded-xl bg-white border border-slate-200/90">
+            <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Inocuidad Láctea</span>
+            <h4 class="text-2xl font-extrabold @(Model.IndiceInocuidad >= 95 ? "text-emerald-700" : "text-amber-700") num-mono mt-1">@Model.IndiceInocuidad%</h4>
+            <span class="text-[11px] text-rose-700 font-bold num-mono">@Model.AnimalesEnRetiroActivo en retiro</span>
+        </div>
+    </div>
+
+    <!-- Visual Analytics Summary Strip -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 break-inside-avoid">
+        <div class="glass-card p-5 print:border print:p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-blue-700 text-lg">location_city</span>
+                        Ranking Municipal
+                    </h3>
+                    <p class="text-[11px] text-slate-500">Top municipios por capacidad productiva.</p>
+                </div>
+                <div class="seg-control print:hidden" role="group" aria-label="Métrica territorial del informe">
+                    <button type="button" class="seg-btn active" data-rep-muni="ganado" onclick="setRepMuniMetric('ganado')">Cabezas</button>
+                    <button type="button" class="seg-btn" data-rep-muni="ugm" onclick="setRepMuniMetric('ugm')">UGM</button>
+                    <button type="button" class="seg-btn" data-rep-muni="litros" onclick="setRepMuniMetric('litros')">Litros</button>
+                </div>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="repMuniChart" role="img" aria-label="Comparativo municipal del departamento de Chinandega"></canvas>
+            </div>
+        </div>
+
+        <div class="glass-card p-5 print:border print:p-4 flex flex-col justify-between">
+            <div class="mb-2">
+                <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-emerald-700 text-lg">pie_chart</span>
+                    Composición Demográfica del Hato
+                </h3>
+                <p class="text-[11px] text-slate-500">Distribución zootécnica consolidada por categoría.</p>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="repDemoChart" role="img" aria-label="Composición demográfica del hato por categoría"></canvas>
+            </div>
+        </div>
+
+        <div class="glass-card p-5 print:border print:p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-amber-700 text-lg">medical_information</span>
+                        Perfil Sanitario Regional
+                    </h3>
+                    <p class="text-[11px] text-slate-500">Incidencia patológica y consumo farmacológico.</p>
+                </div>
+                <div class="seg-control print:hidden" role="group" aria-label="Vista sanitaria del informe">
+                    <button type="button" class="seg-btn active" data-rep-health="patologias" onclick="setRepHealthMode('patologias')">Patologías</button>
+                    <button type="button" class="seg-btn" data-rep-health="meds" onclick="setRepHealthMode('meds')">Medicamentos</button>
+                </div>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="repHealthChart" role="img" aria-label="Incidencia de enfermedades y medicamentos aplicados"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 1 & 2: Macro Zootecnia & Distribución Territorial -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="glass-card p-5 print:border print:p-4">
+            <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2 mb-4">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+                1. Estructura Demográfica del Hato y Equivalencias UGM
+            </h3>
+            <div class="overflow-x-auto">
+                <table class="data-table-pro">
+                    <thead>
+                        <tr>
+                            <th>Categoría Zootécnica</th>
+                            <th>Edad / Sexo</th>
+                            <th>Factor</th>
+                            <th class="num">Cabezas</th>
+                            <th class="num">UGM</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="font-bold text-blue-950">Vacas Adultas</td>
+                            <td>Hembras ≥ 24m</td>
+                            <td class="num-mono text-blue-800 font-semibold">1.0 / peso</td>
+                            <td class="num font-bold">@Model.VacasAdultas</td>
+                            <td class="num font-bold text-blue-900">@Model.UgmVacas.ToString("N1")</td>
+                        </tr>
+                        <tr>
+                            <td class="font-bold text-blue-950">Toros Reproductores</td>
+                            <td>Machos ≥ 24m</td>
+                            <td class="num-mono text-blue-800 font-semibold">1.2 / peso</td>
+                            <td class="num font-bold">@Model.TorosAdultos</td>
+                            <td class="num font-bold text-blue-900">@Model.UgmToros.ToString("N1")</td>
+                        </tr>
+                        <tr>
+                            <td class="font-bold text-blue-950">Novillos / Vaquillas</td>
+                            <td>12 a 24 meses</td>
+                            <td class="num-mono text-blue-800 font-semibold">0.7 / peso</td>
+                            <td class="num font-bold">@Model.NovillosVaquillas</td>
+                            <td class="num font-bold text-blue-900">@Model.UgmNovillos.ToString("N1")</td>
+                        </tr>
+                        <tr>
+                            <td class="font-bold text-blue-950">Terneros / Terneras</td>
+                            <td>Menores a 12m</td>
+                            <td class="num-mono text-blue-800 font-semibold">0.4 / peso</td>
+                            <td class="num font-bold">@Model.Terneros</td>
+                            <td class="num font-bold text-blue-900">@Model.UgmTerneros.ToString("N1")</td>
+                        </tr>
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="3">TOTAL CONSOLIDADO REGIONAL</td>
+                            <td class="num">@Model.TotalGanado</td>
+                            <td class="num text-blue-900">@Model.TotalUGM.ToString("N1")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+
+        <div class="glass-card p-5 print:border print:p-4">
+            <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2 mb-4">
+                <span class="w-2.5 h-2.5 rounded-full bg-blue-700"></span>
+                2. Distribución Territorial y Balance Lácteo Municipal
+            </h3>
+            <div class="overflow-x-auto">
+                <table class="data-table-pro">
+                    <thead>
+                        <tr>
+                            <th>Municipio</th>
+                            <th class="num">Fincas</th>
+                            <th class="num">Ganado</th>
+                            <th class="num">Carga (UGM)</th>
+                            <th class="num">Acopio Apto (L)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in Model.MunicipiosConsolidado)
+                        {
+                            <tr>
+                                <td class="font-bold text-blue-950">@m.Municipio</td>
+                                <td class="num">@m.Fincas</td>
+                                <td class="num font-bold">@m.Ganado</td>
+                                <td class="num font-bold text-blue-800">@m.UGM.ToString("N1")</td>
+                                <td class="num font-bold text-emerald-700">@m.Litros.ToString("N1")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 3 & 4: Farmacovigilancia & Eficiencia Reproductiva -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        
+        <!-- Section 3: Farmacovigilancia y Sanidad Animal -->
+        <div class="glass-card p-6 print:border print:p-4">
+            <h3 class="text-base font-black text-slate-900 flex items-center gap-2 mb-4">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-600"></span>
+                3. Farmacovigilancia, Medicamentos y Tiempos de Retiro
+            </h3>
+
+            <div class="space-y-4">
+                <div>
+                    <h5 class="text-xs font-bold text-slate-500 uppercase mb-2">Fármacos más Aplicados en el Hato</h5>
+                    <div class="overflow-x-auto">
+                        <table class="table-custom text-xs">
+                            <thead>
+                                <tr>
+                                    <th>Medicamento</th>
+                                    <th>Principio Activo</th>
+                                    <th>Días Carencia</th>
+                                    <th>Aplicaciones</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (!Model.TopMedicamentos.Any())
+                                {
+                                    <tr><td colspan="4" class="text-center py-3 text-slate-400">Sin tratamientos registrados.</td></tr>
+                                }
+                                @foreach (var med in Model.TopMedicamentos)
+                                {
+                                    <tr>
+                                        <td class="font-extrabold text-slate-900">@med.Nombre</td>
+                                        <td class="text-slate-600">@med.PrincipioActivo</td>
+                                        <td>
+                                            <span class="px-2 py-0.5 rounded font-black bg-rose-100 text-rose-800">
+                                                @med.DiasRetiro días
+                                            </span>
+                                        </td>
+                                        <td class="font-bold text-slate-800">@med.Aplicaciones veces</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div>
+                    <h5 class="text-xs font-bold text-slate-500 uppercase mb-2">Patologías y Diagnósticos Clínicos Frecuentes</h5>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        @foreach (var enf in Model.TopEnfermedades)
+                        {
+                            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs flex justify-between items-center">
+                                <span class="font-bold text-slate-800">@enf.Nombre</span>
+                                <span class="px-2 py-0.5 rounded-md font-bold bg-white text-slate-700 border border-slate-200">
+                                    @enf.Casos casos (@enf.Porcentaje%)
+                                </span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 4: Eficiencia Reproductiva, Pesajes y Sync -->
+        <div class="glass-card p-6 print:border print:p-4 flex flex-col justify-between">
+            <div>
+                <h3 class="text-base font-black text-slate-900 flex items-center gap-2 mb-4">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-600"></span>
+                    4. Eficiencia Reproductiva, Dinámica Ponderal y Cobertura Sync
+                </h3>
+
+                <div class="grid grid-cols-2 gap-3 mb-4">
+                    <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs">
+                        <span class="text-amber-800 font-bold block">Tasa de Preñez</span>
+                        <strong class="text-lg font-black text-amber-950">@Model.TasaPrenez%</strong>
+                        <span class="text-[11px] text-amber-700 block mt-0.5">@Model.GestacionesActivas vientres confirmados</span>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs">
+                        <span class="text-blue-800 font-bold block">Proyección Partos (30d)</span>
+                        <strong class="text-lg font-extrabold text-blue-950 num-mono">@Model.ProximosPartos30d vacas</strong>
+                        <span class="text-[11px] text-blue-700 block mt-0.5 num-mono">@Model.VacasEnSecado vacas en secado</span>
+                    </div>
+                </div>
+
+                <div class="space-y-2 text-xs">
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-center">
+                        <span class="text-slate-600">Pesajes y Biometría Registrada:</span>
+                        <strong class="text-slate-900">@Model.TotalPesajes pesajes (Promedio: @Model.PesoPromedioKg Kg)</strong>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-center">
+                        <span class="text-slate-600">Transacciones Sincronizadas (App Móvil):</span>
+                        <strong class="text-slate-900">@Model.TotalTransaccionesSync transacciones</strong>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-center">
+                        <span class="text-slate-600">Registros con Georreferenciación GPS:</span>
+                        <strong class="text-emerald-700">@Model.RegistrosConGps registros con coordenadas</strong>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Verification Stamp -->
+            <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                <span>Certificación de Datos Auditados</span>
+                <span class="font-mono">SHA-256: @Model.VerificacionSha256</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 5: Matriz General Consolidada de Fincas Pecuarias -->
+    <div class="glass-card p-6 print:border print:p-4">
+        <div class="flex items-center justify-between mb-4">
+            <div>
+                <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-slate-900"></span>
+                    5. Matriz Consolidada de Unidades Productivas Pecuarias
+                </h3>
+                <p class="text-xs text-slate-500">Padrón de fincas, ganaderos responsables, inventario, carga animal y volumen lácteo acumulado.</p>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Finca Ganadera</th>
+                        <th>Ganadero Responsable</th>
+                        <th>Teléfono</th>
+                        <th>Municipio</th>
+                        <th class="num">Censo</th>
+                        <th class="num">Carga UGM</th>
+                        <th class="num">Acopio Apto (L)</th>
+                        <th class="num">Tratam.</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var f in Model.FincasConsolidado)
+                    {
+                        <tr>
+                            <td class="font-bold text-blue-950">@f.Nombre</td>
+                            <td class="text-slate-700 font-semibold">@f.Ganadero</td>
+                            <td class="num-mono text-slate-500">@f.Telefono</td>
+                            <td><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-xs">@f.Municipio</span></td>
+                            <td class="num font-bold text-slate-800">@f.TotalAnimales</td>
+                            <td class="num font-bold text-blue-800">@f.UGM.ToString("N1")</td>
+                            <td class="num font-bold text-emerald-700">@f.LitrosAcumulados.ToString("N1")</td>
+                            <td class="num">@f.Tratamientos</td>
+                            <td>
+                                @if (f.ConRetiroActivo)
+                                {
+                                    <span class="metric-delta delta-danger">En Retiro</span>
+                                }
+                                else
+                                {
+                                    <span class="metric-delta delta-up">Conforme</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Section 6: Corporate Signatures Block (Visible on Print & Screen) -->
+    <div class="glass-card p-8 border-t-2 border-slate-300 print:border print:mt-12">
+        <h4 class="text-xs font-black text-slate-400 uppercase tracking-widest text-center mb-10">Validación y Firmas de Autoridad Institucional</h4>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-12 text-center text-xs">
+            <div class="space-y-1">
+                <div class="w-48 h-0.5 bg-slate-400 mx-auto mb-2"></div>
+                <strong class="text-slate-900 block text-sm">Dr. Supervisor Médico Veterinario</strong>
+                <span class="text-slate-500 block">Comisión Regional de Sanidad Pecuaria</span>
+                <span class="text-[10px] text-slate-400 font-mono">Reg. Profesional: VET-NI-2026</span>
+            </div>
+
+            <div class="space-y-1">
+                <div class="w-48 h-0.5 bg-slate-400 mx-auto mb-2"></div>
+                <strong class="text-slate-900 block text-sm">Ing. Director de Gestión Zootécnica</strong>
+                <span class="text-slate-500 block">Ganadería NIC Enterprise Analytics</span>
+                <span class="text-[10px] text-slate-400 font-mono">Firma Digital Verificada</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+    <script src="~/js/charts-theme.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            const GC = window.GanaderiaCharts;
+            const P = GC ? GC.PALETTE : { blue: '#294e70', green: '#3c7359', amber: '#996b2b', crimson: '#9e414d', teal: '#3d6974' };
+
+            const munis = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.MunicipiosConsolidado.Take(8)));
+            const demoLabels = ['Vacas Adultas', 'Toros', 'Novillos/Vaq.', 'Terneros'];
+            const demoCounts = [@Model.VacasAdultas, @Model.TorosAdultos, @Model.NovillosVaquillas, @Model.Terneros];
+            const enfermedades = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.TopEnfermedades.Take(6)));
+            const medicamentos = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.TopMedicamentos.Take(6)));
+
+            let muniMetric = 'ganado';
+            let healthMode = 'patologias';
+
+            window.setRepMuniMetric = function (m) {
+                muniMetric = m;
+                document.querySelectorAll('[data-rep-muni]').forEach(b => {
+                    b.classList.toggle('active', b.dataset.repMuni === m);
+                });
+                renderRepMuniChart();
+            };
+
+            window.setRepHealthMode = function (mode) {
+                healthMode = mode;
+                document.querySelectorAll('[data-rep-health]').forEach(b => {
+                    b.classList.toggle('active', b.dataset.repHealth === mode);
+                });
+                renderRepHealthChart();
+            };
+
+            function renderRepMuniChart() {
+                if (typeof Chart === 'undefined' || !GC) return;
+                const map = {
+                    ganado: { label: 'Cabezas', vals: munis.map(x => Number(x.Ganado || 0)), color: 'rgba(41, 78, 112, 0.85)' },
+                    ugm: { label: 'UGM', vals: munis.map(x => Number(x.UGM || 0)), color: 'rgba(60, 115, 89, 0.85)' },
+                    litros: { label: 'Litros (L)', vals: munis.map(x => Number(x.Litros || 0)), color: 'rgba(61, 105, 116, 0.85)' }
+                }[muniMetric];
+
+                GC.render('repMuniChart', {
+                    type: 'bar',
+                    data: {
+                        labels: munis.map(x => x.Municipio),
+                        datasets: [{
+                            label: map.label,
+                            data: map.vals,
+                            backgroundColor: map.color,
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false }, emptyText: 'Sin municipios consolidados' },
+                        scales: {
+                            y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+                            x: { grid: { display: false }, ticks: { maxRotation: 25, font: { size: 10 } } }
+                        }
+                    }
+                });
+            }
+
+            function renderRepDemoChart() {
+                if (typeof Chart === 'undefined' || !GC) return;
+                GC.render('repDemoChart', {
+                    type: 'doughnut',
+                    data: {
+                        labels: demoLabels,
+                        datasets: [{
+                            data: demoCounts,
+                            backgroundColor: [P.green, P.blue, P.amber, P.teal],
+                            borderColor: '#ffffff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '60%',
+                        plugins: { emptyText: 'Sin cabezas registradas' }
+                    }
+                });
+            }
+
+            function renderRepHealthChart() {
+                if (typeof Chart === 'undefined' || !GC) return;
+                const isPat = healthMode === 'patologias';
+                const labels = isPat ? enfermedades.map(e => e.Nombre) : medicamentos.map(m => m.Nombre);
+                const vals = isPat ? enfermedades.map(e => Number(e.Casos || 0)) : medicamentos.map(m => Number(m.Aplicaciones || 0));
+
+                GC.render('repHealthChart', {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: isPat ? 'Casos' : 'Aplicaciones',
+                            data: vals,
+                            backgroundColor: isPat ? 'rgba(158, 65, 77, 0.82)' : 'rgba(153, 107, 43, 0.85)',
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            emptyText: isPat ? 'Sin patologías registradas' : 'Sin aplicaciones registradas'
+                        },
+                        scales: {
+                            x: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 }, grid: { color: '#f1f5f9' } },
+                            y: { grid: { display: false }, ticks: { font: { size: 10 } } }
+                        }
+                    }
+                });
+            }
+
+            renderRepMuniChart();
+            renderRepDemoChart();
+            renderRepHealthChart();
+        })();
+    </script>
+}

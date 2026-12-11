@@ -1,0 +1,354 @@
+@page
+@model WEB.Pages.Farmers.IndexModel
+@{
+    ViewData["Title"] = "Directorio Institucional de Ganaderos";
+}
+
+<div class="space-y-6">
+    <!-- Header with Live Metric Chips -->
+    <div class="page-header-exec flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">badge</span>
+                    Padrón Pecuario Oficial
+                </span>
+                <span class="text-xs text-slate-500 num-mono">Chinandega, Nicaragua</span>
+            </div>
+            <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">Directorio de Ganaderos &amp; Productores</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Control de cuentas de acceso móvil, fincas vinculadas, carga UGM y censo ganadero en campo.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+            <div class="px-3.5 py-2 bg-white rounded-xl border border-slate-200 text-xs flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+                <span class="text-blue-950 font-bold num-mono">@Model.TotalCount Ganaderos</span>
+            </div>
+            @if (User.IsInRole("Administrador"))
+            {
+                <button type="button" onclick="openModal('modal-create-farmer')" class="btn-exec-primary">
+                    <span class="material-symbols-outlined text-base">person_add</span>
+                    <span>Nuevo Ganadero</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    <!-- Search & Filter Bar -->
+    <div class="glass-card p-4">
+        <form method="get" class="flex flex-col sm:flex-row items-center gap-3">
+            <div class="relative flex-1 w-full">
+                <span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-lg">search</span>
+                <input type="text" asp-for="Search" placeholder="Buscar por nombre de productor, teléfono o municipio..."
+                       class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 transition font-medium" />
+            </div>
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+                <button type="submit" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs transition shadow-md flex items-center justify-center gap-1.5 w-full sm:w-auto">
+                    <span class="material-symbols-outlined text-sm">search</span>
+                    <span>Buscar</span>
+                </button>
+                <a asp-page="/Farmers/Index" class="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition flex items-center justify-center" title="Limpiar filtro" aria-label="Limpiar filtro">
+                    <span class="material-symbols-outlined text-base">filter_alt_off</span>
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Farmers Card Grid (Responsive Bootstrap 5) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        @if (!Model.Ganaderos.Any())
+        {
+            <div class="col-span-full glass-card p-12 text-center text-slate-400 text-xs">
+                No se encontraron ganaderos con el criterio de búsqueda especificado.
+            </div>
+        }
+        @foreach (var g in Model.Ganaderos)
+        {
+            <div class="glass-card glass-card-interactive p-5 flex flex-col justify-between">
+                <div>
+                    <!-- Header -->
+                    <div class="flex items-start justify-between mb-3 gap-2">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-11 h-11 rounded-xl bg-[#294e70] text-white flex items-center justify-center font-extrabold text-base shrink-0">
+                                @(string.IsNullOrWhiteSpace(g.Nombre) ? "G" : g.Nombre.Trim()[..1].ToUpper())
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-extrabold text-blue-950 leading-tight truncate">@g.Nombre</h3>
+                                <p class="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5 num-mono">
+                                    <span class="material-symbols-outlined text-xs text-emerald-700">call</span>
+                                    <span>@(string.IsNullOrEmpty(g.Telefono) ? "Sin teléfono" : g.Telefono)</span>
+                                </p>
+                            </div>
+                        </div>
+
+                        <span class="metric-delta delta-neutral shrink-0">
+                            @g.TotalUGM UGM
+                        </span>
+                    </div>
+
+                    <!-- Details -->
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs mt-3">
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-500">Municipio:</span>
+                            <strong class="text-slate-800 font-bold inline-flex items-center gap-1">
+                                <span class="material-symbols-outlined text-xs text-slate-400">location_on</span>
+                                @g.Municipio
+                            </strong>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">Comarca:</span>
+                            <strong class="text-slate-700">@g.Comarca</strong>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-500">Fincas Registradas:</span>
+                            <strong class="text-emerald-700 font-bold num-mono inline-flex items-center gap-1">
+                                @g.TotalFincas predios
+                            </strong>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-500">Censo Hato Bovino:</span>
+                            <strong class="text-blue-950 font-bold num-mono inline-flex items-center gap-1">
+                                @g.TotalAnimales bovinos
+                            </strong>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer Action -->
+                <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <span class="text-[10px] text-slate-500 num-mono">Alta: @g.FechaRegistro.ToString("dd/MM/yyyy")</span>
+                    <div class="flex items-center gap-1.5">
+                        <a asp-page="/Animals/Index" asp-route-Search="@g.Nombre"
+                           class="px-2.5 py-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 font-bold rounded-xl text-xs transition border border-slate-200 inline-flex items-center gap-1">
+                            <span class="material-symbols-outlined text-sm">agriculture</span>
+                            <span>Hato</span>
+                        </a>
+                        @if (User.IsInRole("Administrador"))
+                        {
+                            <button type="button"
+                                    data-id="@g.Id"
+                                    data-nombre="@g.Nombre"
+                                    data-telefono="@g.Telefono"
+                                    data-muni-id="@g.MunicipioId"
+                                    data-comarca="@g.Comarca"
+                                    onclick="openEditFarmerModal(this)"
+                                    title="Editar ganadero"
+                                    aria-label="Editar ganadero @g.Nombre"
+                                    class="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl border border-blue-200 transition inline-flex items-center">
+                                <span class="material-symbols-outlined text-sm">edit</span>
+                            </button>
+                            <button type="button"
+                                    data-id="@g.Id"
+                                    data-name="@g.Nombre"
+                                    onclick="openResetModalFromBtn(this)"
+                                    title="Resetear contraseña"
+                                    class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold rounded-xl text-xs transition border border-amber-200/80 inline-flex items-center gap-1">
+                                <span class="material-symbols-outlined text-sm">key</span>
+                                <span>Clave</span>
+                            </button>
+                            <form method="post" asp-page-handler="DeleteFarmer" asp-route-Search="@Model.Search" asp-route-PageNumber="@Model.PageNumber" class="inline"
+                                  onsubmit="return confirm('¿Desactivar la cuenta móvil de este ganadero?');">
+                                <input type="hidden" name="id" value="@g.Id" />
+                                <button type="submit" title="Desactivar ganadero" aria-label="Desactivar a @g.Nombre"
+                                        class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl border border-rose-200 transition inline-flex items-center">
+                                    <span class="material-symbols-outlined text-sm">person_off</span>
+                                </button>
+                            </form>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (Model.TotalPages > 1)
+    {
+        <div class="glass-card p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            <span class="text-slate-500 font-medium">
+                Página <strong class="text-slate-800">@Model.PageNumber</strong> de <strong class="text-slate-800">@Model.TotalPages</strong> · @Model.TotalCount ganaderos en total
+            </span>
+            <div class="flex items-center gap-2">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Farmers/Index" asp-route-Search="@Model.Search" asp-route-PageNumber="@(Model.PageNumber - 1)"
+                       class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition inline-flex items-center gap-1">
+                        <span class="material-symbols-outlined text-sm">chevron_left</span>
+                        <span>Anterior</span>
+                    </a>
+                }
+                @if (Model.PageNumber < Model.TotalPages)
+                {
+                    <a asp-page="/Farmers/Index" asp-route-Search="@Model.Search" asp-route-PageNumber="@(Model.PageNumber + 1)"
+                       class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition inline-flex items-center gap-1">
+                        <span>Siguiente</span>
+                        <span class="material-symbols-outlined text-sm">chevron_right</span>
+                    </a>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@if (User.IsInRole("Administrador"))
+{
+    <!-- Modal Crear Ganadero -->
+    <div id="modal-create-farmer" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-create-farmer-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+                <h3 id="modal-create-farmer-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">person_add</span>
+                    Registrar Ganadero Móvil
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-create-farmer')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-xl">close</span>
+                </button>
+            </div>
+            <form method="post" asp-page-handler="CreateFarmer" asp-route-Search="@Model.Search" asp-route-PageNumber="@Model.PageNumber" class="space-y-3.5 text-xs">
+                <div>
+                    <label for="cf-farmer-nombre" class="block font-bold text-slate-600 uppercase mb-1">Nombre Completo</label>
+                    <input id="cf-farmer-nombre" name="Nombre" required maxlength="120" placeholder="Ej: José María López" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                </div>
+                <div>
+                    <label for="cf-farmer-tel" class="block font-bold text-slate-600 uppercase mb-1">Teléfono (Usuario App)</label>
+                    <input id="cf-farmer-tel" name="Telefono" required maxlength="30" placeholder="Ej: 88881234" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                </div>
+                <div>
+                    <label for="cf-farmer-clave" class="block font-bold text-slate-600 uppercase mb-1">Contraseña Inicial</label>
+                    <div class="relative">
+                        <input id="cf-farmer-clave" name="Clave" type="password" minlength="6" required placeholder="Mínimo 6 caracteres" class="w-full p-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                        <button type="button" aria-label="Mostrar u ocultar contraseña" aria-pressed="false" onclick="togglePasswordField('cf-farmer-clave', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                            <span class="material-symbols-outlined text-base">visibility</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="cf-farmer-muni" class="block font-bold text-slate-600 uppercase mb-1">Municipio</label>
+                        <select id="cf-farmer-muni" name="MunicipioId" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            @foreach (var m in Model.MunicipiosOpciones)
+                            {
+                                <option value="@m.Id">@m.Nombre</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="cf-farmer-comarca" class="block font-bold text-slate-600 uppercase mb-1">Comarca</label>
+                        <input id="cf-farmer-comarca" name="Comarca" required maxlength="120" placeholder="Ej: San Benito" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('modal-create-farmer')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold rounded-xl transition shadow-sm">Guardar Ganadero</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Editar Ganadero -->
+    <div id="modal-edit-farmer" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-edit-farmer-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+                <h3 id="modal-edit-farmer-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">edit</span>
+                    Editar Ganadero
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-edit-farmer')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-xl">close</span>
+                </button>
+            </div>
+            <form method="post" asp-page-handler="EditFarmer" asp-route-Search="@Model.Search" asp-route-PageNumber="@Model.PageNumber" class="space-y-3.5 text-xs">
+                <input type="hidden" id="ef-farmer-id" name="Id" />
+                <div>
+                    <label for="ef-farmer-nombre" class="block font-bold text-slate-600 uppercase mb-1">Nombre Completo</label>
+                    <input id="ef-farmer-nombre" name="Nombre" required maxlength="120" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                </div>
+                <div>
+                    <label for="ef-farmer-tel" class="block font-bold text-slate-600 uppercase mb-1">Teléfono</label>
+                    <input id="ef-farmer-tel" name="Telefono" required maxlength="30" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="ef-farmer-muni" class="block font-bold text-slate-600 uppercase mb-1">Municipio</label>
+                        <select id="ef-farmer-muni" name="MunicipioId" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            @foreach (var m in Model.MunicipiosOpciones)
+                            {
+                                <option value="@m.Id">@m.Nombre</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="ef-farmer-comarca" class="block font-bold text-slate-600 uppercase mb-1">Comarca</label>
+                        <input id="ef-farmer-comarca" name="Comarca" required maxlength="120" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('modal-edit-farmer')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold rounded-xl transition shadow-sm">Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Reset Clave Ganadero -->
+    <div id="modal-reset-clave" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-reset-clave-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+                <h3 id="modal-reset-clave-title" class="text-base font-bold text-slate-800 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-amber-600">lock_reset</span>
+                    Resetear Contraseña Móvil
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-reset-clave')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-2xl">close</span>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-500 mb-4">
+                Ingresa la nueva contraseña para el ganadero: <strong id="reset-farmer-name" class="text-slate-800">Ganadero</strong>.
+            </p>
+
+            <form method="post" asp-page-handler="ResetPassword" asp-route-Search="@Model.Search" asp-route-PageNumber="@Model.PageNumber" class="space-y-4">
+                <input type="hidden" id="reset-farmer-id" asp-for="ResetInput.UsuarioId" />
+                <div>
+                    <label for="ResetInput_NuevaClave" class="block text-xs font-bold text-slate-600 uppercase mb-1">Nueva Contraseña</label>
+                    <div class="relative">
+                        <input type="password" asp-for="ResetInput.NuevaClave" minlength="6" placeholder="Mínimo 6 caracteres" required
+                               class="w-full p-3 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                        <button type="button" aria-label="Mostrar u ocultar contraseña" aria-pressed="false" onclick="togglePasswordField('ResetInput_NuevaClave', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                            <span class="material-symbols-outlined text-base">visibility</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('modal-reset-clave')" class="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-xl transition">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs transition shadow-md">
+                        Actualizar Clave
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        function openResetModalFromBtn(btn) {
+            const modal = document.getElementById('modal-reset-clave');
+            if (!modal) return;
+            document.getElementById('reset-farmer-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('reset-farmer-name').textContent = btn.getAttribute('data-name') || 'Ganadero';
+            openModal('modal-reset-clave');
+        }
+
+        function openEditFarmerModal(btn) {
+            document.getElementById('ef-farmer-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('ef-farmer-nombre').value = btn.getAttribute('data-nombre') || '';
+            document.getElementById('ef-farmer-tel').value = btn.getAttribute('data-telefono') || '';
+            document.getElementById('ef-farmer-muni').value = btn.getAttribute('data-muni-id') || '';
+            document.getElementById('ef-farmer-comarca').value = btn.getAttribute('data-comarca') || '';
+            openModal('modal-edit-farmer');
+        }
+    </script>
+}

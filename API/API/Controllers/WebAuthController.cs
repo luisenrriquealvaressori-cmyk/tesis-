@@ -55,6 +55,9 @@ namespace API.Controllers
         [EnableRateLimiting("auth")]
         public async Task<IActionResult> Register([FromBody] RegisterWebRequest req)
         {
+            if (string.IsNullOrWhiteSpace(req.Clave) || req.Clave.Length < 6)
+                return BadRequest(new { error = "La contraseña debe tener al menos 6 caracteres." });
+
             // Solo Admin puede crear nuevos usuarios web, EXCEPTO si la tabla está vacía (primer arranque)
             var hayAdmins = await _context.UsuariosWeb.IgnoreQueryFilters().AnyAsync();
 
@@ -250,20 +253,23 @@ namespace API.Controllers
         [Authorize]
         public async Task<IActionResult> CambiarClave([FromBody] CambiarClaveRequest req)
         {
+            if (User.FindFirstValue("user_type") != "web")
+                return Forbid();
+
             if (string.IsNullOrWhiteSpace(req.ClaveActual) || string.IsNullOrWhiteSpace(req.ClaveNueva))
                 return BadRequest(new { error = "Debe proporcionar la clave actual y la nueva." });
 
             if (req.ClaveNueva.Length < 6)
                 return BadRequest(new { error = "La nueva contraseña debe tener al menos 6 caracteres." });
 
-            var emailClaim = User.FindFirstValue(ClaimTypes.Email)
-                          ?? User.FindFirstValue(ClaimTypes.Name);
+            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier)
+                         ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
 
-            if (string.IsNullOrEmpty(emailClaim))
+            if (!Guid.TryParse(userIdStr, out var userId))
                 return Unauthorized(new { error = "Token inválido." });
 
             var usuario = await _context.UsuariosWeb
-                .FirstOrDefaultAsync(u => u.Email == emailClaim && !u.IsDeleted);
+                .FirstOrDefaultAsync(u => u.Id == userId && !u.IsDeleted);
 
             if (usuario is null)
                 return NotFound(new { error = "Usuario no encontrado." });

@@ -1,0 +1,344 @@
+@page
+@model WEB.Pages.SyncLogs.IndexModel
+@{
+    ViewData["Title"] = "Auditoría de Sincronizaciones";
+}
+
+<div class="space-y-6">
+    <!-- Header -->
+    <div class="page-header-exec flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-2 mb-1">
+                <span class="px-3 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-800 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">sync_alt</span>
+                    Auditoría de Campo
+                </span>
+                <span class="text-xs text-slate-500 font-mono">@Model.TotalCount registros totales</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-black text-blue-950 tracking-tight">Bitácora de Sincronización Offline</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Trazabilidad de paquetes transaccionales recibidos desde la app móvil Flutter con coordenadas GPS.</p>
+        </div>
+
+        <a asp-page-handler="ExportCsv"
+           asp-route-Search="@Model.Search"
+           asp-route-Entidad="@Model.Entidad"
+           class="btn-exec-ghost shrink-0">
+            <span class="material-symbols-outlined text-base text-blue-700">download</span>
+            <span>Exportar CSV</span>
+        </a>
+    </div>
+
+    <!-- 4 Sync Telemetry KPI Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Total Paquetes</span>
+                    <span class="text-[10px] font-semibold text-blue-700">Muestra filtrada</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">cloud_sync</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 class="text-3xl font-extrabold text-blue-950 num-mono">@Model.TotalCount</h3>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Actividad 7 Días</span>
+                    <span class="text-[10px] font-semibold text-emerald-700">Transacciones recientes</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">timeline</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 class="text-3xl font-extrabold text-emerald-700 num-mono">@Model.SyncUltimos7Dias</h3>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Cobertura GPS</span>
+                    <span class="text-[10px] font-semibold text-teal-700">Geolocalización válida</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">pin_drop</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 class="text-3xl font-extrabold text-teal-700 num-mono">@Model.PorcentajeGps.ToString("0.0")%</h3>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Fincas Sincronizadas</span>
+                    <span class="text-[10px] font-semibold text-amber-700">Unidades activas</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">cottage</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 class="text-3xl font-extrabold text-amber-700 num-mono">@Model.FincasSincronizadas</h3>
+            </div>
+        </div>
+    </div>
+
+    <!-- Telemetry Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="glass-card p-5 lg:col-span-2">
+            <div class="mb-3">
+                <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-emerald-700 text-lg">bar_chart</span>
+                    Pulso Diario de Sincronización (Últimos 14 Días)
+                </h3>
+                <p class="text-[11px] text-slate-500">Frecuencia de paquetes recibidos desde campo hacia el servidor central.</p>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="syncDailyChart" role="img" aria-label="Pulso diario de sincronizaciones en los últimos 14 días"></canvas>
+            </div>
+        </div>
+
+        <div class="glass-card p-5 flex flex-col justify-between">
+            <div>
+                <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700 text-lg">donut_large</span>
+                    Distribución por Entidad
+                </h3>
+                <p class="text-[11px] text-slate-500 mb-2">Clic en un segmento para filtrar por tipo de entidad.</p>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="syncEntityChart" role="img" aria-label="Distribución de sincronizaciones por entidad"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="glass-card p-4">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2 relative">
+                <span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-lg">search</span>
+                <input type="text" asp-for="Search" aria-label="Buscar por nombre de ganadero o finca" placeholder="Buscar por nombre de ganadero o finca..."
+                       class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 transition font-medium" />
+            </div>
+
+            <div class="flex items-center gap-2">
+                <select asp-for="Entidad" aria-label="Filtrar por entidad modificada" class="w-full py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
+                    <option value="All">Todas las entidades</option>
+                    <option value="Animal">Animales</option>
+                    <option value="ProduccionLeche">Producción de Leche</option>
+                    <option value="RegistroSalud">Registros de Salud</option>
+                    <option value="RegistroReproductivo">Reproducción</option>
+                    <option value="Pesaje">Pesajes</option>
+                    <option value="Finca">Fincas</option>
+                    <option value="UsuarioApp">Usuarios Móviles / Accesos</option>
+                </select>
+
+                <button type="submit" class="btn-exec-primary">
+                    Filtrar
+                </button>
+                <a asp-page="/SyncLogs/Index" class="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition flex items-center justify-center shrink-0" title="Limpiar filtros" aria-label="Limpiar filtros">
+                    <span class="material-symbols-outlined text-base">filter_alt_off</span>
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Audit Logs Table -->
+    <div class="glass-card overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Fecha y Hora (UTC-6)</th>
+                        <th>Ganadero / Móvil</th>
+                        <th>Finca</th>
+                        <th>Entidad Modificada</th>
+                        <th>Operación</th>
+                        <th>Geolocalización GPS</th>
+                        <th>Canal / Origen</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Logs.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center py-10 text-slate-400 text-xs">
+                                No se encontraron registros de auditoría con los criterios especificados.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var log in Model.Logs)
+                    {
+                        <tr>
+                            <td class="font-bold text-slate-800">
+                                @log.FechaSincronizacion.ToString("dd/MM/yyyy HH:mm:ss")
+                            </td>
+                            <td>
+                                <span class="font-extrabold text-slate-900 block">@log.Ganadero</span>
+                                <span class="text-[11px] text-slate-400 font-mono inline-flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-xs">call</span>
+                                    @log.Telefono
+                                </span>
+                            </td>
+                            <td class="font-semibold text-slate-700">
+                                <span class="inline-flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-xs text-emerald-600">location_on</span>
+                                    @log.Finca
+                                </span>
+                            </td>
+                            <td>
+                                <span class="px-2.5 py-1 rounded-md font-bold bg-slate-100 text-slate-700 inline-block">
+                                    @log.TipoEntidad
+                                </span>
+                            </td>
+                            <td>
+                                <span class="px-2.5 py-0.5 rounded-full font-extrabold text-[11px] @(log.Accion == "INSERT" ? "bg-emerald-100 text-emerald-800" : (log.Accion == "UPDATE" ? "bg-blue-100 text-blue-800" : (log.Accion == "ResetPasswordWeb" ? "bg-amber-100 text-amber-800" : "bg-rose-100 text-rose-800")))">
+                                    @log.Accion
+                                </span>
+                            </td>
+                            <td>
+                                @if (log.Latitud.HasValue && log.Longitud.HasValue)
+                                {
+                                    <a href="https://www.google.com/maps?q=@log.Latitud.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),@log.Longitud.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)" target="_blank" rel="noopener noreferrer"
+                                       class="text-blue-600 hover:text-blue-800 font-mono text-[11px] inline-flex items-center gap-1 hover:underline">
+                                        <span class="material-symbols-outlined text-sm">pin_drop</span>
+                                        <span>@log.Latitud.Value.ToString("F4", System.Globalization.CultureInfo.InvariantCulture), @log.Longitud.Value.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)</span>
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">Sin GPS</span>
+                                }
+                            </td>
+                            <td>
+                                @if (log.Accion == "ResetPasswordWeb")
+                                {
+                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200 inline-flex items-center gap-1 w-max">
+                                        <span class="material-symbols-outlined text-xs">computer</span>
+                                        Portal Web
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1 w-max">
+                                        <span class="material-symbols-outlined text-xs">smartphone</span>
+                                        App Móvil
+                                    </span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @if (Model.TotalPages > 1)
+    {
+        <div class="glass-card p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            <span class="text-slate-500 font-medium">
+                Página <strong class="text-slate-800">@Model.PageNumber</strong> de <strong class="text-slate-800">@Model.TotalPages</strong> · @Model.TotalCount registros de auditoría
+            </span>
+            <div class="flex items-center gap-2">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/SyncLogs/Index" asp-route-Search="@Model.Search" asp-route-Entidad="@Model.Entidad" asp-route-PageNumber="@(Model.PageNumber - 1)"
+                       class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition inline-flex items-center gap-1">
+                        <span class="material-symbols-outlined text-sm">chevron_left</span>
+                        <span>Anterior</span>
+                    </a>
+                }
+                @if (Model.PageNumber < Model.TotalPages)
+                {
+                    <a asp-page="/SyncLogs/Index" asp-route-Search="@Model.Search" asp-route-Entidad="@Model.Entidad" asp-route-PageNumber="@(Model.PageNumber + 1)"
+                       class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition inline-flex items-center gap-1">
+                        <span>Siguiente</span>
+                        <span class="material-symbols-outlined text-sm">chevron_right</span>
+                    </a>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+    <script src="~/js/charts-theme.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            const GC = window.GanaderiaCharts;
+            if (typeof Chart === 'undefined' || !GC) return;
+            const P = GC.PALETTE;
+
+            const dailyLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Sync14dLabels));
+            const dailyCounts = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Sync14dCounts));
+            const entityLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.EntidadLabels));
+            const entityCounts = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.EntidadCounts));
+            const currentSearch = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Search ?? ""));
+            const currentEntidad = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Entidad ?? "All"));
+
+            GC.render('syncDailyChart', {
+                type: 'bar',
+                data: {
+                    labels: dailyLabels,
+                    datasets: [{
+                        label: 'Paquetes Sync',
+                        data: dailyCounts,
+                        backgroundColor: 'rgba(60, 115, 89, 0.85)',
+                        borderColor: P.green,
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        emptyText: 'Sin sincronizaciones en los últimos 14 días'
+                    },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 }, grid: { color: '#f1f5f9' } },
+                        x: { grid: { display: false }, ticks: { font: { size: 10 } } }
+                    }
+                }
+            });
+
+            GC.render('syncEntityChart', {
+                type: 'doughnut',
+                data: {
+                    labels: entityLabels,
+                    datasets: [{
+                        data: entityCounts,
+                        backgroundColor: GC.SERIES_COLORS,
+                        borderColor: '#ffffff',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '60%',
+                    onClick: (_, elements) => {
+                        if (elements && elements.length > 0) {
+                            const ent = entityLabels[elements[0].index];
+                            const nextEnt = (currentEntidad === ent) ? 'All' : ent;
+                            const params = new URLSearchParams();
+                            if (currentSearch) params.set('Search', currentSearch);
+                            if (nextEnt) params.set('Entidad', nextEnt);
+                            window.location.href = '/SyncLogs?' + params.toString();
+                        }
+                    },
+                    plugins: { emptyText: 'Sin entidades registradas' }
+                }
+            });
+        })();
+    </script>
+}

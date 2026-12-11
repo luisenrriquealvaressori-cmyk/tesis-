@@ -61,9 +61,12 @@ namespace API.Controllers
         [EnableRateLimiting("auth")]
         public async Task<IActionResult> Register([FromBody] RegisterRequest req)
         {
+            if (string.IsNullOrWhiteSpace(req.Clave) || req.Clave.Length < 6)
+                return BadRequest(new { error = "La contraseña debe tener al menos 6 caracteres." });
+
             // IgnoreQueryFilters: el índice único de teléfono incluye usuarios con soft-delete.
             var existe = await _context.UsuariosApp.IgnoreQueryFilters().AnyAsync(u => u.Telefono == req.Telefono);
-            if (existe) return BadRequest(new { error = "El teléfono ya está registrado." });
+            if (existe) return Conflict(new { error = "El teléfono ya está registrado." });
 
             var municipioValido = await _context.Municipios.AnyAsync(m => m.Id == req.MunicipioId);
             if (!municipioValido) return BadRequest(new { error = "El municipio seleccionado no es válido." });

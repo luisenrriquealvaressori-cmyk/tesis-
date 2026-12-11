@@ -1,0 +1,1033 @@
+@page
+@model WEB.Pages.Animals.IndexModel
+@{
+    ViewData["Title"] = "Padrón Maestro & Expedientes Bovinos";
+}
+
+<div class="space-y-6">
+    <!-- Header & Action Bar -->
+    <div class="page-header-exec flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">agriculture</span>
+                    Padrón Bovino Oficial
+                </span>
+                <span class="text-xs text-slate-500 num-mono">@Model.TotalCount registros</span>
+            </div>
+            <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">Expedientes &amp; Fichas Individuales</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Consulta la historia clínica, biometría, genealogía, pesajes y balance lácteo de cada semoviente.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+            <a asp-page-handler="ExportWord"
+               asp-route-search="@Model.Search"
+               asp-route-sexo="@Model.Sexo"
+               asp-route-estado="@Model.Estado"
+               asp-route-raza="@Model.Raza"
+               asp-route-finca="@Model.Finca"
+               class="btn-exec-ghost"
+               title="Exportar lista filtrada de animales a Microsoft Word (.docx)">
+                <span class="material-symbols-outlined text-base text-blue-700">article</span>
+                <span>Exportar Word</span>
+            </a>
+
+            <a asp-page-handler="ExportCsv"
+               asp-route-search="@Model.Search"
+               asp-route-sexo="@Model.Sexo"
+               asp-route-estado="@Model.Estado"
+               asp-route-raza="@Model.Raza"
+               asp-route-finca="@Model.Finca"
+               class="btn-exec-ghost"
+               title="Exportar lista filtrada a hoja de cálculo CSV">
+                <span class="material-symbols-outlined text-base text-emerald-700">table_view</span>
+                <span>Exportar CSV</span>
+            </a>
+
+            @if (User.IsInRole("Administrador"))
+            {
+                <button type="button" onclick="openCreateAnimalModal()" class="btn-exec-primary">
+                    <span class="material-symbols-outlined text-base">add_circle</span>
+                    <span>Nuevo Semoviente</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    <!-- Multi-Filter Filter Bar -->
+    <div class="glass-card p-5">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
+            <div class="lg:col-span-2 relative">
+                <span class="material-symbols-outlined absolute left-3.5 top-3 text-slate-400 text-lg">search</span>
+                <input type="text" name="Search" value="@Model.Search" placeholder="Buscar por arete, finca o propietario..."
+                       class="w-full pl-10 pr-4 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium" />
+            </div>
+
+            <div>
+                <select name="Finca" aria-label="Filtrar por finca" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700">
+                    <option value="All">Todas las fincas</option>
+                    @foreach (var f in Model.Fincas)
+                    {
+                        <option value="@f" selected="@(Model.Finca == f)">@f</option>
+                    }
+                </select>
+            </div>
+
+            <div>
+                <select name="Sexo" aria-label="Filtrar por sexo" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700">
+                    <option value="All">Todos los sexos</option>
+                    <option value="Hembra" selected="@(Model.Sexo == "Hembra")">Hembras</option>
+                    <option value="Macho" selected="@(Model.Sexo == "Macho")">Machos</option>
+                </select>
+            </div>
+
+            <div>
+                <select name="Estado" aria-label="Filtrar por estado sanitario" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700">
+                    <option value="All">Todos los estados</option>
+                    <option value="Sana" selected="@(Model.Estado == "Sana")">Sana</option>
+                    <option value="Enferma" selected="@(Model.Estado == "Enferma")">Enferma</option>
+                    <option value="EnTratamiento" selected="@(Model.Estado == "EnTratamiento")">En Tratamiento</option>
+                </select>
+            </div>
+
+            <div>
+                <select name="Raza" aria-label="Filtrar por raza" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700">
+                    <option value="All">Todas las razas</option>
+                    @foreach (var r in Model.Razas)
+                    {
+                        <option value="@r" selected="@(Model.Raza == r)">@r</option>
+                    }
+                </select>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button type="submit" class="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl transition shadow-sm flex items-center justify-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">filter_alt</span>
+                    <span>Filtrar</span>
+                </button>
+                <a asp-page="/Animals/Index" class="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition" title="Limpiar filtros" aria-label="Limpiar filtros">
+                    <span class="material-symbols-outlined text-sm">filter_alt_off</span>
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Animal Records Table Matrix -->
+    <div class="glass-card overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Identificación (Arete)</th>
+                        <th>Finca &amp; Ganadero</th>
+                        <th>Raza / Sexo</th>
+                        <th class="num">Edad &amp; UGM</th>
+                        <th>Estado Sanitario</th>
+                        <th>Retiro de Leche</th>
+                        <th class="num">Ordeño Histórico</th>
+                        <th class="text-right">Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Animales.Any())
+                    {
+                        <tr>
+                            <td colspan="8" class="text-center py-12 text-slate-400">
+                                <span class="material-symbols-outlined text-4xl block mb-2">search_off</span>
+                                <p class="text-sm font-semibold">No se encontraron semovientes con los criterios seleccionados.</p>
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var a in Model.Animales)
+                    {
+                        <tr class="hover:bg-slate-50/80 transition cursor-pointer" onclick="openAnimalDossier('@a.Id')">
+                            <td>
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl @(a.Sexo == "Hembra" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-blue-50 text-blue-700 border border-blue-200") flex items-center justify-center font-bold text-xs">
+                                        <span class="material-symbols-outlined text-base">@(a.Sexo == "Hembra" ? "female" : "male")</span>
+                                    </div>
+                                    <div>
+                                        <span class="font-bold text-blue-950 num-mono block text-sm">@a.Identificacion</span>
+                                        <span class="text-[11px] text-slate-400 font-mono">ID: @a.Id.ToString().Substring(0, 8)...</span>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="font-bold text-slate-800 flex items-center gap-1 text-xs">
+                                    <span class="material-symbols-outlined text-emerald-600 text-xs">location_on</span> @a.FincaNombre
+                                </span>
+                                <span class="text-[11px] text-slate-500 flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-slate-400 text-xs">person</span> @a.Propietario
+                                </span>
+                            </td>
+                            <td>
+                                <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-700 block w-max mb-0.5">@a.Raza</span>
+                                <span class="text-[11px] font-semibold @(a.Sexo == "Hembra" ? "text-emerald-700" : "text-blue-700")">@a.Sexo</span>
+                            </td>
+                            <td class="num">
+                                <span class="font-bold text-slate-800 text-xs block">@a.EdadMeses m</span>
+                                <span class="text-[11px] font-bold text-blue-800">@a.UGM UGM</span>
+                            </td>
+                            <td>
+                                @if (a.EstadoSalud == "Sana")
+                                {
+                                    <span class="badge-sana px-2.5 py-0.5 rounded-full text-xs font-bold inline-flex items-center gap-1">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> Sana
+                                    </span>
+                                }
+                                else if (a.EstadoSalud == "Enferma")
+                                {
+                                    <span class="badge-enferma px-2.5 py-0.5 rounded-full text-xs font-bold inline-flex items-center gap-1">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-rose-600"></span> Enferma
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge-tratamiento px-2.5 py-0.5 rounded-full text-xs font-bold inline-flex items-center gap-1">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span> Tratamiento
+                                    </span>
+                                }
+                            </td>
+                            <td>
+                                @if (a.TieneRetiroActivo)
+                                {
+                                    <span class="metric-delta delta-danger">
+                                        @a.DiasRetiroRestantes d rest.
+                                    </span>
+                                    <span class="text-[10px] text-slate-500 truncate block max-w-[120px] mt-0.5">@a.MedicamentoActivo</span>
+                                }
+                                else
+                                {
+                                    <span class="text-xs text-slate-400 font-semibold">—</span>
+                                }
+                            </td>
+                            <td class="num">
+                                <span class="font-bold text-emerald-700 text-xs block">@a.LitrosTotales L</span>
+                                <span class="text-[11px] text-slate-400">@a.TotalOrdenos ord.</span>
+                            </td>
+                            <td class="text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    <button type="button" onclick="event.stopPropagation(); openAnimalDossier('@a.Id');" class="px-3 py-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-800 font-bold rounded-xl text-xs transition border border-slate-200 inline-flex items-center gap-1">
+                                        <span>Expediente</span>
+                                        <span class="material-symbols-outlined text-sm">assignment</span>
+                                    </button>
+                                    @if (User.IsInRole("Administrador"))
+                                    {
+                                        <button type="button"
+                                                data-id="@a.Id"
+                                                data-arete="@a.Identificacion"
+                                                data-finca-id="@a.FincaId"
+                                                data-raza-id="@a.RazaId"
+                                                data-sexo="@a.Sexo"
+                                                data-fecha="@a.FechaNacimiento.ToString("yyyy-MM-dd")"
+                                                data-estado="@a.EstadoSalud"
+                                                data-madre-id="@(a.MadreId?.ToString() ?? "")"
+                                                data-padre-id="@(a.PadreId?.ToString() ?? "")"
+                                                onclick="event.stopPropagation(); openEditAnimalModal(this);"
+                                                title="Editar semoviente"
+                                                aria-label="Editar semoviente @a.Identificacion"
+                                                class="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl border border-blue-200 transition inline-flex items-center">
+                                            <span class="material-symbols-outlined text-sm">edit</span>
+                                        </button>
+                                        <button type="button"
+                                                data-id="@a.Id"
+                                                data-arete="@a.Identificacion"
+                                                onclick="event.stopPropagation(); openDeleteAnimalModal(this);"
+                                                title="Dar de baja"
+                                                aria-label="Dar de baja a @a.Identificacion"
+                                                class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl border border-rose-200 transition inline-flex items-center">
+                                            <span class="material-symbols-outlined text-sm">delete</span>
+                                        </button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @if (Model.TotalPages > 1)
+    {
+        <div class="glass-card p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            <span class="text-slate-500 font-medium">
+                Página <strong class="text-slate-800">@Model.PageNumber</strong> de <strong class="text-slate-800">@Model.TotalPages</strong> · @Model.TotalCount semovientes
+            </span>
+            <div class="flex items-center gap-2">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Animals/Index"
+                       asp-route-Search="@Model.Search"
+                       asp-route-Sexo="@Model.Sexo"
+                       asp-route-Estado="@Model.Estado"
+                       asp-route-Raza="@Model.Raza"
+                       asp-route-Finca="@Model.Finca"
+                       asp-route-PageNumber="@(Model.PageNumber - 1)"
+                       class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition inline-flex items-center gap-1">
+                        <span class="material-symbols-outlined text-sm">chevron_left</span>
+                        <span>Anterior</span>
+                    </a>
+                }
+                @if (Model.PageNumber < Model.TotalPages)
+                {
+                    <a asp-page="/Animals/Index"
+                       asp-route-Search="@Model.Search"
+                       asp-route-Sexo="@Model.Sexo"
+                       asp-route-Estado="@Model.Estado"
+                       asp-route-Raza="@Model.Raza"
+                       asp-route-Finca="@Model.Finca"
+                       asp-route-PageNumber="@(Model.PageNumber + 1)"
+                       class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition inline-flex items-center gap-1">
+                        <span>Siguiente</span>
+                        <span class="material-symbols-outlined text-sm">chevron_right</span>
+                    </a>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<!-- Interactive Multi-Tab Animal Dossier Drawer -->
+<div id="dossier-drawer-container">
+    <div class="drawer-backdrop" onclick="closeAnimalDossier()"></div>
+    <div class="drawer-panel p-6" role="dialog" aria-modal="true" aria-labelledby="dossier-arete">
+        <!-- Drawer Header with 3D Render Image -->
+        <div class="relative w-full h-44 rounded-2xl overflow-hidden bg-slate-900 mb-4 shadow-md">
+            <img id="dossier-photo" src="/images/breeds/brahman.jpg" alt="Foto Bovino" class="w-full h-full object-cover" />
+            <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent"></div>
+            
+            <button id="dossier-close-btn" type="button" aria-label="Cerrar expediente" onclick="closeAnimalDossier()" class="absolute top-3 right-3 p-1.5 rounded-full bg-slate-900/70 text-white hover:bg-slate-900 transition">
+                <span class="material-symbols-outlined text-lg">close</span>
+            </button>
+
+            <div class="absolute bottom-3 left-4 right-4 text-white">
+                <div class="flex items-center gap-2">
+                    <span id="dossier-sexo-badge" class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500 text-slate-950">Vaca</span>
+                    <span id="dossier-raza-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800/80 text-slate-200 border border-slate-700">Raza</span>
+                </div>
+                <h3 id="dossier-arete" class="text-xl font-black text-white tracking-tight mt-0.5">Cargando...</h3>
+                <p id="dossier-sub" class="text-xs text-slate-300">Expediente zootécnico y clínico</p>
+            </div>
+        </div>
+
+        <!-- Inline Error Banner -->
+        <div id="dossier-error-box" role="alert" class="hidden mb-3 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2 text-xs text-rose-800">
+            <span id="dossier-error-msg" class="font-semibold">No se pudo cargar el expediente.</span>
+            <button type="button" onclick="retryLastDossier()" class="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg shrink-0 transition">
+                Reintentar
+            </button>
+        </div>
+
+        <!-- Dossier Navigation Tabs -->
+        <div role="tablist" aria-label="Secciones del expediente" class="flex items-center gap-1 border-b border-slate-200 mt-4 text-xs font-bold overflow-x-auto pb-1">
+            <button type="button" role="tab" aria-selected="true" onclick="switchDossierTab('tab-bio')" id="btn-tab-bio" class="px-3 py-2 rounded-lg text-emerald-700 bg-emerald-50 transition shrink-0">Biometría</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-milk')" id="btn-tab-milk" class="px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0">Ordeño</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-health')" id="btn-tab-health" class="px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0">Salud & Fármacos</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-repro')" id="btn-tab-repro" class="px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0">Reproducción</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-weight')" id="btn-tab-weight" class="px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0">Pesajes</button>
+        </div>
+
+        <!-- Tab 1: Biometría y Resumen -->
+        <div id="tab-bio" class="dossier-tab-content space-y-4 py-4">
+            <div class="grid grid-cols-2 gap-3">
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                    <span class="text-[11px] font-bold text-slate-500 uppercase">Raza</span>
+                    <h5 id="dossier-raza" class="text-sm font-extrabold text-slate-800 mt-0.5">—</h5>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                    <span class="text-[11px] font-bold text-slate-500 uppercase">Sexo</span>
+                    <h5 id="dossier-sexo" class="text-sm font-extrabold text-slate-800 mt-0.5">—</h5>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                    <span class="text-[11px] font-bold text-slate-500 uppercase">Edad</span>
+                    <h5 id="dossier-edad" class="text-sm font-extrabold text-slate-800 mt-0.5">—</h5>
+                </div>
+                <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200/80">
+                    <span class="text-[11px] font-bold text-blue-800 uppercase">Carga Zootécnica</span>
+                    <h5 id="dossier-ugm" class="text-sm font-extrabold text-blue-950 num-mono mt-0.5">—</h5>
+                </div>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <h4 class="text-xs font-black text-slate-800 uppercase tracking-wider">Ubicación y Propietario</h4>
+                <div class="flex justify-between text-xs">
+                    <span class="text-slate-500">Finca:</span>
+                    <strong id="dossier-finca" class="text-slate-900">—</strong>
+                </div>
+                <div class="flex justify-between text-xs">
+                    <span class="text-slate-500">Municipio:</span>
+                    <strong id="dossier-muni" class="text-slate-900">—</strong>
+                </div>
+                <div class="flex justify-between text-xs">
+                    <span class="text-slate-500">Ganadero:</span>
+                    <strong id="dossier-prop" class="text-slate-900">—</strong>
+                </div>
+                <div class="flex justify-between text-xs">
+                    <span class="text-slate-500">Teléfono:</span>
+                    <strong id="dossier-tel" class="text-slate-900 font-mono">—</strong>
+                </div>
+                <div class="flex justify-between text-xs pt-2 border-t border-slate-200/70">
+                    <span class="text-slate-500">Madre / Padre:</span>
+                    <strong id="dossier-genealogia" class="text-slate-900">—</strong>
+                </div>
+            </div>
+
+            <!-- Digital Passport QR Action -->
+            <div class="pt-2">
+                <a id="dossier-qr-passport-btn" href="#" target="_blank" aria-disabled="true"
+                   class="w-full py-2.5 bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 text-white font-extrabold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 pointer-events-none opacity-50">
+                    <span class="material-symbols-outlined text-base">qr_code_2</span>
+                    <span>Ver Pasaporte Bovino & Certificado QR</span>
+                </a>
+            </div>
+        </div>
+
+        <!-- Tab 2: Historial de Ordeño -->
+        <div id="tab-milk" class="dossier-tab-content space-y-4 py-4 hidden">
+            <div class="grid grid-cols-2 gap-3">
+                <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+                    <span class="text-[11px] font-bold text-emerald-800 uppercase">Litros Acumulados</span>
+                    <h5 id="dossier-milk-total" class="text-lg font-black text-emerald-900">0 L</h5>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-teal-50 border border-teal-200">
+                    <span class="text-[11px] font-bold text-teal-800 uppercase">Promedio / Ordeño</span>
+                    <h5 id="dossier-milk-avg" class="text-lg font-black text-teal-900">0 L</h5>
+                </div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <span class="text-[11px] font-bold text-slate-600 uppercase block mb-2">Curva Individual de Ordeño (L)</span>
+                <div class="chart-box-sm">
+                    <canvas id="dossierMilkChart" role="img" aria-label="Curva individual de producción láctea"></canvas>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                <table class="table-custom text-xs">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Jornada</th>
+                            <th>Litros</th>
+                            <th>Kg Masa</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dossier-milk-tbody">
+                        <tr><td colspan="4" class="text-center py-4 text-slate-500">Sin registros de ordeño</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Tab 3: Salud y Fármacos -->
+        <div id="tab-health" class="dossier-tab-content space-y-4 py-4 hidden">
+            <div id="dossier-health-alert-box" class="hidden p-4 rounded-2xl bg-rose-50 border border-rose-200">
+                <h5 class="text-xs font-extrabold text-rose-900 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-base">warning</span>
+                    Retiro Sanitario Activo
+                </h5>
+                <p id="dossier-health-alert-desc" class="text-xs text-rose-700 mt-1">Este animal no puede ser ordeñado para consumo comercial.</p>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                <table class="table-custom text-xs">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Diagnóstico</th>
+                            <th>Medicamento</th>
+                            <th>Carencia</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dossier-health-tbody">
+                        <tr><td colspan="4" class="text-center py-4 text-slate-500">Sin registros de salud</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Tab 4: Reproducción -->
+        <div id="tab-repro" class="dossier-tab-content space-y-4 py-4 hidden">
+            <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                <table class="table-custom text-xs">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Evento</th>
+                            <th>Toro</th>
+                            <th>Proyección Parto</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dossier-repro-tbody">
+                        <tr><td colspan="4" class="text-center py-4 text-slate-500">Sin eventos reproductivos</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Tab 5: Pesajes -->
+        <div id="tab-weight" class="dossier-tab-content space-y-4 py-4 hidden">
+            <div class="grid grid-cols-3 gap-2">
+                <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase block">Último Peso</span>
+                    <strong id="dossier-weight-latest" class="text-sm font-black text-blue-950 num-mono">—</strong>
+                </div>
+                <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase block">Variación</span>
+                    <strong id="dossier-weight-delta" class="text-sm font-black text-slate-800 num-mono">—</strong>
+                </div>
+                <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+                    <span class="text-[10px] font-bold text-emerald-800 uppercase block">GDP Est.</span>
+                    <strong id="dossier-gdp-pill" class="text-sm font-black text-emerald-900 num-mono">—</strong>
+                </div>
+            </div>
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <span class="text-[11px] font-bold text-slate-600 uppercase block mb-2">Curva de Crecimiento Ponderado (Kg)</span>
+                <div class="chart-box-sm">
+                    <canvas id="dossierWeightChart" role="img" aria-label="Curva de crecimiento ponderal del bovino"></canvas>
+                </div>
+            </div>
+            <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                <table class="table-custom text-xs">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Peso (Kg)</th>
+                            <th>Método</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dossier-weight-tbody">
+                        <tr><td colspan="3" class="text-center py-4 text-slate-500">Sin registros de pesaje</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (User.IsInRole("Administrador"))
+{
+    <!-- Modal Crear / Editar Semoviente -->
+    <div id="modal-animal-form" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-animal-form-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+                <h3 id="modal-animal-form-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">agriculture</span>
+                    <span id="animal-form-heading">Nuevo Semoviente</span>
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-animal-form')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-xl">close</span>
+                </button>
+            </div>
+
+            <form id="animal-crud-form" method="post" asp-page-handler="CreateAnimal"
+                  asp-route-Search="@Model.Search" asp-route-Sexo="@Model.Sexo" asp-route-Estado="@Model.Estado"
+                  asp-route-Raza="@Model.Raza" asp-route-Finca="@Model.Finca" asp-route-PageNumber="@Model.PageNumber"
+                  class="space-y-3.5 text-xs">
+                <input type="hidden" id="af-id" name="id" />
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="af-arete" class="block font-bold text-slate-600 uppercase mb-1">Arete / Identificación</label>
+                        <input id="af-arete" name="Identificacion" required maxlength="60" placeholder="Ej: NI-CHI-045" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none font-bold" />
+                    </div>
+                    <div>
+                        <label for="af-finca" class="block font-bold text-slate-600 uppercase mb-1">Finca</label>
+                        <select id="af-finca" name="FincaId" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            @foreach (var f in Model.FincasOpciones)
+                            {
+                                <option value="@f.Id">@f.Label</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label for="af-raza" class="block font-bold text-slate-600 uppercase mb-1">Raza</label>
+                        <select id="af-raza" name="RazaId" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            @foreach (var r in Model.RazasOpciones)
+                            {
+                                <option value="@r.Id">@r.Label</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="af-sexo" class="block font-bold text-slate-600 uppercase mb-1">Sexo</label>
+                        <select id="af-sexo" name="Sexo" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            <option value="Hembra">Hembra</option>
+                            <option value="Macho">Macho</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="af-estado" class="block font-bold text-slate-600 uppercase mb-1">Estado Sanitario</label>
+                        <select id="af-estado" name="Estado" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            <option value="Sana">Sana</option>
+                            <option value="Enferma">Enferma</option>
+                            <option value="EnTratamiento">En Tratamiento</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="af-fecha" class="block font-bold text-slate-600 uppercase mb-1">Fecha de Nacimiento</label>
+                        <input id="af-fecha" name="FechaNacimiento" type="date" required max="@API.Services.ZootecniaHelper.HoyNicaragua().ToString("yyyy-MM-dd")" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                    <div id="af-peso-wrap">
+                        <label for="af-peso" class="block font-bold text-slate-600 uppercase mb-1">Peso Inicial (Kg, opcional)</label>
+                        <input id="af-peso" name="PesoInicialKg" type="number" step="0.5" min="1" max="2000" placeholder="Ej: 380" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="af-madre" class="block font-bold text-slate-600 uppercase mb-1">Madre (Opcional)</label>
+                        <select id="af-madre" name="MadreId" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            <option value="">Sin registro</option>
+                            @foreach (var m in Model.MadresOpciones)
+                            {
+                                <option value="@m.Id">@m.Label</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="af-padre" class="block font-bold text-slate-600 uppercase mb-1">Padre / Semental (Opcional)</label>
+                        <select id="af-padre" name="PadreId" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            <option value="">Sin registro</option>
+                            @foreach (var p in Model.PadresOpciones)
+                            {
+                                <option value="@p.Id">@p.Label</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('modal-animal-form')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                    <button type="submit" id="animal-form-submit" class="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold rounded-xl transition shadow-sm">Guardar Semoviente</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Baja de Semoviente -->
+    <div id="modal-animal-delete" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-animal-delete-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+                <h3 id="modal-animal-delete-title" class="text-base font-extrabold text-rose-800 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-rose-600">warning</span>
+                    Registrar Baja de Semoviente
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-animal-delete')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-xl">close</span>
+                </button>
+            </div>
+            <p class="text-xs text-slate-600 mb-4">El animal <strong id="del-animal-arete" class="text-slate-900"></strong> saldrá del inventario activo conservando su trazabilidad histórica.</p>
+            <form method="post" asp-page-handler="DeleteAnimal"
+                  asp-route-Search="@Model.Search" asp-route-Sexo="@Model.Sexo" asp-route-Estado="@Model.Estado"
+                  asp-route-Raza="@Model.Raza" asp-route-Finca="@Model.Finca" asp-route-PageNumber="@Model.PageNumber"
+                  class="space-y-4 text-xs">
+                <input type="hidden" id="del-animal-id" name="id" />
+                <div>
+                    <label for="del-animal-motivo" class="block font-bold text-slate-600 uppercase mb-1">Motivo de Baja</label>
+                    <select id="del-animal-motivo" name="motivoBaja" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:ring-2 focus:ring-rose-500/30 focus:outline-none">
+                        <option value="Venta">Venta</option>
+                        <option value="Descarte">Descarte zootécnico</option>
+                        <option value="Traslado">Traslado a otra finca</option>
+                        <option value="Muerte">Muerte</option>
+                        <option value="Error de registro">Error de registro</option>
+                    </select>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('modal-animal-delete')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-extrabold rounded-xl transition shadow-sm">Confirmar Baja</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+    <script src="~/js/charts-theme.js" asp-append-version="true"></script>
+    <script>
+        let currentDossierController = null;
+        let lastDossierAnimalId = null;
+        let lastDossierOpener = null;
+        let lastDossierData = null;
+
+        function renderDossierCharts(d) {
+            const GC = window.GanaderiaCharts;
+            if (!d || typeof Chart === 'undefined' || !GC) return;
+            const P = GC.PALETTE;
+
+            const milkSeries = Array.isArray(d.historialOrdeno) ? d.historialOrdeno.slice().reverse() : [];
+            GC.render('dossierMilkChart', {
+                type: 'line',
+                data: {
+                    labels: milkSeries.map(o => `${formatLocalDateOnly(o.fecha)} ${o.jornada || ''}`.trim()),
+                    datasets: [{
+                        label: 'Volumen (L)',
+                        data: milkSeries.map(o => Number(o.litros || 0)),
+                        borderColor: P.green,
+                        backgroundColor: 'rgba(60, 115, 89, 0.12)',
+                        fill: true,
+                        tension: 0.3,
+                        borderWidth: 2.5,
+                        pointRadius: 3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, emptyText: 'Sin ordeños para graficar' },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+                        x: { grid: { display: false }, ticks: { maxTicksLimit: 6, font: { size: 10 } } }
+                    }
+                }
+            });
+
+            const weightSeries = Array.isArray(d.historialPesaje) ? d.historialPesaje.slice().reverse() : [];
+            const latestEl = document.getElementById('dossier-weight-latest');
+            const deltaEl = document.getElementById('dossier-weight-delta');
+            const gdpEl = document.getElementById('dossier-gdp-pill');
+            if (weightSeries.length > 0) {
+                const firstW = Number(weightSeries[0].pesoKg || 0);
+                const lastW = Number(weightSeries[weightSeries.length - 1].pesoKg || 0);
+                if (latestEl) latestEl.textContent = `${lastW.toFixed(1)} Kg`;
+                if (weightSeries.length >= 2) {
+                    const diff = lastW - firstW;
+                    const days = Math.max(1, Math.round((new Date(weightSeries[weightSeries.length - 1].fecha) - new Date(weightSeries[0].fecha)) / 86400000));
+                    const gdp = diff / days;
+                    if (deltaEl) deltaEl.textContent = `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} Kg`;
+                    if (gdpEl) gdpEl.textContent = `${gdp >= 0 ? '+' : ''}${gdp.toFixed(2)} Kg/d`;
+                } else {
+                    if (deltaEl) deltaEl.textContent = '1 registro';
+                    if (gdpEl) gdpEl.textContent = 'N/D';
+                }
+            } else {
+                if (latestEl) latestEl.textContent = '—';
+                if (deltaEl) deltaEl.textContent = '—';
+                if (gdpEl) gdpEl.textContent = '—';
+            }
+
+            GC.render('dossierWeightChart', {
+                type: 'line',
+                data: {
+                    labels: weightSeries.map(w => formatLocalDateOnly(w.fecha)),
+                    datasets: [{
+                        label: 'Peso (Kg)',
+                        data: weightSeries.map(w => Number(w.pesoKg || 0)),
+                        borderColor: P.blue,
+                        backgroundColor: 'rgba(41, 78, 112, 0.10)',
+                        fill: true,
+                        tension: 0.28,
+                        borderWidth: 2.5,
+                        pointRadius: 3.5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, emptyText: 'Sin pesajes para graficar' },
+                    scales: {
+                        y: { grid: { color: '#f1f5f9' } },
+                        x: { grid: { display: false }, ticks: { maxTicksLimit: 6, font: { size: 10 } } }
+                    }
+                }
+            });
+        }
+
+        function formatLocalDateOnly(isoStr) {
+            if (!isoStr) return '—';
+            const datePart = String(isoStr).split('T')[0];
+            const parts = datePart.split('-');
+            if (parts.length === 3) {
+                return `${parts[2]}/${parts[1]}/${parts[0]}`;
+            }
+            const parsed = new Date(isoStr);
+            return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleDateString('es-NI');
+        }
+
+        function resetDossierLoadingState() {
+            const errorBox = document.getElementById('dossier-error-box');
+            if (errorBox) errorBox.classList.add('hidden');
+            lastDossierData = null;
+            if (window.GanaderiaCharts) {
+                window.GanaderiaCharts.destroy('dossierMilkChart');
+                window.GanaderiaCharts.destroy('dossierWeightChart');
+            }
+
+            document.getElementById('dossier-arete').innerText = 'Cargando expediente...';
+            document.getElementById('dossier-sub').innerText = 'Consultando historial clínico y zootécnico';
+            ['dossier-raza', 'dossier-sexo', 'dossier-edad', 'dossier-ugm', 'dossier-finca', 'dossier-muni', 'dossier-prop', 'dossier-tel', 'dossier-genealogia'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.innerText = '—';
+            });
+
+            const passportBtn = document.getElementById('dossier-qr-passport-btn');
+            if (passportBtn) {
+                passportBtn.href = '#';
+                passportBtn.setAttribute('aria-disabled', 'true');
+                passportBtn.classList.add('pointer-events-none', 'opacity-50');
+            }
+        }
+
+        function retryLastDossier() {
+            if (lastDossierAnimalId) openAnimalDossier(lastDossierAnimalId);
+        }
+
+        function openAnimalDossier(animalId) {
+            lastDossierAnimalId = animalId;
+            if (document.activeElement && document.activeElement !== document.body) {
+                lastDossierOpener = document.activeElement;
+            }
+
+            if (currentDossierController) {
+                currentDossierController.abort();
+            }
+            currentDossierController = new AbortController();
+
+            const container = document.getElementById('dossier-drawer-container');
+            container.className = 'drawer-open';
+            switchDossierTab('tab-bio');
+            resetDossierLoadingState();
+            if (typeof syncBodyScrollLock === 'function') syncBodyScrollLock();
+
+            const closeBtn = document.getElementById('dossier-close-btn');
+            if (closeBtn) setTimeout(() => closeBtn.focus(), 50);
+
+            fetch(`?handler=AnimalDossier&id=${encodeURIComponent(animalId)}`, {
+                signal: currentDossierController.signal,
+                headers: { 'Accept': 'application/json' }
+            })
+                .then(r => {
+                    const ct = (r.headers.get('content-type') || '').toLowerCase();
+                    if (!r.ok || !ct.includes('application/json')) {
+                        throw new Error(`HTTP ${r.status}`);
+                    }
+                    return r.json();
+                })
+                .then(d => {
+                    document.getElementById('dossier-arete').innerText = d.identificacion;
+                    document.getElementById('dossier-sub').innerText = `Expediente de ${d.raza} (${d.sexo})`;
+                    document.getElementById('dossier-raza').innerText = d.raza;
+                    document.getElementById('dossier-sexo').innerText = d.sexo;
+                    document.getElementById('dossier-edad').innerText = `${d.edadMeses} Meses`;
+                    document.getElementById('dossier-ugm').innerText = `${d.ugm} UGM`;
+
+                    document.getElementById('dossier-sexo-badge').innerText = d.sexo;
+                    document.getElementById('dossier-raza-badge').innerText = d.raza;
+                    document.getElementById('dossier-photo').src = d.razaFotoUrl || '/images/breeds/brahman.jpg';
+
+                    document.getElementById('dossier-finca').innerText = d.finca;
+                    document.getElementById('dossier-muni').innerText = d.municipio;
+                    document.getElementById('dossier-prop').innerText = d.propietario;
+                    document.getElementById('dossier-tel').innerText = d.telefono;
+                    const madreTxt = d.madreArete || 'S/R';
+                    const padreTxt = d.padreArete || 'S/R';
+                    document.getElementById('dossier-genealogia').innerText = `M: ${madreTxt} · P: ${padreTxt}`;
+
+                    // Pasaporte QR Link
+                    const passportBtn = document.getElementById('dossier-qr-passport-btn');
+                    if (passportBtn) {
+                        passportBtn.href = '/Traceability/Details?id=' + encodeURIComponent(d.id || animalId);
+                        passportBtn.rel = 'noopener noreferrer';
+                        passportBtn.removeAttribute('aria-disabled');
+                        passportBtn.classList.remove('pointer-events-none', 'opacity-50');
+                    }
+
+                    // Ordeño
+                    document.getElementById('dossier-milk-total').innerText = `${d.litrosTotales} L`;
+                    document.getElementById('dossier-milk-avg').innerText = `${d.promedioLitros} L`;
+
+                    const milkTbody = document.getElementById('dossier-milk-tbody');
+                    if (d.historialOrdeno && d.historialOrdeno.length > 0) {
+                        milkTbody.innerHTML = d.historialOrdeno.map(o => `
+                            <tr>
+                                <td class="font-bold whitespace-nowrap">${formatLocalDateOnly(o.fecha)}</td>
+                                <td><span class="px-2 py-0.5 rounded bg-slate-100 font-semibold">${escapeHtml(o.jornada)}</span></td>
+                                <td class="font-extrabold text-emerald-700 whitespace-nowrap">${escapeHtml(o.litros)} L</td>
+                                <td class="text-slate-500 whitespace-nowrap">${escapeHtml(o.kg)} Kg</td>
+                            </tr>
+                        `).join('');
+                    } else {
+                        milkTbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-slate-500">Sin registros de ordeño</td></tr>';
+                    }
+
+                    // Salud (seleccionar el retiro activo de mayor duración restante)
+                    const healthTbody = document.getElementById('dossier-health-tbody');
+                    const alertBox = document.getElementById('dossier-health-alert-box');
+                    const activeAlert = (d.historialSalud || [])
+                        .filter(s => s.enRetiro)
+                        .reduce((max, cur) => (!max || cur.diasRestantes > max.diasRestantes) ? cur : max, null);
+
+                    if (activeAlert) {
+                        alertBox.classList.remove('hidden');
+                        document.getElementById('dossier-health-alert-desc').innerText = `Tratamiento con ${activeAlert.medicamento}. Faltan ${activeAlert.diasRestantes} días de carencia.`;
+                    } else {
+                        alertBox.classList.add('hidden');
+                    }
+
+                    if (d.historialSalud && d.historialSalud.length > 0) {
+                        healthTbody.innerHTML = d.historialSalud.map(s => `
+                            <tr>
+                                <td class="font-bold whitespace-nowrap">${formatLocalDateOnly(s.fecha)}</td>
+                                <td>${escapeHtml(s.enfermedad)}</td>
+                                <td><strong>${escapeHtml(s.medicamento)}</strong> (${escapeHtml(s.dosis)} ml)</td>
+                                <td>
+                                    ${s.enRetiro
+                                        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-700 whitespace-nowrap">Retiro: ${escapeHtml(s.diasRestantes)}d</span>`
+                                        : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Libre</span>`}
+                                </td>
+                            </tr>
+                        `).join('');
+                    } else {
+                        healthTbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-slate-500">Sin registros de salud</td></tr>';
+                    }
+
+                    // Repro
+                    const reproTbody = document.getElementById('dossier-repro-tbody');
+                    if (d.historialReproductivo && d.historialReproductivo.length > 0) {
+                        reproTbody.innerHTML = d.historialReproductivo.map(r => `
+                            <tr>
+                                <td class="font-bold whitespace-nowrap">${formatLocalDateOnly(r.fecha)}</td>
+                                <td><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold">${escapeHtml(r.tipoEvento)}</span></td>
+                                <td>${escapeHtml(r.toro || '—')}</td>
+                                <td class="whitespace-nowrap">${r.proyeccionParto ? formatLocalDateOnly(r.proyeccionParto) : '—'}</td>
+                            </tr>
+                        `).join('');
+                    } else {
+                        reproTbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-slate-500">Sin eventos reproductivos</td></tr>';
+                    }
+
+                    // Pesajes
+                    const weightTbody = document.getElementById('dossier-weight-tbody');
+                    if (d.historialPesaje && d.historialPesaje.length > 0) {
+                        weightTbody.innerHTML = d.historialPesaje.map(w => `
+                            <tr>
+                                <td class="font-bold whitespace-nowrap">${formatLocalDateOnly(w.fecha)}</td>
+                                <td class="font-extrabold text-slate-900 whitespace-nowrap">${escapeHtml(w.pesoKg)} Kg</td>
+                                <td><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${escapeHtml(w.metodo)}</span></td>
+                            </tr>
+                        `).join('');
+                    } else {
+                        weightTbody.innerHTML = '<tr><td colspan="3" class="text-center py-4 text-slate-500">Sin registros de pesaje</td></tr>';
+                    }
+
+                    lastDossierData = d;
+                    renderDossierCharts(d);
+                })
+                .catch(err => {
+                    if (err && err.name === 'AbortError') return;
+                    console.error("Error al cargar expediente:", err);
+                    document.getElementById('dossier-arete').innerText = 'Error al cargar';
+                    document.getElementById('dossier-sub').innerText = 'Verifique su sesión o conexión de red';
+                    const errorBox = document.getElementById('dossier-error-box');
+                    const errorMsg = document.getElementById('dossier-error-msg');
+                    if (errorMsg) errorMsg.textContent = 'No se pudo obtener el expediente del animal. Puede reintentar ahora.';
+                    if (errorBox) errorBox.classList.remove('hidden');
+                });
+        }
+
+        function closeAnimalDossier() {
+            if (currentDossierController) {
+                currentDossierController.abort();
+                currentDossierController = null;
+            }
+            if (window.GanaderiaCharts) {
+                window.GanaderiaCharts.destroy('dossierMilkChart');
+                window.GanaderiaCharts.destroy('dossierWeightChart');
+            }
+            lastDossierData = null;
+            const container = document.getElementById('dossier-drawer-container');
+            container.className = '';
+            if (typeof syncBodyScrollLock === 'function') syncBodyScrollLock();
+            if (lastDossierOpener && typeof lastDossierOpener.focus === 'function' && document.contains(lastDossierOpener)) {
+                setTimeout(() => lastDossierOpener.focus(), 20);
+            }
+        }
+
+        function switchDossierTab(tabId) {
+            document.querySelectorAll('.dossier-tab-content').forEach(t => t.classList.add('hidden'));
+            document.getElementById(tabId).classList.remove('hidden');
+
+            const tabButtons = ['btn-tab-bio', 'btn-tab-milk', 'btn-tab-health', 'btn-tab-repro', 'btn-tab-weight'];
+            tabButtons.forEach(btnId => {
+                const btn = document.getElementById(btnId);
+                btn.className = 'px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0';
+                btn.setAttribute('aria-selected', 'false');
+            });
+
+            const activeBtnMap = {
+                'tab-bio': 'btn-tab-bio',
+                'tab-milk': 'btn-tab-milk',
+                'tab-health': 'btn-tab-health',
+                'tab-repro': 'btn-tab-repro',
+                'tab-weight': 'btn-tab-weight'
+            };
+            const activeBtn = document.getElementById(activeBtnMap[tabId]);
+            if (activeBtn) {
+                activeBtn.className = 'px-3 py-2 rounded-lg text-emerald-700 bg-emerald-50 transition shrink-0 font-black';
+                activeBtn.setAttribute('aria-selected', 'true');
+            }
+
+            if (lastDossierData && (tabId === 'tab-milk' || tabId === 'tab-weight')) {
+                requestAnimationFrame(() => {
+                    const chartId = tabId === 'tab-milk' ? 'dossierMilkChart' : 'dossierWeightChart';
+                    const ch = window.GanaderiaCharts && window.GanaderiaCharts.get(chartId);
+                    if (ch) ch.resize();
+                    else renderDossierCharts(lastDossierData);
+                });
+            }
+        }
+
+        function openCreateAnimalModal() {
+            const form = document.getElementById('animal-crud-form');
+            if (!form) return;
+            form.action = form.action.replace('handler=EditAnimal', 'handler=CreateAnimal');
+            if (!form.action.includes('handler=')) form.action = '?handler=CreateAnimal';
+            document.getElementById('animal-form-heading').textContent = 'Nuevo Semoviente';
+            document.getElementById('animal-form-submit').textContent = 'Guardar Semoviente';
+            document.getElementById('af-id').value = '';
+            document.getElementById('af-arete').value = '';
+            document.getElementById('af-sexo').value = 'Hembra';
+            document.getElementById('af-estado').value = 'Sana';
+            document.getElementById('af-fecha').value = '@API.Services.ZootecniaHelper.HoyNicaragua().AddMonths(-12).ToString("yyyy-MM-dd")';
+            document.getElementById('af-madre').value = '';
+            document.getElementById('af-padre').value = '';
+            document.getElementById('af-peso').value = '';
+            document.getElementById('af-peso-wrap').classList.remove('hidden');
+            openModal('modal-animal-form');
+        }
+
+        function openEditAnimalModal(btn) {
+            const form = document.getElementById('animal-crud-form');
+            if (!form) return;
+            form.action = form.action.replace('handler=CreateAnimal', 'handler=EditAnimal');
+            document.getElementById('animal-form-heading').textContent = 'Editar Semoviente';
+            document.getElementById('animal-form-submit').textContent = 'Guardar Cambios';
+            document.getElementById('af-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('af-arete').value = btn.getAttribute('data-arete') || '';
+            document.getElementById('af-finca').value = btn.getAttribute('data-finca-id') || '';
+            document.getElementById('af-raza').value = btn.getAttribute('data-raza-id') || '';
+            document.getElementById('af-sexo').value = btn.getAttribute('data-sexo') || 'Hembra';
+            document.getElementById('af-estado').value = btn.getAttribute('data-estado') || 'Sana';
+            document.getElementById('af-fecha').value = btn.getAttribute('data-fecha') || '';
+            document.getElementById('af-madre').value = btn.getAttribute('data-madre-id') || '';
+            document.getElementById('af-padre').value = btn.getAttribute('data-padre-id') || '';
+            document.getElementById('af-peso').value = '';
+            document.getElementById('af-peso-wrap').classList.add('hidden');
+            openModal('modal-animal-form');
+        }
+
+        function openDeleteAnimalModal(btn) {
+            document.getElementById('del-animal-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('del-animal-arete').textContent = btn.getAttribute('data-arete') || '';
+            openModal('modal-animal-delete');
+        }
+    </script>
+}

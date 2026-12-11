@@ -3,9 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dropdown_search/dropdown_search.dart';
-import 'package:uuid/uuid.dart';
+import 'package:provider/provider.dart';
 import '../data/local_database.dart';
+import '../providers/auth_provider.dart';
+import '../services/draft_storage_service.dart';
 import '../theme/ios_theme.dart';
+import '../utils/id_generator.dart';
+import '../widgets/notification_service.dart';
+import 'qr_scanner_screen.dart';
 
 class WeightRecordScreen extends StatefulWidget {
   final String? initialAnimalId;
@@ -18,9 +23,8 @@ class WeightRecordScreen extends StatefulWidget {
 class _WeightRecordScreenState extends State<WeightRecordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _pesoController = TextEditingController();
-  final _perimetroController = TextEditingController(text: '175');
+  final _perimetroController = TextEditingController();
   final _observacionesController = TextEditingController();
-  final _uuid = const Uuid();
 
   List<Map<String, dynamic>> _animales = [];
   Map<String, dynamic>? _selectedAnimal;
@@ -28,9 +32,11 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
 
   int _modoPesaje = 0; // 0 = Báscula Digital / Manual, 1 = Cinta Torácica (Crevat)
   String _metodoPesaje = 'Báscula Digital';
-  final DateTime _fechaPesaje = DateTime.now();
+  DateTime _fechaPesaje = DateTime.now();
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _cintaMedidaPorUsuario = false;
+  bool _draftClosed = false;
 
   double? _gdpCalculado; // Ganancia Media Diaria (Kg/día)
   int? _diasTranscurridos;
@@ -41,11 +47,20 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
   @override
   void initState() {
     super.initState();
+    _pesoController.addListener(_scheduleDraft);
+    _observacionesController.addListener(_scheduleDraft);
     _loadCatalogs();
   }
 
   @override
   void dispose() {
+    if (!_draftClosed) {
+      DraftStorageService.instance.cancelScheduled('weight_record');
+      final snapshot = _buildDraftData();
+      if (snapshot != null) {
+        DraftStorageService.instance.saveDraft('weight_record', snapshot);
+      }
+    }
     _pesoController.dispose();
     _perimetroController.dispose();
     _observacionesController.dispose();
@@ -70,6 +85,118 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
     } else {
       setState(() => _isLoading = false);
     }
+    await _loadDraft();
+  }
+
+  Future<void> _loadDraft() async {
+    final draft = await DraftStorageService.instance.getDraft('weight_record');
+    if (draft == null || !mounted) return;
+    setState(() {
+      if (draft['peso'] != null) {
+        _pesoController.text = draft['peso'].toString();
+      }
+      if (draft['observaciones'] != null) {
+        _observacionesController.text = draft['observaciones'].toString();
+      }
+      if (draft['modo_pesaje'] is int) {
+        _modoPesaje = draft['modo_pesaje'] as int;
+        _metodoPesaje = _modoPesaje == 1
+            ? 'Cinta Pesadora Torácica'
+            : 'Báscula Digital';
+      }
+      if (widget.initialAnimalId == null &&
+          draft['animal_id'] != null &&
+          _animales.isNotEmpty) {
+        final match = _animales.where((a) => a['id'] == draft['animal_id']);
+        if (match.isNotEmpty) {
+          _selectedAnimal = match.first;
+          _fetchUltimoPesaje(_selectedAnimal!['id'] as String);
+        }
+      }
+    });
+    _calcularGdp();
+    DraftStorageService.instance.cancelScheduled('weight_record');
+    if (mounted) {
+      final savedAt = DateTime.tryParse(draft['saved_at']?.toString() ?? '');
+      final horaStr = savedAt != null
+          ? '${savedAt.hour.toString().padLeft(2, '0')}:${savedAt.minute.toString().padLeft(2, '0')}'
+          : 'reciente';
+      AppNotificationService.info(
+        context,
+        'Borrador restaurado ($horaStr)',
+        subtitle: 'Se recuperó el registro de pesaje en curso.',
+      );
+    }
+  }
+
+  Map<String, dynamic>? _buildDraftData() {
+    if (!_isFormDirty()) return null;
+    return {
+      'animal_id': _selectedAnimal?['id'],
+      'peso': _pesoController.text,
+      'observaciones': _observacionesController.text,
+      'modo_pesaje': _modoPesaje,
+      'saved_at': DateTime.now().toIso8601String(),
+    };
+  }
+
+  void _scheduleDraft() {
+    if (_draftClosed) return;
+    DraftStorageService.instance.scheduleSave('weight_record', _buildDraftData);
+  }
+
+  Future<void> _saveCurrentDraft() async {
+    final data = _buildDraftData();
+    if (data == null) return;
+    await DraftStorageService.instance.saveDraft('weight_record', data);
+  }
+
+  bool _isFormDirty() {
+    return _pesoController.text.trim().isNotEmpty ||
+        _observacionesController.text.trim().isNotEmpty ||
+        (_selectedAnimal != null && widget.initialAnimalId == null);
+  }
+
+  Future<bool> _confirmDiscardOrSaveDraft() async {
+    if (!_isFormDirty()) return true;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Desea salir del pesaje?'),
+        content: const Text(
+          'Tiene un registro de peso en curso. ¿Qué desea hacer con su borrador?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: const Text('Descartar', style: TextStyle(color: Colors.red)),
+          ),
+          TextButton(
+            onPressed: () async {
+              await _saveCurrentDraft();
+              if (ctx.mounted) Navigator.of(ctx).pop('save');
+            },
+            child: const Text('Guardar borrador'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Continuar editando'),
+          ),
+        ],
+      ),
+    );
+
+    if (result == 'discard') {
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('weight_record');
+      await DraftStorageService.instance.clearDraft('weight_record');
+      return true;
+    } else if (result == 'save') {
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('weight_record');
+      return true;
+    }
+    return false;
   }
 
   Future<void> _fetchUltimoPesaje(String animalId) async {
@@ -112,7 +239,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
         if (fNac != null) {
           final edad = _fechaPesaje.difference(fNac).inDays;
           if (edad >= 60 && edad <= 365) {
-            const pesoNacimiento = 32.0; // Promedio estándar zootécnico al nacer
+            const pesoNacimiento = 35.0; // Referencia estándar al nacer (35 kg)
             if (nuevoPeso > pesoNacimiento) {
               final p205 = ((nuevoPeso - pesoNacimiento) / edad) * 205 + pesoNacimiento;
               _pesoAjustado205 = double.parse(p205.toStringAsFixed(1));
@@ -139,12 +266,25 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
   Future<void> _guardarPesaje() async {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedAnimal == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor selecciona un animal.'), backgroundColor: Colors.orange),
+      AppNotificationService.warning(
+        context,
+        'Selecciona un animal',
+        subtitle: 'Elige o escanea el arete del bovino antes de guardar.',
+      );
+      return;
+    }
+    if (_modoPesaje == 1 &&
+        !_cintaMedidaPorUsuario &&
+        _pesoController.text.trim().isEmpty) {
+      AppNotificationService.warning(
+        context,
+        'Mide el perímetro torácico',
+        subtitle: 'Desliza o ingresa los centímetros reales medidos con la cinta.',
       );
       return;
     }
 
+    final usuarioId = context.read<AuthProvider>().usuarioId ?? 'local_user';
     setState(() => _isSaving = true);
 
     try {
@@ -152,7 +292,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
       final ahora = DateTime.now();
 
       final pesajeData = {
-        'id': _uuid.v4(),
+        'id': IdGenerator.forRecord(usuarioId, 'pesaje'),
         'animal_id': _selectedAnimal!['id'],
         'fecha_pesaje': _fechaPesaje.toIso8601String().substring(0, 10),
         'peso_kg': pesoKg,
@@ -164,21 +304,29 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
       };
 
       await LocalDatabase.instance.insertPesaje(pesajeData);
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('weight_record');
+      await DraftStorageService.instance.clearDraft('weight_record');
 
       if (mounted) {
         HapticFeedback.heavyImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('✅ Pesaje de $pesoKg Kg guardado con éxito.'),
-            backgroundColor: const Color(0xFF16A34A),
-          ),
+        AppNotificationService.success(
+          context,
+          'Pesaje de $pesoKg kg guardado',
+          subtitle: 'Registrado en SQLite local para ${_selectedAnimal!['identificacion']}.',
         );
-        context.pop();
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/dashboard');
+        }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al guardar pesaje: $e'), backgroundColor: Colors.red),
+        AppNotificationService.error(
+          context,
+          'Error al guardar pesaje',
+          subtitle: e.toString(),
         );
       }
     } finally {
@@ -186,22 +334,89 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
     }
   }
 
+  Future<void> _seleccionarFechaPesaje() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _fechaPesaje,
+      firstDate: now.subtract(const Duration(days: 365)),
+      lastDate: now,
+      locale: const Locale('es', 'ES'),
+      helpText: 'Fecha del pesaje',
+    );
+    if (picked != null) {
+      setState(() {
+        _fechaPesaje = picked;
+        _calcularGdp();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, dynamic result) async {
+        if (didPop) return;
+        final shouldLeave = await _confirmDiscardOrSaveDraft();
+        if (shouldLeave && context.mounted) {
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/dashboard');
+          }
+        }
+      },
+      child: Scaffold(
       backgroundColor: IosTheme.systemGroupedBackground,
       appBar: AppBar(
         title: const Text('Control de Pesaje & GMD', style: TextStyle(fontWeight: FontWeight.w800)),
         backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF16A34A),
+        foregroundColor: IosTheme.primaryEmerald,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Volver',
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          onPressed: () async {
+            final shouldLeave = await _confirmDiscardOrSaveDraft();
+            if (shouldLeave && context.mounted) {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/dashboard');
+              }
+            }
+          },
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.qr_code_scanner),
+            tooltip: 'Escanear arete',
+            onPressed: () async {
+              final scannedTag = await context.push<String>('/qr_scanner');
+              if (!context.mounted) return;
+              if (scannedTag != null && scannedTag.isNotEmpty && _animales.isNotEmpty) {
+                try {
+                  final match = _animales.firstWhere(
+                    (a) => QRScannerScreen.matchesAnimal(a, scannedTag),
+                  );
+                  setState(() => _selectedAnimal = match);
+                  _fetchUltimoPesaje(match['id'] as String);
+                  _scheduleDraft();
+                } catch (_) {
+                  AppNotificationService.warning(
+                    context,
+                    'Animal no encontrado',
+                    subtitle: 'El código escaneado no pertenece a esta finca.',
+                  );
+                }
+              }
+            },
+          ),
+        ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF16A34A)))
+          ? const Center(child: CircularProgressIndicator(color: IosTheme.primaryEmerald))
           : SingleChildScrollView(
               padding: const EdgeInsets.all(16),
               child: Form(
@@ -219,12 +434,17 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: InkWell(
+                            child: Semantics(
+                              button: true,
+                              selected: _modoPesaje == 0,
+                              label: 'Modo de pesaje Báscula Directa',
+                              child: InkWell(
                               onTap: () {
                                 setState(() {
                                   _modoPesaje = 0;
                                   _metodoPesaje = 'Báscula Digital';
                                 });
+                                _scheduleDraft();
                               },
                               borderRadius: BorderRadius.circular(12),
                               child: Container(
@@ -239,28 +459,37 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(CupertinoIcons.speedometer, size: 16, color: _modoPesaje == 0 ? const Color(0xFF16A34A) : Colors.grey.shade600),
+                                    Icon(CupertinoIcons.speedometer, size: 16, color: _modoPesaje == 0 ? IosTheme.primaryEmerald : Colors.grey.shade600),
                                     const SizedBox(width: 6),
                                     Text(
                                       'Báscula Directa',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        color: _modoPesaje == 0 ? const Color(0xFF16A34A) : Colors.grey.shade600,
+                                        color: _modoPesaje == 0 ? IosTheme.primaryEmerald : Colors.grey.shade600,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                             ),
+                            ),
                           ),
                           Expanded(
-                            child: InkWell(
+                            child: Semantics(
+                              button: true,
+                              selected: _modoPesaje == 1,
+                              label: 'Modo de pesaje Cinta Torácica Crevat',
+                              child: InkWell(
                               onTap: () {
                                 setState(() {
                                   _modoPesaje = 1;
-                                  _actualizarPesoDesdeCinta(_perimetroCm);
+                                  // Solo calcular si el usuario ya midió el perímetro, evitando rellenar 496 kg por accidente
+                                  if (_cintaMedidaPorUsuario) {
+                                    _actualizarPesoDesdeCinta(_perimetroCm);
+                                  }
                                 });
+                                _scheduleDraft();
                               },
                               borderRadius: BorderRadius.circular(12),
                               child: Container(
@@ -275,25 +504,65 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(Icons.straighten, size: 16, color: _modoPesaje == 1 ? const Color(0xFF16A34A) : Colors.grey.shade600),
+                                    Icon(Icons.straighten, size: 16, color: _modoPesaje == 1 ? IosTheme.primaryEmerald : Colors.grey.shade600),
                                     const SizedBox(width: 6),
                                     Text(
                                       'Cinta Torácica',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        color: _modoPesaje == 1 ? const Color(0xFF16A34A) : Colors.grey.shade600,
+                                        color: _modoPesaje == 1 ? IosTheme.primaryEmerald : Colors.grey.shade600,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                             ),
+                            ),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    // Selector de Fecha de Pesaje
+                    const Text('Fecha del Pesaje', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        ActionChip(
+                          label: const Text('Hoy', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            setState(() {
+                              _fechaPesaje = DateTime.now();
+                              _calcularGdp();
+                            });
+                          },
+                        ),
+                        const SizedBox(width: 6),
+                        ActionChip(
+                          label: const Text('Ayer', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            setState(() {
+                              _fechaPesaje = DateTime.now().subtract(const Duration(days: 1));
+                              _calcularGdp();
+                            });
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _seleccionarFechaPesaje,
+                            icon: const Icon(Icons.calendar_today, size: 15),
+                            label: Text(
+                              '${_fechaPesaje.day.toString().padLeft(2, '0')}/${_fechaPesaje.month.toString().padLeft(2, '0')}/${_fechaPesaje.year}',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
 
                     // Selector de Bovino
                     const Text('Bovino a Pesar (Arete)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
@@ -305,6 +574,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                       onChanged: (val) {
                         setState(() => _selectedAnimal = val);
                         if (val != null) _fetchUltimoPesaje(val['id']);
+                        _scheduleDraft();
                       },
                       dropdownDecoratorProps: DropDownDecoratorProps(
                         dropdownSearchDecoration: InputDecoration(
@@ -313,7 +583,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                           fillColor: Colors.white,
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                          prefixIcon: const Icon(CupertinoIcons.paw_solid, color: Color(0xFF16A34A), size: 18),
+                          prefixIcon: const Icon(Icons.tag, color: IosTheme.primaryEmerald, size: 18),
                         ),
                       ),
                       popupProps: const PopupProps.menu(showSearchBox: true),
@@ -341,7 +611,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                     'Último Pesaje: ${_ultimoPesaje!['peso_kg']} kg (${_ultimoPesaje!['fecha_pesaje']})',
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.blue),
                                   ),
-                                  Text('Método: ${_ultimoPesaje!['metodo_pesaje']}', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+                                  Text('Método: ${_ultimoPesaje!['metodo_pesaje']}', style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
                                 ],
                               ),
                             ),
@@ -356,13 +626,9 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFF0FDF4), Color(0xFFDCFCE7)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+                          color: const Color(0xFFEFF6F2),
                           borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: const Color(0xFF86EFAC)),
+                          border: Border.all(color: const Color(0xFFC3DFD0)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -370,23 +636,32 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Row(
-                                  children: [
-                                    Icon(Icons.straighten, color: Color(0xFF166534), size: 18),
-                                    SizedBox(width: 6),
-                                    Text('Perímetro Torácico (PT)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF166534))),
-                                  ],
+                                const Expanded(
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.straighten, color: IosTheme.primaryEmerald, size: 18),
+                                      SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          'Perímetro Torácico (PT)',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: IosTheme.primaryEmerald),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: const Color(0xFF86EFAC)),
+                                    border: Border.all(color: const Color(0xFFC3DFD0)),
                                   ),
                                   child: Text(
-                                    '${_perimetroCm.toInt()} cm',
-                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: Color(0xFF166534)),
+                                    _cintaMedidaPorUsuario ? '${_perimetroCm.toInt()} cm' : 'Desliza para medir',
+                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: IosTheme.primaryEmerald),
                                   ),
                                 ),
                               ],
@@ -397,18 +672,19 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                               min: 80,
                               max: 240,
                               divisions: 160,
-                              activeColor: const Color(0xFF16A34A),
+                              activeColor: IosTheme.primaryEmerald,
                               label: '${_perimetroCm.toInt()} cm',
                               onChanged: (val) {
                                 setState(() {
+                                  _cintaMedidaPorUsuario = true;
                                   _perimetroCm = val;
                                   _actualizarPesoDesdeCinta(val);
                                 });
                               },
                             ),
                             const Text(
-                              'Mide el contorno del pecho justo detrás de las paletas / patas delanteras.',
-                              style: TextStyle(fontSize: 11, color: Color(0xFF15803D)),
+                              'Mueve el control con la medida en cm del contorno del pecho detrás de las patas delanteras.',
+                              style: TextStyle(fontSize: 12, color: IosTheme.primaryEmerald),
                             ),
                           ],
                         ),
@@ -426,18 +702,20 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                       validator: (val) {
                         if (val == null || val.trim().isEmpty) return 'Ingresa el peso en Kg.';
                         final n = double.tryParse(val.replaceAll(',', '.'));
-                        if (n == null || n <= 0) return 'Ingresa un peso mayor a 0.';
+                        if (n == null || n < 15 || n > 1500) {
+                          return 'Ingresa un peso válido entre 15 y 1500 Kg.';
+                        }
                         return null;
                       },
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF166534)),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: IosTheme.primaryEmerald),
                       decoration: InputDecoration(
                         hintText: '0.0',
                         suffixText: 'kg',
-                        suffixStyle: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF16A34A)),
+                        suffixStyle: const TextStyle(fontWeight: FontWeight.bold, color: IosTheme.primaryEmerald),
                         filled: true,
                         fillColor: Colors.white,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                        prefixIcon: const Icon(Icons.scale, color: Color(0xFF16A34A)),
+                        prefixIcon: const Icon(Icons.scale, color: IosTheme.primaryEmerald),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -461,16 +739,16 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFE0F2FE),
+                                    color: const Color(0xFFEEF4F9),
                                     borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.3)),
+                                    border: Border.all(color: IosTheme.systemBlue.withValues(alpha: 0.3)),
                                   ),
                                   child: Row(
                                     children: [
-                                      const Icon(Icons.bolt, size: 14, color: Color(0xFF0284C7)),
+                                      const Icon(Icons.bolt, size: 14, color: IosTheme.systemBlue),
                                       const SizedBox(width: 3),
                                       Text('Repetir (${_ultimoPesaje!['peso_kg']} kg)',
-                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0284C7))),
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: IosTheme.systemBlue)),
                                     ],
                                   ),
                                 ),
@@ -501,7 +779,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                 ),
                                 child: Text(
                                   btn['lbl'] as String,
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF166534)),
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: IosTheme.primaryEmerald),
                                 ),
                               ),
                             ),
@@ -517,12 +795,12 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: _gdpCalculado! >= 0.7
-                              ? const Color(0xFFECFDF5)
+                              ? const Color(0xFFEFF6F2)
                               : (_gdpCalculado! >= 0.3 ? const Color(0xFFFEF3C7) : const Color(0xFFFEE2E2)),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: _gdpCalculado! >= 0.7
-                                ? const Color(0xFFA7F3D0)
+                                ? const Color(0xFFC3DFD0)
                                 : (_gdpCalculado! >= 0.3 ? const Color(0xFFFDE68A) : const Color(0xFFFCA5A5)),
                           ),
                         ),
@@ -533,7 +811,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                   ? CupertinoIcons.arrow_up_right_circle_fill
                                   : (_gdpCalculado! >= 0.3 ? CupertinoIcons.equal_circle_fill : CupertinoIcons.arrow_down_right_circle_fill),
                               color: _gdpCalculado! >= 0.7
-                                  ? const Color(0xFF16A34A)
+                                  ? IosTheme.primaryEmerald
                                   : (_gdpCalculado! >= 0.3 ? Colors.orange : Colors.red),
                               size: 24,
                             ),
@@ -545,15 +823,18 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(
-                                        'Ganancia Diaria: ${_gdpCalculado! > 0 ? "+$_gdpCalculado" : "$_gdpCalculado"} kg/día',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 13,
-                                          color: _gdpCalculado! >= 0.7 ? const Color(0xFF166534) : Colors.brown,
+                                      Expanded(
+                                        child: Text(
+                                          'Ganancia Diaria: ${_gdpCalculado! > 0 ? "+$_gdpCalculado" : "$_gdpCalculado"} kg/día',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 13,
+                                            color: _gdpCalculado! >= 0.7 ? IosTheme.primaryEmerald : Colors.brown,
+                                          ),
                                         ),
                                       ),
-                                      if (_diasTranscurridos != null && _diasTranscurridos! > 0)
+                                      if (_diasTranscurridos != null && _diasTranscurridos! > 0) ...[
+                                        const SizedBox(width: 6),
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                           decoration: BoxDecoration(
@@ -562,15 +843,16 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                           ),
                                           child: Text(
                                             'en $_diasTranscurridos días',
-                                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blueGrey),
+                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blueGrey),
                                           ),
                                         ),
+                                      ],
                                     ],
                                   ),
                                   Row(
                                     children: [
                                       if (_gdpCalculado! < 0.3) ...[
-                                        Icon(CupertinoIcons.exclamationmark_triangle_fill, size: 12, color: Colors.red.shade800),
+                                        Icon(CupertinoIcons.exclamationmark_triangle_fill, size: 14, color: Colors.red.shade800),
                                         const SizedBox(width: 4),
                                       ],
                                       Expanded(
@@ -581,7 +863,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                                   ? 'Desarrollo moderado, revisar suplementación'
                                                   : 'Alerta: Pérdida o estancamiento de peso'),
                                           style: TextStyle(
-                                            fontSize: 11,
+                                            fontSize: 12,
                                             fontWeight: _gdpCalculado! < 0.3 ? FontWeight.bold : FontWeight.normal,
                                             color: _gdpCalculado! < 0.3 ? Colors.red.shade900 : Colors.grey.shade700,
                                           ),
@@ -603,13 +885,13 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF0FDF4),
+                          color: const Color(0xFFEFF6F2),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFF86EFAC)),
+                          border: Border.all(color: const Color(0xFFC3DFD0)),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.workspace_premium, color: Color(0xFF16A34A), size: 26),
+                            const Icon(Icons.workspace_premium, color: IosTheme.primaryEmerald, size: 26),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -618,25 +900,28 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      const Text(
-                                        'PESO AJUSTADO AL DESTETE (205 DÍAS)',
-                                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 10, color: Color(0xFF166534)),
+                                      const Expanded(
+                                        child: Text(
+                                          'PESO AJUSTADO AL DESTETE (205 DÍAS)',
+                                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: IosTheme.primaryEmerald),
+                                        ),
                                       ),
+                                      const SizedBox(width: 6),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(6)),
-                                        child: Text('Edad: $_edadDias d', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF15803D))),
+                                        decoration: BoxDecoration(color: const Color(0xFFEFF6F2), borderRadius: BorderRadius.circular(6)),
+                                        child: Text('Edad: $_edadDias d', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: IosTheme.primaryEmerald)),
                                       ),
                                     ],
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
                                     '$_pesoAjustado205 Kg',
-                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: Color(0xFF166534)),
+                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: IosTheme.primaryEmerald),
                                   ),
                                   const Text(
-                                    'Proyección de eficiencia biológica materna al destete según fórmula zootécnica.',
-                                    style: TextStyle(fontSize: 11, color: Colors.black54),
+                                    'Proyección de eficiencia biológica materna al destete (referencia nacimiento 35 kg).',
+                                    style: TextStyle(fontSize: 12, color: Colors.black54),
                                   ),
                                 ],
                               ),
@@ -663,23 +948,27 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                     const SizedBox(height: 24),
 
                     // Botón Guardar
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton.icon(
-                        onPressed: _isSaving ? null : _guardarPesaje,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF16A34A),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          elevation: 2,
-                        ),
-                        icon: _isSaving
-                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : const Icon(Icons.save),
-                        label: Text(
-                          _isSaving ? 'Guardando...' : 'Guardar Pesaje Oficial',
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    Semantics(
+                      button: true,
+                      label: 'Guardar Pesaje Oficial',
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton.icon(
+                          onPressed: _isSaving ? null : _guardarPesaje,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: IosTheme.primaryEmerald,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            elevation: 2,
+                          ),
+                          icon: _isSaving
+                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                              : const Icon(Icons.save),
+                          label: Text(
+                            _isSaving ? 'Guardando...' : 'Guardar Pesaje Oficial',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                          ),
                         ),
                       ),
                     ),
@@ -687,6 +976,7 @@ class _WeightRecordScreenState extends State<WeightRecordScreen> {
                 ),
               ),
             ),
+      ),
     );
   }
 }

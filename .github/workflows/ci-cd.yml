@@ -24,36 +24,30 @@ jobs:
 
       - name: Restaurar Dependencias Backend
         run: dotnet restore "./API/API/API.csproj"
-        working-directory: ./Ganadero
 
       - name: Compilar API
         run: dotnet build "./API/API/API.csproj" --configuration Release --no-restore
-        working-directory: ./Ganadero
 
   # -------------------------------------------------------------
-  # Job 2: Compilación y Linting del Frontend Web (React + Vite)
+  # Job 2: Compilación de la Plataforma Web (ASP.NET Core C#)
   # -------------------------------------------------------------
   frontend-web-build:
-    name: 💻 Frontend Web (React / TypeScript)
+    name: 💻 Plataforma Web (ASP.NET Core C#)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout del Código
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js 20.x
-        uses: actions/setup-node@v4
+      - name: Configurar .NET 9.0 SDK
+        uses: actions/setup-dotnet@v4
         with:
-          node-version: 20
-          cache: 'npm'
-          cache-dependency-path: './Ganadero/WEB/web/package-lock.json'
+          dotnet-version: '9.0.x'
 
-      - name: Instalar Dependencias Web
-        run: npm ci
-        working-directory: ./Ganadero/WEB/web
+      - name: Restaurar Dependencias Web C#
+        run: dotnet restore "./WEB Ganadero/WEB/WEB/WEB.csproj"
 
-      - name: Compilar Web App (Build)
-        run: npm run build
-        working-directory: ./Ganadero/WEB/web
+      - name: Compilar Web C# (Build)
+        run: dotnet build "./WEB Ganadero/WEB/WEB/WEB.csproj" --configuration Release --no-restore
 
   # -------------------------------------------------------------
   # Job 3: Análisis Estático y Build de App Móvil (Flutter)
@@ -80,8 +74,8 @@ jobs:
 
       - name: Obtener Paquetes Flutter
         run: flutter pub get
-        working-directory: ./Ganadero/app
+        working-directory: ./app
 
       - name: Análisis de Código Dart
         run: flutter analyze
-        working-directory: ./Ganadero/app
+        working-directory: ./app

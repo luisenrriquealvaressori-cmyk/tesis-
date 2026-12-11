@@ -48,24 +48,6 @@ services:
     networks:
       - agrostats_network
 
-  # -------------------------------------------------------------
-  # 💻 Frontend: Plataforma Web (React + Vite + Tailwind CSS)
-  # -------------------------------------------------------------
-  web_dashboard:
-    build:
-      context: ./WEB/web
-      dockerfile: Dockerfile
-    container_name: agrostats_web
-    restart: unless-stopped
-    environment:
-      - VITE_API_URL=http://localhost:5000/api
-    ports:
-      - "3000:80"
-    depends_on:
-      - api_server
-    networks:
-      - agrostats_network
-
 networks:
   agrostats_network:
     driver: bridge

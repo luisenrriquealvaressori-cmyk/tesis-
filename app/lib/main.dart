@@ -17,6 +17,7 @@ import 'screens/login_screen.dart';
 import 'package:provider/provider.dart';
 import 'providers/sync_provider.dart';
 import 'providers/auth_provider.dart';
+import 'providers/ui_provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,11 +25,21 @@ void main() async {
   final authProvider = AuthProvider();
   await authProvider.initAuth(); // Cargar token desde SharedPreferences
 
+  final uiProvider = UiProvider();
+  await uiProvider.init();
+
+  final syncProvider = SyncProvider();
+  syncProvider.attachCredentialsProvider(
+    () => authProvider.usuarioId,
+    () => authProvider.token,
+  );
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: authProvider),
-        ChangeNotifierProvider(create: (_) => SyncProvider()),
+        ChangeNotifierProvider.value(value: uiProvider),
+        ChangeNotifierProvider.value(value: syncProvider),
       ],
       child: const AgroUxApp(),
     ),
@@ -49,7 +60,11 @@ final GoRouter _router = GoRouter(
     ),
     GoRoute(
       path: '/setup',
-      builder: (context, state) => const FarmSetupScreen(),
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        final editMode = extra?['editMode'] == true;
+        return FarmSetupScreen(editMode: editMode);
+      },
     ),
     GoRoute(
       path: '/dashboard',
@@ -77,11 +92,19 @@ final GoRouter _router = GoRouter(
     ),
     GoRoute(
       path: '/register_animal',
-      builder: (context, state) => const AnimalRegistrationScreen(),
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        final initialAnimal = extra?['animal'] as Map<String, dynamic>?;
+        return AnimalRegistrationScreen(initialAnimal: initialAnimal);
+      },
     ),
     GoRoute(
       path: '/animal_registration',
-      builder: (context, state) => const AnimalRegistrationScreen(),
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        final initialAnimal = extra?['animal'] as Map<String, dynamic>?;
+        return AnimalRegistrationScreen(initialAnimal: initialAnimal);
+      },
     ),
     GoRoute(
       path: '/milking',
@@ -131,9 +154,10 @@ class AgroUxApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uiProvider = context.watch<UiProvider>();
     return MaterialApp.router(
       title: 'Ganadería NIC',
-      theme: AppTheme.lightTheme,
+      theme: uiProvider.highContrast ? AppTheme.highContrastTheme : AppTheme.lightTheme,
       routerConfig: _router,
       debugShowCheckedModeBanner: false,
       locale: const Locale('es', 'ES'),

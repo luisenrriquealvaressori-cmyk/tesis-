@@ -1,144 +1,179 @@
-# DOCUMENTACIÓN TÉCNICA DEL SISTEMA DE GESTIÓN GANADERA (AGROSTATS)
+# DOCUMENTACIÓN TÉCNICA DEL SISTEMA GANADERÍA NIC
 
-## 📌 1. Visión General del Sistema
-
-El sistema **AgroStats** es una plataforma integral distribuida para el control técnico, sanitario y productivo del hato bovino en fincas ganaderas. Su arquitectura está compuesta por tres componentes principales:
-
-1. **Aplicación Móvil (Flutter / Dart)**: Operación en campo con arquitectura **Offline-First**, respaldada por una base de datos **SQLite local**.
-2. **API REST Server (.NET 9 C#)**: Servidor backend con persistencia en **PostgreSQL (Neon DB)**, autenticación mediante **JWT** y ORM **Entity Framework Core**.
-3. **Plataforma WEB (React / TypeScript / Vite / TailwindCSS)**: Torre de control ejecutiva para supervisión por parte de administradores y supervisores técnicos.
+**Plataforma Integral de Monitoreo Zootécnico, Trazabilidad Bovina, Bioseguridad y Analítica Territorial (Chinandega, Nicaragua)**
 
 ---
 
-## 🔄 2. Secuencia de Pantallas y Onboarding Móvil
+## 1. Visión General y Arquitectura del Sistema
 
-El flujo de navegación de la aplicación móvil se diseñó para garantizar que un ganadero pueda operar sin fricciones:
+**Ganadería NIC** es una plataforma distribuida diseñada para la gestión técnica, sanitaria, reproductiva, forrajera y productiva del ganado bovino de doble propósito en el departamento de Chinandega (`NI-CI`). Está compuesta por tres capas sincronizadas que comparten un único motor de cálculo zootécnico (`ZootecniaHelper`):
 
 ```mermaid
-graph TD
-    A["SplashScreen"] -->|Carga Catálogos Base SQLite| B{"¿Autenticado?"}
-    B -->|No| C["LoginScreen (Iniciar Sesión / Crear Cuenta)"]
-    B -->|Sí| D{"¿Finca Registrada?"}
-    C -->|Selecciona 'Crear Cuenta' o Formulario| E["FarmSetupScreen (Onboarding & Finca)"]
-    C -->|Ingresa Credenciales| B
-    D -->|No| E
-    D -->|Sí| F["DashboardScreen (Página Principal)"]
-    E -->|Guarda Perfil + Finca Opcional + GPS| F
+flowchart LR
+    subgraph Campo["Trabajo en Campo (Offline-First)"]
+        APK["App Móvil Flutter<br/>ni.ganaderianic.app<br/>SQLite Local + GPS + QR"]
+    end
+
+    subgraph Backend["Núcleo de Servicios (.NET 9)"]
+        API["API REST (.NET 9)<br/>JWT · Rate Limiting · Sync Idempotente"]
+        HELPER["ZootecniaHelper<br/>UGM · GDP · Retiro · Reproducción"]
+        DB[("PostgreSQL (Neon DB)<br/>EF Core · 8 Migraciones")]
+    end
+
+    subgraph Gestion["Supervisión y BI"]
+        WEB["Portal Web Ejecutivo<br/>ASP.NET Core Razor Pages (.NET 9)<br/>Tailwind Mate · Leaflet SIG · Chart.js"]
+    end
+
+    APK <-->|"HTTPS / JSON (Pull, Push, Backup)"| API
+    API --> HELPER
+    API --> DB
+    WEB --> HELPER
+    WEB --> DB
 ```
 
-### Campos del Formulario de Onboarding / Perfil:
-1. **Nombre Completo** (*Obligatorio*): Nombre completo del ganadero.
-2. **Número de Teléfono** (*Obligatorio*): Teléfono de contacto y credencial de acceso.
-3. **Departamento** (*Obligatorio*): Selección desde el catálogo geográfico local.
-4. **Municipio** (*Obligatorio*): Filtrado en cascada según el departamento seleccionado.
-5. **Comarca** (*Obligatorio*): Comarca de la finca.
-6. **Nombre de Finca** (*OPCIONAL*): Si el usuario lo deja en blanco, el sistema le asigna un nombre descriptivo por defecto (`"Finca Principal"` o `"Finca de [Nombre]"`).
-7. **Captura GPS** (*Captura Satelital*): Coordenadas geográficas latitud y longitud.
+1. **Aplicación Móvil (`app/` — Flutter / Dart 3.9+)**:
+   - Identificador único Android: **`ni.ganaderianic.app`** (firma Release PKCS12 exclusiva de *Ganadería NIC*, sin colisión con otros proyectos Flutter).
+   - Arquitectura **Offline-First** con base de datos **SQLite local**, geolocalización GPS, escaneo/generación de códigos **QR**, control de ordeños AM/PM, salud/retiros, pesajes y eventos reproductivos.
+2. **API REST (`API/API/` — ASP.NET Core .NET 9)**:
+   - Persistencia en **PostgreSQL (Neon DB)** vía **Entity Framework Core 9** (`EFCore.NamingConventions` snake_case).
+   - Autenticación **JWT** para ganaderos móviles y roles (`Administrador`, `Supervisor`), hash **BCrypt**, limitación de tasa (Rate Limiting) y sincronización bidireccional idempotente con borrado lógico (`is_deleted`).
+3. **Portal Web Ejecutivo (`WEB Ganadero/WEB/WEB/` — ASP.NET Core Razor Pages .NET 9)**:
+   - Torre de Control Pecuaria con **Paleta Mate Institucional** (Base Blanca `#F5F7F9/#FFFFFF` + Azul Pizarra `#294E70` + Verde Salvia `#3C7359`).
+   - **Dashboard Ejecutivo de 4 Pestañas** con *cross-filtering* global, 8 gráficas interactivas (`Chart.js 4.4.7`), **Mapa SIG de Chinandega y sus 13 municipios oficiales** (`Leaflet 1.9.4` + GeoJSON oficial), **CRUD completo** para Administradores, **exportación nativa a Microsoft Word (`.docx` / OOXML ECMA-376)**, iconografía semántica unificada y reportes ejecutivos con sello de verificación **SHA-256**.
 
 ---
 
-## 🧮 3. Fórmulas e Indicadores Zootécnicos Implementados
+## 2. Identidad, Empaquetado y Firma Digital de la App Móvil
 
-### A. Unidades de Ganado Mayor (UGM)
-Estandarización recomendada por FAO/IICA para determinar la carga animal de la finca:
-$$\text{UGM Total} = \sum (\text{Cantidad por Categoría} \times \text{Factor UGM})$$
-- **Toro Reproductor** ($>24$ meses): `1.2 UGM`
-- **Vaca Adulta** ($>24$ meses): `1.0 UGM`
-- **Vaquilla / Novillo** ($12 - 24$ meses): `0.7 UGM`
-- **Ternero / Destaque** ($<12$ meses): `0.4 UGM`
+Para garantizar que la instalación de **Ganadería NIC** sea única e independiente en cualquier dispositivo Android (sin sobrescribir ni ser sobrescrita por otros proyectos Flutter):
 
-### B. Rendimiento Lácteo y Densidad
-- **Promedio Diario por Vaca en Ordeño (L/vaca/día)**:
-  $$\text{Promedio Diario} = \frac{\text{Total Litros del Día}}{\text{Vacas Distintas Ordeñadas en el Día}}$$
-- **Conversión Litros a Masa en Kilogramos** (Densidad promedio de la leche bovina = 1.032 kg/L):
-  $$\text{Masa (Kg Leche)} = \text{Litros} \times 1.032$$
+| Propiedad | Valor Configurado |
+| :--- | :--- |
+| **Nombre visible (`android:label` / iOS)** | `Ganadería NIC` |
+| **Application ID / Namespace Android** | `ni.ganaderianic.app` |
+| **Paquete Kotlin (`MainActivity.kt`)** | `package ni.ganaderianic.app` |
+| **Certificado Release** | PKCS12 RSA 2048 bits (`SHA384withRSA`), validez 10,000 días |
+| **Alias del Keystore** | `ganaderianic` |
+| **Propietario (DN)** | `CN=Ganaderia NIC, OU=Ingenieria en Sistemas, O=Ganaderia NIC Chinandega, L=Chinandega, ST=Chinandega, C=NI` |
+| **Huella Pública SHA-256** | `6B:74:6E:25:A5:C8:65:3A:2F:18:B9:AA:8F:DD:AF:F6:A6:4E:75:89:31:A6:A9:BD:A2:54:18:C1:A3:95:B5:CD` |
+| **Ícono Oficial** | Ícono adaptativo Android (`mipmap-anydpi-v26` + `mdpi` a `xxxhdpi`) y assets internos (`logo.png`, `logo_app_icon.png`) |
 
-### C. Alerta Sanitaria de Retiro de Leche (Tiempo de Carencia por Medicamento)
-- **Fórmula de Retiro Sanitario**:
-  $$\text{En Retiro} = \text{Fecha Actual} \le (\text{Fecha Aplicación Tratamiento} + \text{Días de Retiro del Medicamento})$$
-- **Control de Bioseguridad**: Si un animal está bajo tratamiento, la app móvil y la web emiten un aviso `⚠️ RETIRO SANITARIO` indicando que esa leche es de descarte y **no apta para venta comercial**.
+> **Seguridad de llaves:** Los archivos `app/android/app/ganaderianic-release.jks` y `app/android/key.properties` están excluidos en `.gitignore` y deben respaldarse de forma segura fuera del repositorio.
 
----
-
-## 🗄️ 4. Esquema de Base de Datos (PostgreSQL & SQLite)
-
-### Tablas de Catálogos (Bloque A)
-- `departamentos`: `id`, `nombre`
-- `municipios`: `id`, `departamento_id`, `nombre`
-- `comarcas`: `id`, `municipio_id`, `nombre`
-- `razas_bovinas`: `id`, `nombre`, `origen_genetico`, `proposito` (1=Leche, 2=Carne, 3=Doble)
-- `enfermedades`: `id`, `nombre`, `descripcion`, `notificacion_obligatoria`
-- `sintomas`: `id`, `enfermedad_id`, `nombre`
-- `medicamentos`: `id`, `nombre_comercial`, `principio_activo`, `via_administracion`, `dias_retiro_leche`
-
-### Tablas Operativas (Bloque B)
-- `usuarios_app`: `id`, `telefono`, `nombre`, `clave_hash`, `municipio_id`, `comarca`
-- `fincas`: `id`, `usuario_app_id`, `municipio_id`, `nombre`, `comarca`, `latitud`, `longitud`
-- `animales`: `id`, `finca_id`, `raza_id`, `identificacion`, `sexo` (1=Hembra, 2=Macho), `fecha_nacimiento`, `estado`
-- `produccion_leche`: `id`, `animal_id`, `fecha`, `jornada` (1=AM, 2=PM), `volumen_litros`
-- `registros_salud`: `id`, `animal_id`, `enfermedad_id`, `fecha_deteccion`, `observaciones`
-- `tratamientos`: `id`, `registro_salud_id`, `medicamento_id`, `dosis_aplicada`
-- `registros_reproductivos`: `id`, `animal_id`, `tipo_evento` (Celo, Inseminacion, Monta, Preñez, Parto, Aborto), `fecha_evento`, `toro_id`, `observaciones`
-- `pesajes`: `id`, `animal_id`, `fecha_pesaje`, `peso_kg`, `metodo_pesaje`, `observaciones`
-- `auditoria_logs`: `id`, `usuario_app_id`, `finca_id`, `tipo_entidad`, `accion`, `latitud`, `longitud`, `fecha_sincronizacion`
-
-> Las tablas operativas usan **borrado lógico** (`is_deleted`). El `push` de sincronización es idempotente incluso sobre registros borrados y el `pull-user-data` devuelve también los borrados para que el móvil los refleje.
+### Comandos de compilación móvil firmada
+```powershell
+cd "c:\PROYECTOS\PROYECTO TESIS\Ganadero\app"
+flutter pub get
+flutter analyze
+flutter build apk --release
+# o para Play Store (AAB):
+flutter build appbundle --release
+```
 
 ---
 
-## 💻 5. Funcionalidades de la Plataforma Web
+## 3. Motor Zootécnico y Fórmulas Implementadas (`ZootecniaHelper.cs`)
 
-1. **Dashboard Ejecutivo**:
-   - Tarjetas KPI dinámicas (Fincas, Censo Bovino, UGM, Producción L/Kg, Alertas Medicamentos).
-   - Gráfico de tendencia semanal de producción láctea.
-   - Monitoreo en tiempo real de fincas y bioseguridad.
-2. **Padrón Institucional de Ganaderos (`/farmers`)**:
-   - Filtro interactivo de ganaderos registrados, teléfonos, municipios y conteo de ganado.
-3. **Auditoría de Sincronizaciones (`/sync-logs`)**:
-   - Bitácora de eventos offline sincronizados desde los teléfonos en campo con coordenadas GPS.
-4. **Gestión de Catálogos Maestros (`/catalogs`)**:
-   - Administración con pestañas para Enfermedades, Medicamentos (con días de retiro) y Razas Bovinas.
+Todas las métricas del Dashboard, Reportes, Finanzas y API comparten una única fuente de verdad en `API/API/Services/ZootecniaHelper.cs` (hora operativa local de Nicaragua **UTC-6**):
+
+### A. Carga Zootécnica (UGM) y Pasturas (Estándar FAO/IICA & MAGFOR/INIDE)
+- **UGM por animal**: prioriza el último pesaje real determinista (`FechaPesaje DESC, CreatedAt DESC`) sobre estándar de 450 kg:
+  $$\text{UGM} = \frac{\text{Último Peso (kg)}}{450}$$
+  En ausencia de pesaje, aplica equivalencia etaria: Toro adulto ($\ge 24\text{ m}$): `1.2`, Vaca adulta ($\ge 24\text{ m}$): `1.0`, Novillo/Vaquilla ($12\text{–}23.9\text{ m}$): `0.7`, Ternero ($<12\text{ m}$): `0.4`.
+- **Conversión de superficie oficial en Nicaragua**: $1\text{ manzana (mz)} = 0.7026\text{ ha}$.
+- **Carga Animal Real** (calculada estrictamente sobre fincas con potreros registrados):
+  $$\text{Carga (UGM/mz)} = \frac{\text{UGM}_{\text{fincas con potreros}}}{\sum \text{Área Potreros (mz)}}, \qquad \text{Presión Forrajera (\%)} = \frac{\text{UGM}_{\text{fincas con potreros}}}{\sum (\text{Área}_i \times \text{Capacidad}_i)} \times 100$$
+
+### B. Producción Láctea, Densidad y Rendimiento
+- **Conversión a Masa**: $\text{Kg Leche} = \text{Litros} \times 1.032$.
+- **Rendimiento Biológico Diario** vs. **Meta Regional Doble Propósito ($4.5\text{ L/vaca/día}$)**:
+  $$\text{Rendimiento (L/vaca/día)} = \frac{\sum \text{Litros Ordeñados}}{\text{Pares únicos (Animal, Fecha)}}$$
+- **Leche Comercializable (Apta Tanque)**: excluye estrictamente cualquier registro cuya fecha caiga dentro del período de carencia de un medicamento aplicado al animal.
+
+### C. Bioseguridad, Retiro Sanitario y Morbilidad
+- **Ventana dinámica de retiro**: consulta $\max(120, \max(\text{DiasRetiroLeche}))$ para no truncar fármacos de larga carencia (hasta 365 días).
+- **Retiro activo inclusivo**: $\text{FechaDeteccion} \le \text{Fecha} \le (\text{FechaDeteccion} + \text{DiasRetiroLeche})$. La leche es apta el día siguiente al fin de carencia.
+- **Inocuidad del Hato Lechero (%)**: evalúa el porcentaje de **hembras productivas** ($\ge 24\text{ m}$ o con ordeños recientes) libres de retiro, separando tratamientos en toros/terneros no lactantes.
+- **Morbilidad del Período (%)**: se calcula sobre **animales únicos diagnosticados** en `registros_salud` (sin duplicar por múltiples tratamientos) e identifica alertas críticas de **Notificación Obligatoria (IPSA)**.
+
+### D. Máquina de Estados Reproductiva y Crecimiento Ponderal (GDP)
+- **Evaluación Reproductiva (`EvaluarReproduccion`)**: ventana de 420 días; solo mantiene activa la gestación cuyo último evento sea `Inseminación`, `Monta` o `Preñez` (cualquier `Parto`, `Aborto` o `Celo` posterior cierra el ciclo).
+  - Proyección de parto: $+283\text{ días}$ desde el servicio base.
+  - Proyección de secado: $-60\text{ días}$ antes del parto ($+223\text{ días}$).
+  - **Tasa de Preñez Confirmada (%)**: $\frac{\text{Preñeces Confirmadas}}{\text{Hembras en edad reproductiva (\ge 15m)}} \times 100$ (separando servicios pendientes de diagnóstico y partos atrasados $<0\text{ d}$ de los próximos $0\text{–}30\text{ d}$).
+- **Ganancia Diaria de Peso — GDP (g/día)**: compara el último pesaje válido contra el pesaje previo más cercano con separación $\ge 14\text{ días}$ y descarta valores atípicos fuera de $[-1500, 2500]\text{ g/día}$:
+  $$\text{GDP (g/día)} = \frac{(\text{Peso}_2 - \text{Peso}_1) \times 1000}{\Delta \text{Días}}$$
+
+### E. Balance Económico Estimado (Modelo Paramétrico 30 días)
+Compartido entre Dashboard y Módulo de Finanzas (`/Finance`) con parámetros editables:
+- Precio referencia leche apta: `$0.45 USD/L` · Tipo de cambio: `C$ 36.62 / USD`.
+- Costo referencia alimentación: `$0.80 USD / UGM / día` · Costo referencia tratamiento: `$8.50 USD / aplicación`.
+- Pérdida por retiro sanitario: $\text{Litros Descarte}_{30\text{d}} \times \$0.45$.
 
 ---
 
-## 🌐 6. Endpoints de la API REST (.NET 9)
+## 4. Esquema de Base de Datos (PostgreSQL / Neon DB y SQLite)
 
-- `POST /api/auth/register`: Registro de usuario ganadero desde la app móvil.
-- `POST /api/auth/login`: Autenticación de ganadero.
-- `POST /api/web-auth/login`: Autenticación de administradores web.
-- `GET /api/dashboard/kpis`: Métricas KPI globales.
-- `GET /api/dashboard/produccion-tendencia`: Datos de producción de 7 días.
-- `GET /api/dashboard/mapa-fincas`: Censo geográfico de fincas.
-- `GET /api/web-auth/ganaderos`: Padrón de ganaderos app.
-- `GET /api/web-auth/auditoria-sync`: Logs de sincronizaciones offline.
-- `GET/POST /api/catalogos/enfermedades`: Catálogo de enfermedades y síntomas.
-- `GET/POST /api/catalogos/medicamentos`: Catálogo de medicamentos y tiempo de carencia.
-- `GET /api/catalogos/razas`: Catálogo de razas bovinas.
-- `GET /api/sync/health`: Ping ligero (sin autenticación) usado por la app para saber si el servidor está en línea.
+El esquema relacional está gestionado con **8 migraciones EF Core** (21 tablas en 2 bloques), filtros globales de borrado lógico (`HasQueryFilter(e => !e.IsDeleted)`), índices únicos parciales (`WHERE is_deleted = false`) y restricciones `CHECK`:
 
-### Variables de entorno de la API
+### Bloque A — Catálogos Maestros y Seguridad Web (10 tablas)
+- `departamentos`, `municipios` (incluye los **13 municipios oficiales de Chinandega**), `comarcas`.
+- `razas_bovinas` (`proposito`: 1=Leche, 2=Carne, 3=Doble).
+- `enfermedades` (`notificacion_obligatoria` IPSA), `sintomas`, `enfermedad_sintoma`.
+- `medicamentos` (`principio_activo`, `via_administracion`, `dias_retiro_leche` $\in [0, 365]$), `enfermedad_medicamento`.
+- `usuarios_web` (`email` único activo, `clave_hash` BCrypt, `rol`: Administrador / Supervisor, `cargo`).
 
-| Variable | Obligatoria | Descripción |
+### Bloque B — Operación de Campo (Sincronizado Offline-First · 11 tablas)
+- `usuarios_app` (ganaderos APK, `telefono` único activo, `clave_hash` BCrypt, `municipio_id`).
+- `fincas` (`usuario_app_id`, `municipio_id`, `nombre`, `comarca`, `latitud`, `longitud`).
+- `animales` (`finca_id`, `raza_id`, `identificacion` única activa por finca, `sexo`, `fecha_nacimiento`, `estado`, `madre_id`, `padre_id`, `motivo_baja`, `fecha_baja`).
+- `produccion_leche` (`animal_id`, `fecha`, `jornada` AM/PM, `volumen_litros > 0`).
+- `registros_salud`, `registro_salud_sintomas`, `tratamientos` (`dosis_aplicada >= 0`).
+- `registros_reproductivos` (`animal_id`, `tipo_evento`, `fecha_evento`, `toro_id`, `observaciones`).
+- `pesajes` (`animal_id`, `fecha_pesaje`, `peso_kg > 0`, `metodo_pesaje`).
+- `potreros` (`finca_id`, `nombre`, `variedad_pasto`, `area_manzanas > 0`, `capacidad_ugm_por_mz > 0`, `estado_rotacion`, `fecha_ultimo_cambio_estado`, `dias_descanso_objetivo`).
+- `auditoria_logs` (`usuario_app_id`, `finca_id`, `tipo_entidad`, `accion`, `latitud`, `longitud`, `fecha_sincronizacion`).
+
+---
+
+## 5. Módulos del Portal Web Ejecutivo (`WEB Ganadero/WEB/WEB`)
+
+| Ruta | Módulo | Capacidades Principales |
+| :--- | :--- | :--- |
+| `/` | **Dashboard Ejecutivo** | 4 KPIs `num-mono`, cinta de alertas, 4 pestañas analíticas, 8 gráficas Chart.js con cross-filtering global, comparador A vs B normalizado, dispersión de fincas, matriz de 13 municipios y ranking de fincas (`Word .docx` + `CSV` + `PNG` + `Imprimir Tesis`). |
+| `/Farms` | **Mapa SIG Chinandega** | Mapa Leaflet con límite oficial de Chinandega (`NI-CI`) y sus **13 municipios** (`/chinandega_admin.geojson`), CRUD completo de fincas y selector interactivo de coordenadas con clic en el mapa. |
+| `/Animals` | **Padrón Bovino & Expedientes** | Filtros múltiples, expediente deslizable en 5 pestañas, pasaporte QR (`/Traceability/Details`), exportación nativa **Word (`.docx`)** filtrada y CSV, y CRUD completo (alta con peso inicial, edición, baja lógica con motivo). |
+| `/Reproduction` | **Planificación Reproductiva** | Control de gestaciones, alertas de partos y secado, exportación CSV y CRUD completo de eventos reproductivos. |
+| `/Pastures` | **Potreros & Rotación Voisin** | Aforo en manzanas, carga admisible UGM, semáforo de descanso/ocupación y CRUD + rotación rápida. |
+| `/Finance` | **Finanzas & Margen Neto** | Simulador paramétrico de precios/costos, gráfico semestral Ingresos vs Costos, Top vientres rentables y tabla consolidada con totales + CSV. |
+| `/Reports` | **Informe Oficial SHA-256** | Reporte institucional imprimible y descargable en **Word (`.docx` / OOXML ECMA-376)** y CSV con tablas consolidadas, código único, huella criptográfica `SHA-256` y firmas de validación. |
+| `/Farmers` | **Directorio de Ganaderos** | Gestión de productores de la APK: CRUD completo, restablecimiento de clave BCrypt y protección ante borrado con fincas activas. |
+| `/Catalogs` | **Catálogos Maestros** | Administración de Razas, Enfermedades y Medicamentos con validación de integridad referencial antes de eliminar. |
+| `/SyncLogs` | **Auditoría Sync** | Trazabilidad cronológica de sincronizaciones desde campo con enlace directo a coordenadas GPS. |
+| `/Settings/Users` | **Usuarios Web** | Administración de cuentas de Administradores y Supervisores, cambio de contraseña y reactivación de cuentas. |
+
+---
+
+## 6. Endpoints de la API REST (.NET 9) y Seguridad
+
+- **Autenticación**: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/web-auth/login` (Rate Limiting: 20 req/min por IP).
+- **Sincronización Offline-First**: `GET /api/sync/health`, `GET /api/sync/pull`, `POST /api/sync/push`, `GET /api/sync/pull-user-data`, `GET /api/sync/backup-export`.
+- **Analítica & Operación Web/API**: `/api/dashboard/*`, `/api/reproduccion/*`, `/api/catalogos/*`, `/api/images/*`, `/api/web-auth/ganaderos`, `/api/web-auth/auditoria-sync`.
+
+### Variables de entorno requeridas (nunca en Git)
+| Variable | Obligatoria | Propósito |
 | :--- | :---: | :--- |
-| `ConnectionStrings__DefaultConnection` | Sí | Cadena de conexión PostgreSQL (Neon). **Nunca en git.** |
-| `Jwt__Key` | Sí | Clave de firma JWT (mínimo 32 caracteres). **Nunca en git.** |
-| `Cors__AllowedOrigins` | No | Orígenes web permitidos, separados por coma. Si falta, CORS queda abierto. |
-| `Bootstrap__AdminKey` | No | Si se define, crear el primer administrador web exige el header `X-Bootstrap-Key`. |
-| `Database__FailOnMigrationError` | No | `true` = el servicio no arranca si falla una migración. |
+| `ConnectionStrings__DefaultConnection` | Sí | Cadena de conexión PostgreSQL (Neon DB) |
+| `Jwt__Key` | Sí | Clave simétrica JWT ($\ge 32$ caracteres) |
+| `Cors__AllowedOrigins` | Recomendado | Orígenes web permitidos separados por coma |
+| `Bootstrap__AdminKey` | Opcional | Protege la creación inicial del primer usuario administrador |
+| `Database__FailOnMigrationError` | Opcional | `true` detiene el arranque si falla una migración |
 
-Los endpoints de login y registro tienen límite de 20 solicitudes por minuto por IP. `/api/web-auth/ganaderos` y `/api/web-auth/auditoria-sync` requieren rol Supervisor o Administrador.
+### Ejecución local del Portal Web y API
+```powershell
+# Portal Web Ejecutivo (Razor Pages .NET 9)
+dotnet run --project "WEB Ganadero\WEB\WEB\WEB.csproj"
 
----
-
-## 🚀 7. Próximas Actualizaciones y Hoja de Ruta (Versión 2.0)
-
-La versión 2.0 incorpora la **tropicalización normativa y operativa para Nicaragua**, detallada exhaustivamente en el archivo de especificaciones:
-➡️ [DOCUMENTACION_PROXIMAS_ACTUALIZACIONES.md](file:///c:/PROYECTOS/PROYECTO%20TESIS/Ganadero/DOCUMENTACION_PROXIMAS_ACTUALIZACIONES.md)
-
-### Principales Ejes de la Versión 2.0:
-1. **Trazabilidad IPSA / SNITB**: Registro de Arete Electrónico Oficial de 14 dígitos (`152 XXXXXXXXXXX`), Guías de Traslado IPSA, Carta de Venta Municipal y foto del Fierro registrado.
-2. **Doble Propósito**: Flag `ordeño_con_ternero` con ajuste biológico (+1.75 L) y cálculo de **Peso Ajustado al Destete a 205 Días**.
-3. **Gestión de Tierras y Clima**: Expresión de áreas en **Manzanas (mz)**, densidad en **UGM/mz**, módulo de **Potreros y Rotación**, y suplementación de verano.
-4. **Nuevos KPIs Zootécnicos**: Intervalo Entre Partos (IEP), Días Abiertos y Tasa de Natalidad (%).
-5. **Innovación UX en Campo**: Modo Sol Intenso (alto contraste), escaneo Bluetooth EID (IoT), dictado por voz y reportes semanales por WhatsApp.
-
+# API REST (.NET 9)
+dotnet run --project "API\API\API.csproj"
+```

@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 using API.Data;
 using API.Models;
 using API.DTOs;
+using API.Services;
 
 namespace API.Controllers
 {
@@ -55,21 +56,7 @@ namespace API.Controllers
                 Enfermedades = await _context.Enfermedades.AsNoTracking()
                     .Select(e => new EnfermedadCatalogDto { Id = e.Id, Nombre = e.Nombre, Descripcion = e.Descripcion, NotificacionObligatoria = e.NotificacionObligatoria })
                     .ToListAsync(),
-                Sintomas = await _context.Sintomas.AsNoTracking()
-                    .Select(s => new SintomaCatalogDto
-                    {
-                        Id = s.Id,
-                        Nombre = s.Nombre,
-                        EnfermedadId = _context.EnfermedadSintomas
-                            .Where(es => es.SintomaId == s.Id)
-                            .Count() == 1
-                            ? _context.EnfermedadSintomas
-                                .Where(es => es.SintomaId == s.Id)
-                                .Select(es => (Guid?)es.EnfermedadId)
-                                .FirstOrDefault()
-                            : null
-                    })
-                    .ToListAsync(),
+                Sintomas = await GetSintomaCatalogDtosAsync(),
                 Medicamentos = await _context.Medicamentos.AsNoTracking()
                     .Select(m => new MedicamentoCatalogDto { Id = m.Id, NombreComercial = m.NombreComercial, PrincipioActivo = m.PrincipioActivo, ViaAdministracion = m.ViaAdministracion, DiasRetiroLeche = m.DiasRetiroLeche })
                     .ToListAsync()
@@ -78,12 +65,34 @@ namespace API.Controllers
             return Ok(response);
         }
 
+        private async Task<List<SintomaCatalogDto>> GetSintomaCatalogDtosAsync()
+        {
+            var sintomas = await _context.Sintomas.AsNoTracking().ToListAsync();
+            var enfermedadMap = (await _context.EnfermedadSintomas
+                .AsNoTracking()
+                .GroupBy(es => es.SintomaId)
+                .Select(g => new
+                {
+                    SintomaId = g.Key,
+                    EnfermedadId = g.Count() == 1 ? (Guid?)g.Min(x => x.EnfermedadId) : null
+                })
+                .ToListAsync())
+                .ToDictionary(x => x.SintomaId, x => x.EnfermedadId);
+
+            return sintomas.Select(s => new SintomaCatalogDto
+            {
+                Id = s.Id,
+                Nombre = s.Nombre,
+                EnfermedadId = enfermedadMap.TryGetValue(s.Id, out var eid) ? eid : null
+            }).ToList();
+        }
+
         /// <summary>
-        /// Descarga todos los datos operativos del usuario autenticado.
-        /// Usado cuando el usuario inicia sesión en un teléfono nuevo o reinstala la app.
+        /// Descarga los datos operativos del usuario autenticado.
+        /// Soporta sincronización incremental opcional mediante <paramref name="since"/> (UTC).
         /// </summary>
         [HttpGet("pull-user-data")]
-        public async Task<ActionResult<UserDataPullResponse>> PullUserData()
+        public async Task<ActionResult<UserDataPullResponse>> PullUserData([FromQuery] DateTime? since = null)
         {
             var usuarioIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier)
                                ?? User.FindFirstValue("sub");
@@ -91,50 +100,87 @@ namespace API.Controllers
             if (string.IsNullOrEmpty(usuarioIdStr) || !Guid.TryParse(usuarioIdStr, out var usuarioId))
                 return Unauthorized(new { error = "Token inválido o sin usuario identificado." });
 
+            DateTime? sinceUtc = since.HasValue
+                ? DateTime.SpecifyKind(since.Value.ToUniversalTime(), DateTimeKind.Utc)
+                : null;
+
             // Se incluyen también los registros con soft-delete (IgnoreQueryFilters) para que
             // el móvil pueda reflejar borrados hechos desde la web u otro dispositivo.
-            var fincas = await _context.Fincas
+            var todasLasFincasIds = await _context.Fincas
                 .IgnoreQueryFilters()
                 .Where(f => f.UsuarioAppId == usuarioId)
-                .AsNoTracking()
+                .Select(f => f.Id)
                 .ToListAsync();
 
-            var fincaIds = fincas.Select(f => f.Id).ToList();
-
-            var animales = await _context.Animales
+            var fincasQuery = _context.Fincas
                 .IgnoreQueryFilters()
-                .Where(a => fincaIds.Contains(a.FincaId))
-                .AsNoTracking()
-                .ToListAsync();
+                .Where(f => f.UsuarioAppId == usuarioId);
+            if (sinceUtc.HasValue)
+            {
+                fincasQuery = fincasQuery.Where(f =>
+                    f.CreatedAt >= sinceUtc.Value || (f.UpdatedAt != null && f.UpdatedAt >= sinceUtc.Value));
+            }
+            var fincas = await fincasQuery.AsNoTracking().ToListAsync();
 
-            var animalIds = animales.Select(a => a.Id).ToList();
-
-            var desde = DateTime.UtcNow.AddDays(-60);
-            var produccion = await _context.ProduccionLeche
+            var todosLosAnimalesIds = await _context.Animales
                 .IgnoreQueryFilters()
-                .Where(p => animalIds.Contains(p.AnimalId) && p.Fecha >= desde)
-                .AsNoTracking()
+                .Where(a => todasLasFincasIds.Contains(a.FincaId))
+                .Select(a => a.Id)
                 .ToListAsync();
 
-            var reproduccion = await _context.RegistrosReproductivos
+            var animalesQuery = _context.Animales
                 .IgnoreQueryFilters()
-                .Where(r => animalIds.Contains(r.AnimalId))
-                .AsNoTracking()
-                .ToListAsync();
+                .Where(a => todasLasFincasIds.Contains(a.FincaId));
+            if (sinceUtc.HasValue)
+            {
+                animalesQuery = animalesQuery.Where(a =>
+                    a.CreatedAt >= sinceUtc.Value || (a.UpdatedAt != null && a.UpdatedAt >= sinceUtc.Value));
+            }
+            var animales = await animalesQuery.AsNoTracking().ToListAsync();
 
-            var pesajes = await _context.Pesajes
+            var desde = API.Services.ZootecniaHelper.HoyNicaragua().AddDays(-60);
+            var prodQuery = _context.ProduccionLeche
                 .IgnoreQueryFilters()
-                .Where(p => animalIds.Contains(p.AnimalId))
-                .AsNoTracking()
-                .ToListAsync();
+                .Where(p => todosLosAnimalesIds.Contains(p.AnimalId) && p.Fecha >= desde);
+            if (sinceUtc.HasValue)
+            {
+                prodQuery = prodQuery.Where(p =>
+                    p.CreatedAt >= sinceUtc.Value || (p.UpdatedAt != null && p.UpdatedAt >= sinceUtc.Value));
+            }
+            var produccion = await prodQuery.AsNoTracking().ToListAsync();
 
-            var salud = await _context.RegistrosSalud
+            var reproQuery = _context.RegistrosReproductivos
+                .IgnoreQueryFilters()
+                .Where(r => todosLosAnimalesIds.Contains(r.AnimalId));
+            if (sinceUtc.HasValue)
+            {
+                reproQuery = reproQuery.Where(r =>
+                    r.CreatedAt >= sinceUtc.Value || (r.UpdatedAt != null && r.UpdatedAt >= sinceUtc.Value));
+            }
+            var reproduccion = await reproQuery.AsNoTracking().ToListAsync();
+
+            var pesajesQuery = _context.Pesajes
+                .IgnoreQueryFilters()
+                .Where(p => todosLosAnimalesIds.Contains(p.AnimalId));
+            if (sinceUtc.HasValue)
+            {
+                pesajesQuery = pesajesQuery.Where(p =>
+                    p.CreatedAt >= sinceUtc.Value || (p.UpdatedAt != null && p.UpdatedAt >= sinceUtc.Value));
+            }
+            var pesajes = await pesajesQuery.AsNoTracking().ToListAsync();
+
+            var saludQuery = _context.RegistrosSalud
                 .IgnoreQueryFilters()
                 .Include(rs => rs.SintomasPresentados)
                 .Include(rs => rs.Tratamientos)
-                .Where(rs => animalIds.Contains(rs.AnimalId))
-                .AsNoTracking()
-                .ToListAsync();
+                .AsSplitQuery()
+                .Where(rs => todosLosAnimalesIds.Contains(rs.AnimalId));
+            if (sinceUtc.HasValue)
+            {
+                saludQuery = saludQuery.Where(rs =>
+                    rs.CreatedAt >= sinceUtc.Value || (rs.UpdatedAt != null && rs.UpdatedAt >= sinceUtc.Value));
+            }
+            var salud = await saludQuery.AsNoTracking().ToListAsync();
 
             var response = new UserDataPullResponse
             {
@@ -159,6 +205,10 @@ namespace API.Controllers
                     Sexo = (int)a.Sexo,
                     FechaNacimiento = a.FechaNacimiento,
                     Estado = (int)a.Estado,
+                    MadreId = a.MadreId,
+                    PadreId = a.PadreId,
+                    MotivoBaja = a.MotivoBaja,
+                    FechaBaja = a.FechaBaja,
                     CreatedAt = a.CreatedAt,
                     IsDeleted = a.IsDeleted
                 }).ToList(),
@@ -274,6 +324,45 @@ namespace API.Controllers
                 return Conflict(new { error = "Violación de seguridad: Registros operativos vinculados a ganado no autorizado." });
             }
 
+            // 3. Validaciones básicas de integridad zootécnica y fechas (hora Nicaragua UTC-6)
+            var hoyLocal = ZootecniaHelper.HoyNicaragua();
+            if (request.ProduccionLecheNuevos.Any(p => !p.IsDeleted && p.VolumenLitros <= 0m))
+                return BadRequest(new { error = "El volumen de leche de cada registro activo debe ser mayor que 0." });
+
+            if (request.PesajesNuevos.Any(ps => !ps.IsDeleted && ps.PesoKg <= 0m))
+                return BadRequest(new { error = "El peso corporal de cada pesaje activo debe ser mayor que 0." });
+
+            if (request.ProduccionLecheNuevos.Any(p => p.Fecha.Date > hoyLocal) ||
+                request.PesajesNuevos.Any(ps => ps.FechaPesaje.Date > hoyLocal) ||
+                request.RegistrosSaludNuevos.Any(rs => rs.FechaDeteccion.Date > hoyLocal) ||
+                request.RegistrosReproductivosNuevos.Any(rr => rr.FechaEvento.Date > hoyLocal))
+            {
+                return BadRequest(new { error = "No se permiten registros operativos con fecha futura." });
+            }
+
+            if (request.RegistrosReproductivosNuevos.Any(rr => !rr.IsDeleted))
+            {
+                var reproAnimalIds = request.RegistrosReproductivosNuevos
+                    .Where(rr => !rr.IsDeleted)
+                    .Select(rr => rr.AnimalId)
+                    .Distinct()
+                    .ToList();
+
+                var sexoExistente = await _context.Animales
+                    .IgnoreQueryFilters()
+                    .Where(a => reproAnimalIds.Contains(a.Id))
+                    .Select(a => new { a.Id, a.Sexo })
+                    .ToDictionaryAsync(a => a.Id, a => a.Sexo);
+
+                foreach (var aDto in request.AnimalesNuevos)
+                    sexoExistente[aDto.Id] = aDto.Sexo;
+
+                if (reproAnimalIds.Any(id => sexoExistente.TryGetValue(id, out var sx) && sx == SexoAnimal.Macho))
+                {
+                    return BadRequest(new { error = "Solo se permiten eventos reproductivos en semovientes hembras." });
+                }
+            }
+
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
@@ -282,6 +371,10 @@ namespace API.Controllers
                 var defaultMunicipioId = validMunicipioIds.FirstOrDefault();
                 var validRazaIds = await _context.Razas.AsNoTracking().Select(r => r.Id).ToHashSetAsync();
                 var defaultRazaId = validRazaIds.FirstOrDefault();
+                var validEnfermedadIds = await _context.Enfermedades.AsNoTracking().Select(e => e.Id).ToHashSetAsync();
+                var defaultEnfermedadId = validEnfermedadIds.FirstOrDefault();
+                var validSintomaIds = await _context.Sintomas.AsNoTracking().Select(s => s.Id).ToHashSetAsync();
+                var validMedicamentoIds = await _context.Medicamentos.AsNoTracking().Select(m => m.Id).ToHashSetAsync();
 
                 // 1. FINCAS
                 var existingFincas = await _context.Fincas.IgnoreQueryFilters().Where(f => fincasIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id);
@@ -314,6 +407,7 @@ namespace API.Controllers
                     }
                     else
                     {
+                        existing.MunicipioId = safeMunicipioId;
                         existing.Nombre = fDto.Nombre;
                         existing.Comarca = fDto.Comarca;
                         existing.Latitud = fDto.Lat;
@@ -342,6 +436,13 @@ namespace API.Controllers
                 foreach (var aDto in request.AnimalesNuevos)
                 {
                     var safeRazaId = validRazaIds.Contains(aDto.RazaId) ? aDto.RazaId : defaultRazaId;
+                    Guid? safeMadreId = aDto.MadreId.HasValue && allowedAnimalIds.Contains(aDto.MadreId.Value) && aDto.MadreId.Value != aDto.Id
+                        ? aDto.MadreId.Value
+                        : null;
+                    Guid? safePadreId = aDto.PadreId.HasValue && allowedAnimalIds.Contains(aDto.PadreId.Value) && aDto.PadreId.Value != aDto.Id
+                        ? aDto.PadreId.Value
+                        : null;
+
                     if (!existingAnimales.TryGetValue(aDto.Id, out var existing))
                     {
                         _context.Animales.Add(new Animal
@@ -353,6 +454,10 @@ namespace API.Controllers
                             Sexo = aDto.Sexo,
                             FechaNacimiento = aDto.FechaNacimiento,
                             Estado = aDto.Estado,
+                            MadreId = safeMadreId,
+                            PadreId = safePadreId,
+                            MotivoBaja = aDto.MotivoBaja,
+                            FechaBaja = aDto.FechaBaja,
                             IsDeleted = aDto.IsDeleted
                         });
                     }
@@ -360,13 +465,22 @@ namespace API.Controllers
                     {
                         if (existing.Finca == null || existing.Finca.UsuarioAppId != usuarioIdJwt)
                         {
+                            await transaction.RollbackAsync();
                             return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar ganado ajeno." });
+                        }
+                        if (allowedFincaIds.Contains(aDto.FincaId))
+                        {
+                            existing.FincaId = aDto.FincaId;
                         }
                         existing.RazaId = safeRazaId;
                         existing.Identificacion = aDto.Identificacion;
                         existing.Sexo = aDto.Sexo;
                         existing.FechaNacimiento = aDto.FechaNacimiento;
                         existing.Estado = aDto.Estado;
+                        existing.MadreId = safeMadreId;
+                        existing.PadreId = safePadreId;
+                        existing.MotivoBaja = aDto.MotivoBaja;
+                        existing.FechaBaja = aDto.FechaBaja;
                         existing.IsDeleted = aDto.IsDeleted;
                     }
                 }
@@ -393,6 +507,7 @@ namespace API.Controllers
                     {
                         if (!allowedAnimalIds.Contains(existing.AnimalId))
                         {
+                            await transaction.RollbackAsync();
                             return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar producción de ganado ajeno." });
                         }
                         existing.Fecha = pDto.Fecha;
@@ -404,29 +519,64 @@ namespace API.Controllers
 
                 // 4. REGISTROS SALUD
                 var rsIds = request.RegistrosSaludNuevos.Select(rs => rs.Id).ToList();
+                var incomingTratIds = request.RegistrosSaludNuevos
+                    .SelectMany(rs => rs.TratamientosNuevos)
+                    .Select(t => t.Id)
+                    .Distinct()
+                    .ToList();
+
+                if (incomingTratIds.Count > 0)
+                {
+                    var tratAjenos = await _context.Tratamientos
+                        .IgnoreQueryFilters()
+                        .Where(t => incomingTratIds.Contains(t.Id) && t.RegistroSalud != null && !allowedAnimalIds.Contains(t.RegistroSalud.AnimalId))
+                        .AnyAsync();
+
+                    if (tratAjenos)
+                    {
+                        await transaction.RollbackAsync();
+                        return Conflict(new { error = "Violación de seguridad: Intento no autorizado de sobrescribir tratamiento ajeno." });
+                    }
+                }
+
                 var existingRS = await _context.RegistrosSalud
                     .IgnoreQueryFilters()
                     .Include(rs => rs.SintomasPresentados)
                     .Include(rs => rs.Tratamientos)
+                    .AsSplitQuery()
                     .Where(rs => rsIds.Contains(rs.Id))
                     .ToDictionaryAsync(rs => rs.Id);
 
                 foreach (var rsDto in request.RegistrosSaludNuevos)
                 {
+                    var hasValidEnfermedad = validEnfermedadIds.Contains(rsDto.EnfermedadId);
+                    if (!hasValidEnfermedad && defaultEnfermedadId == Guid.Empty)
+                    {
+                        continue;
+                    }
+                    var safeEnfermedadId = hasValidEnfermedad ? rsDto.EnfermedadId : defaultEnfermedadId;
+                    var safeSintomaIds = rsDto.SintomasIdsMarcados
+                        .Where(sId => validSintomaIds.Contains(sId))
+                        .Distinct()
+                        .ToList();
+                    var safeTratamientos = rsDto.TratamientosNuevos
+                        .Where(t => validMedicamentoIds.Contains(t.MedicamentoId))
+                        .ToList();
+
                     if (!existingRS.TryGetValue(rsDto.Id, out var existing))
                     {
                         var nuevoRegistro = new RegistroSalud
                         {
                             Id = rsDto.Id,
                             AnimalId = rsDto.AnimalId,
-                            EnfermedadId = rsDto.EnfermedadId,
+                            EnfermedadId = safeEnfermedadId,
                             FechaDeteccion = rsDto.FechaDeteccion,
                             Observaciones = rsDto.Observaciones,
                             IsDeleted = rsDto.IsDeleted
                         };
                         _context.RegistrosSalud.Add(nuevoRegistro);
 
-                        foreach (var sintomaId in rsDto.SintomasIdsMarcados)
+                        foreach (var sintomaId in safeSintomaIds)
                         {
                             _context.RegistroSaludSintomas.Add(new RegistroSaludSintoma
                             {
@@ -435,7 +585,7 @@ namespace API.Controllers
                             });
                         }
 
-                        foreach (var tDto in rsDto.TratamientosNuevos)
+                        foreach (var tDto in safeTratamientos)
                         {
                             _context.Tratamientos.Add(new Tratamiento
                             {
@@ -450,32 +600,62 @@ namespace API.Controllers
                     {
                         if (!allowedAnimalIds.Contains(existing.AnimalId))
                         {
+                            await transaction.RollbackAsync();
                             return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar registro sanitario de ganado ajeno." });
                         }
+                        existing.EnfermedadId = safeEnfermedadId;
                         existing.FechaDeteccion = rsDto.FechaDeteccion;
                         existing.Observaciones = rsDto.Observaciones;
                         existing.IsDeleted = rsDto.IsDeleted;
 
-                        _context.RegistroSaludSintomas.RemoveRange(existing.SintomasPresentados);
-                        foreach (var sintomaId in rsDto.SintomasIdsMarcados)
+                        // Diff real de síntomas (evita colisión del ChangeTracker con RemoveRange + Add de la misma PK)
+                        var targetSintomaIds = safeSintomaIds.ToHashSet();
+                        var sintomasAEliminar = existing.SintomasPresentados
+                            .Where(s => !targetSintomaIds.Contains(s.SintomaId))
+                            .ToList();
+                        if (sintomasAEliminar.Count > 0)
+                            _context.RegistroSaludSintomas.RemoveRange(sintomasAEliminar);
+
+                        var existingSintomaIds = existing.SintomasPresentados.Select(s => s.SintomaId).ToHashSet();
+                        foreach (var sintomaId in targetSintomaIds)
                         {
-                            _context.RegistroSaludSintomas.Add(new RegistroSaludSintoma
+                            if (!existingSintomaIds.Contains(sintomaId))
                             {
-                                RegistroSaludId = existing.Id,
-                                SintomaId = sintomaId
-                            });
+                                _context.RegistroSaludSintomas.Add(new RegistroSaludSintoma
+                                {
+                                    RegistroSaludId = existing.Id,
+                                    SintomaId = sintomaId
+                                });
+                            }
                         }
 
-                        _context.Tratamientos.RemoveRange(existing.Tratamientos);
-                        foreach (var tDto in rsDto.TratamientosNuevos)
+                        // Diff real de tratamientos por PK (actualiza existentes, elimina ausentes, inserta nuevos)
+                        var existingTratsById = existing.Tratamientos.ToDictionary(t => t.Id);
+                        var targetTratIds = safeTratamientos.Select(t => t.Id).ToHashSet();
+                        var tratsAEliminar = existing.Tratamientos
+                            .Where(t => !targetTratIds.Contains(t.Id))
+                            .ToList();
+                        if (tratsAEliminar.Count > 0)
+                            _context.Tratamientos.RemoveRange(tratsAEliminar);
+
+                        foreach (var tDto in safeTratamientos)
                         {
-                            _context.Tratamientos.Add(new Tratamiento
+                            var dosisSegura = tDto.Dosis < 0m ? 0m : (tDto.Dosis > 1000m ? 1000m : tDto.Dosis);
+                            if (existingTratsById.TryGetValue(tDto.Id, out var existingTrat))
                             {
-                                Id = tDto.Id,
-                                RegistroSaludId = existing.Id,
-                                MedicamentoId = tDto.MedicamentoId,
-                                DosisAplicada = tDto.Dosis
-                            });
+                                existingTrat.MedicamentoId = tDto.MedicamentoId;
+                                existingTrat.DosisAplicada = dosisSegura;
+                            }
+                            else
+                            {
+                                _context.Tratamientos.Add(new Tratamiento
+                                {
+                                    Id = tDto.Id,
+                                    RegistroSaludId = existing.Id,
+                                    MedicamentoId = tDto.MedicamentoId,
+                                    DosisAplicada = dosisSegura
+                                });
+                            }
                         }
                     }
                 }
@@ -486,6 +666,10 @@ namespace API.Controllers
 
                 foreach (var rrDto in request.RegistrosReproductivosNuevos)
                 {
+                    Guid? safeToroId = rrDto.ToroId.HasValue && allowedAnimalIds.Contains(rrDto.ToroId.Value)
+                        ? rrDto.ToroId.Value
+                        : null;
+
                     if (!existingRR.TryGetValue(rrDto.Id, out var existing))
                     {
                         _context.RegistrosReproductivos.Add(new RegistroReproductivo
@@ -494,7 +678,7 @@ namespace API.Controllers
                             AnimalId = rrDto.AnimalId,
                             TipoEvento = rrDto.TipoEvento,
                             FechaEvento = rrDto.FechaEvento,
-                            ToroId = rrDto.ToroId,
+                            ToroId = safeToroId,
                             Observaciones = rrDto.Observaciones,
                             IsDeleted = rrDto.IsDeleted
                         });
@@ -503,11 +687,12 @@ namespace API.Controllers
                     {
                         if (!allowedAnimalIds.Contains(existing.AnimalId))
                         {
+                            await transaction.RollbackAsync();
                             return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar registro reproductivo de ganado ajeno." });
                         }
                         existing.TipoEvento = rrDto.TipoEvento;
                         existing.FechaEvento = rrDto.FechaEvento;
-                        existing.ToroId = rrDto.ToroId;
+                        existing.ToroId = safeToroId;
                         existing.Observaciones = rrDto.Observaciones;
                         existing.IsDeleted = rrDto.IsDeleted;
                     }
@@ -537,6 +722,7 @@ namespace API.Controllers
                     {
                         if (!allowedAnimalIds.Contains(existing.AnimalId))
                         {
+                            await transaction.RollbackAsync();
                             return Conflict(new { error = "Violación de seguridad: Intento no autorizado de modificar pesaje de ganado ajeno." });
                         }
                         existing.FechaPesaje = pDto.FechaPesaje;
@@ -545,6 +731,24 @@ namespace API.Controllers
                         existing.Observaciones = pDto.Observaciones;
                         existing.IsDeleted = pDto.IsDeleted;
                     }
+                }
+
+                var huboOperativos = request.AnimalesNuevos.Count > 0 ||
+                                     request.ProduccionLecheNuevos.Count > 0 ||
+                                     request.RegistrosSaludNuevos.Count > 0 ||
+                                     request.RegistrosReproductivosNuevos.Count > 0 ||
+                                     request.PesajesNuevos.Count > 0;
+
+                if (huboOperativos && request.FincasNuevas.Count == 0)
+                {
+                    Guid? fincaAuditoriaId = userExistingFincasIds.Count > 0 ? userExistingFincasIds[0] : null;
+                    _context.AuditoriaLogs.Add(new AuditoriaSync
+                    {
+                        UsuarioAppId = usuarioIdJwt,
+                        FincaId = fincaAuditoriaId,
+                        TipoEntidad = "SincronizacionOperativa",
+                        Accion = "PushBatch"
+                    });
                 }
 
                 await _context.SaveChangesAsync();
@@ -614,6 +818,7 @@ namespace API.Controllers
             var salud = await _context.RegistrosSalud
                 .Include(rs => rs.SintomasPresentados)
                 .Include(rs => rs.Tratamientos)
+                .AsSplitQuery()
                 .Where(rs => animalIds.Contains(rs.AnimalId))
                 .AsNoTracking()
                 .ToListAsync();
@@ -641,6 +846,10 @@ namespace API.Controllers
                     Sexo = (int)a.Sexo,
                     FechaNacimiento = a.FechaNacimiento,
                     Estado = (int)a.Estado,
+                    MadreId = a.MadreId,
+                    PadreId = a.PadreId,
+                    MotivoBaja = a.MotivoBaja,
+                    FechaBaja = a.FechaBaja,
                     CreatedAt = a.CreatedAt,
                     IsDeleted = a.IsDeleted
                 }).ToList(),
@@ -754,6 +963,10 @@ namespace API.Controllers
                     Sexo = (SexoAnimal)a.Sexo,
                     FechaNacimiento = a.FechaNacimiento,
                     Estado = (EstadoSalud)a.Estado,
+                    MadreId = a.MadreId,
+                    PadreId = a.PadreId,
+                    MotivoBaja = a.MotivoBaja,
+                    FechaBaja = a.FechaBaja,
                     IsDeleted = a.IsDeleted
                 }).ToList(),
 

@@ -1,0 +1,56 @@
+@if (TempData["SuccessMessage"] != null || TempData["ErrorMessage"] != null || TempData["WarningMessage"] != null)
+{
+    <div id="toast-container" class="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-6 sm:right-6 z-50 flex flex-col gap-3 sm:w-full sm:max-w-md transition-all duration-300">
+        @if (TempData["SuccessMessage"] != null)
+        {
+            <div role="status" aria-live="polite" class="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl shadow-lg animate-bounce-short">
+                <span class="material-symbols-outlined text-emerald-600 text-2xl shrink-0" aria-hidden="true">check_circle</span>
+                <div class="flex-1 text-sm font-medium">@TempData["SuccessMessage"]</div>
+                <button type="button" aria-label="Cerrar notificación" onclick="this.parentElement.remove()" class="text-emerald-700 hover:text-emerald-900 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">close</span>
+                </button>
+            </div>
+        }
+        @if (TempData["ErrorMessage"] != null)
+        {
+            <div role="alert" aria-live="assertive" class="flex items-center gap-3 p-4 bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl shadow-lg">
+                <span class="material-symbols-outlined text-rose-600 text-2xl shrink-0" aria-hidden="true">error</span>
+                <div class="flex-1 text-sm font-medium">@TempData["ErrorMessage"]</div>
+                <button type="button" aria-label="Cerrar notificación" onclick="this.parentElement.remove()" class="text-rose-700 hover:text-rose-900 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">close</span>
+                </button>
+            </div>
+        }
+        @if (TempData["WarningMessage"] != null)
+        {
+            <div role="status" aria-live="polite" class="flex items-center gap-3 p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl shadow-lg">
+                <span class="material-symbols-outlined text-amber-600 text-2xl shrink-0" aria-hidden="true">warning</span>
+                <div class="flex-1 text-sm font-medium">@TempData["WarningMessage"]</div>
+                <button type="button" aria-label="Cerrar notificación" onclick="this.parentElement.remove()" class="text-amber-700 hover:text-amber-900 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">close</span>
+                </button>
+            </div>
+        }
+    </div>
+
+    <script>
+        (function () {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const hasAlert = container.querySelector('[role="alert"]') !== null;
+            let timer = null;
+            const delay = hasAlert ? 9000 : 5000;
+            function startTimer() {
+                timer = setTimeout(() => {
+                    container.style.opacity = '0';
+                    setTimeout(() => container.remove(), 300);
+                }, delay);
+            }
+            container.addEventListener('mouseenter', () => clearTimeout(timer));
+            container.addEventListener('focusin', () => clearTimeout(timer));
+            container.addEventListener('mouseleave', startTimer);
+            container.addEventListener('focusout', startTimer);
+            startTimer();
+        })();
+    </script>
+}

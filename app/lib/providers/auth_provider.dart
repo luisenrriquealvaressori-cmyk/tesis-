@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 
@@ -8,6 +9,11 @@ import '../data/local_database.dart';
 import '../services/draft_storage_service.dart';
 
 class AuthProvider extends ChangeNotifier {
+  static const String _tokenStorageKey = 'agro_token';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+
   String? _token;
   String? _usuarioId;
   String? _nombre;
@@ -27,9 +33,33 @@ class AuthProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get lastError => _lastError;
 
+  Future<void> _saveTokenSecurely(String token) async {
+    try {
+      await _secureStorage.write(key: _tokenStorageKey, value: token);
+    } catch (_) {}
+  }
+
   Future<void> initAuth() async {
     final prefs = await SharedPreferences.getInstance();
-    _token = prefs.getString('agro_token');
+    await prefs.remove('agro_clave'); // Purgar cualquier contraseña guardada en versiones previas
+
+    String? secureToken;
+    try {
+      secureToken = await _secureStorage.read(key: _tokenStorageKey);
+    } catch (_) {}
+
+    final legacyToken = prefs.getString(_tokenStorageKey);
+    if ((secureToken == null || secureToken.isEmpty) &&
+        legacyToken != null &&
+        legacyToken.isNotEmpty) {
+      secureToken = legacyToken;
+      await _saveTokenSecurely(legacyToken);
+    }
+    if (prefs.containsKey(_tokenStorageKey)) {
+      await prefs.remove(_tokenStorageKey);
+    }
+
+    _token = secureToken;
     _usuarioId = prefs.getString('agro_userid');
     _nombre = prefs.getString('agro_nombre');
     _telefono = prefs.getString('agro_telefono');
@@ -75,11 +105,12 @@ class AuthProvider extends ChangeNotifier {
         _nombre = data['nombre'];
         _telefono = telefono;
 
-        await prefs.setString('agro_token', _token!);
+        await _saveTokenSecurely(_token!);
+        await prefs.remove(_tokenStorageKey);
         await prefs.setString('agro_userid', _usuarioId!);
         await prefs.setString('agro_nombre', _nombre!);
         await prefs.setString('agro_telefono', telefono);
-        await prefs.setString('agro_clave', clave);
+        await prefs.remove('agro_clave');
 
         _isLoading = false;
         notifyListeners();
@@ -116,7 +147,6 @@ class AuthProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('agro_nombre', nombre);
     await prefs.setString('agro_telefono', telefono);
-    await prefs.setString('agro_clave', clave);
     await prefs.setString('agro_municipio_id', municipioId);
     await prefs.setString('agro_comarca', comarca);
 
@@ -137,7 +167,9 @@ class AuthProvider extends ChangeNotifier {
 
       if (response.statusCode == 200) {
         return await login(telefono, clave, preserveLocalData: true);
-      } else if (response.statusCode == 409) {
+      } else if (response.statusCode == 409 ||
+          (response.statusCode == 400 &&
+              response.body.toLowerCase().contains('registrado'))) {
         // Si el teléfono ya existe en el servidor, intentar iniciar sesión con la clave dada
         final loggedIn =
             await login(telefono, clave, preserveLocalData: true);
@@ -156,12 +188,10 @@ class AuthProvider extends ChangeNotifier {
         }
       }
     } catch (e) {
-      // Si no hay red o el servidor está despertando, permitir sesión local temporal
-      // guardando las credenciales para sincronizar el registro automáticamente luego.
+      // Si no hay red o el servidor está despertando, permitir sesión local temporal sin guardar clave en texto plano.
       await setLocalSession(
         nombre: nombre,
         telefono: telefono,
-        clave: clave,
         municipioId: municipioId,
         comarca: comarca,
       );
@@ -175,8 +205,7 @@ class AuthProvider extends ChangeNotifier {
     return false;
   }
 
-  /// Si el usuario operó con una sesión local temporal (`local_token_...`),
-  /// registra o autentica automáticamente su cuenta en el servidor antes de sincronizar.
+  /// Verifica si la sesión cuenta con token real del servidor (sin almacenar contraseñas en texto plano).
   Future<bool> ensureServerAuthenticated() async {
     if (_token != null &&
         !_token!.startsWith('local_token') &&
@@ -185,43 +214,9 @@ class AuthProvider extends ChangeNotifier {
       return true;
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    final nombre = _nombre ?? prefs.getString('agro_nombre') ?? 'Ganadero';
-    final telefono = _telefono ?? prefs.getString('agro_telefono');
-    final clave = prefs.getString('agro_clave');
-    var municipioId = prefs.getString('agro_municipio_id');
-    var comarca = prefs.getString('agro_comarca') ?? 'Central';
-
-    if (telefono == null ||
-        telefono.isEmpty ||
-        clave == null ||
-        clave.isEmpty) {
-      _lastError =
-          'Inicia sesión con tu teléfono y contraseña para sincronizar con el servidor.';
-      return false;
-    }
-
-    if (municipioId == null || municipioId.isEmpty) {
-      final finca = await LocalDatabase.instance.getFinca();
-      municipioId = finca?['municipio_id'] as String?;
-      if (finca?['comarca'] != null &&
-          (finca!['comarca'] as String).isNotEmpty) {
-        comarca = finca['comarca'] as String;
-      }
-    }
-
-    if (municipioId == null || municipioId.isEmpty) {
-      // Intentar iniciar sesión directamente si ya tenía cuenta
-      return await login(telefono, clave, preserveLocalData: true);
-    }
-
-    return await register(
-      nombre: nombre,
-      telefono: telefono,
-      clave: clave,
-      municipioId: municipioId,
-      comarca: comarca,
-    );
+    _lastError =
+        'Inicia sesión con tu teléfono y contraseña para activar la sincronización en la nube.';
+    return false;
   }
 
   Future<void> setLocalSession({
@@ -237,13 +232,12 @@ class AuthProvider extends ChangeNotifier {
     _telefono = telefono;
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('agro_token', _token!);
+    await _saveTokenSecurely(_token!);
+    await prefs.remove(_tokenStorageKey);
     await prefs.setString('agro_userid', _usuarioId!);
     await prefs.setString('agro_nombre', _nombre!);
     await prefs.setString('agro_telefono', telefono);
-    if (clave != null && clave.isNotEmpty) {
-      await prefs.setString('agro_clave', clave);
-    }
+    await prefs.remove('agro_clave');
     if (municipioId != null && municipioId.isNotEmpty) {
       await prefs.setString('agro_municipio_id', municipioId);
     }
@@ -263,8 +257,11 @@ class AuthProvider extends ChangeNotifier {
     _usuarioId = null;
     _nombre = null;
     _telefono = null;
+    try {
+      await _secureStorage.delete(key: _tokenStorageKey);
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('agro_token');
+    await prefs.remove(_tokenStorageKey);
     await prefs.remove('agro_userid');
     await prefs.remove('agro_nombre');
     await prefs.remove('agro_telefono');

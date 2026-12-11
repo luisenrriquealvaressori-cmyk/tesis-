@@ -25,7 +25,6 @@ namespace API.Models
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
-        [NotMapped]
         public DateTime? UpdatedAt { get; set; }
         
         public bool IsDeleted { get; set; } = false;

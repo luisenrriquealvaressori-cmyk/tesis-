@@ -1,15 +1,37 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Servicio centralizado para autoguardado y recuperación de borradores
-/// de formularios en la aplicación móvil AgroStats.
+/// de formularios en la aplicación móvil Ganadería NIC.
 class DraftStorageService {
   static final DraftStorageService instance = DraftStorageService._internal();
 
   DraftStorageService._internal();
 
   static const String _prefix = 'agrostats_draft_';
+  final Map<String, Timer> _timers = {};
+
+  /// Programa un guardado automático debounced tras el último cambio del formulario.
+  void scheduleSave(
+    String formKey,
+    Map<String, dynamic>? Function() dataBuilder, {
+    Duration delay = const Duration(seconds: 2),
+  }) {
+    _timers[formKey]?.cancel();
+    _timers[formKey] = Timer(delay, () async {
+      _timers.remove(formKey);
+      final data = dataBuilder();
+      if (data == null) return;
+      await saveDraft(formKey, data);
+    });
+  }
+
+  /// Cancela cualquier guardado programado pendiente para [formKey].
+  void cancelScheduled(String formKey) {
+    _timers.remove(formKey)?.cancel();
+  }
 
   /// Guarda un mapa de datos de borrador bajo una clave específica.
   Future<bool> saveDraft(String formKey, Map<String, dynamic> data) async {

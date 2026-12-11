@@ -3,26 +3,25 @@ import 'package:google_fonts/google_fonts.dart';
 
 /// Sistema de Diseño inspirado en Apple iOS (iOS 17/18 Human Interface Guidelines)
 class IosTheme {
-  // ── Colores de Sistema Apple iOS ──────────────────────────────────────
-  static const Color systemGroupedBackground = Color(0xFFF2F2F7);
+  // ── Colores de Sistema Mate (Base Blanca + Azul Pizarra + Verde Salvia) ──
+  static const Color systemGroupedBackground = Color(0xFFF5F7F9);
   static const Color secondarySystemGroupedBackground = Color(0xFFFFFFFF);
-  static const Color tertiarySystemGroupedBackground = Color(0xFFF8F9FA);
+  static const Color tertiarySystemGroupedBackground = Color(0xFFF1F5F8);
 
-  // Acentos iOS Ganaderos (Verde Esmeralda Apple + Zootécnico)
-  // Verdes oscurecidos para contraste AA (texto blanco legible bajo el sol).
-  static const Color systemGreen = Color(0xFF248A3D);
-  static const Color primaryEmerald = Color(0xFF047857);
-  static const Color darkEmerald = Color(0xFF065F46);
-  static const Color systemBlue = Color(0xFF007AFF);
-  static const Color systemIndigo = Color(0xFF5856D6);
-  static const Color systemOrange = Color(0xFFFF9500);
-  static const Color systemRed = Color(0xFFFF3B30);
-  static const Color systemTeal = Color(0xFF30B0C7);
+  // Paleta mate descansada para lectura prolongada (Azul Mate + Complemento Verde Salvia Mate)
+  static const Color systemGreen = Color(0xFF4E8A6E);
+  static const Color primaryEmerald = Color(0xFF3C7359);
+  static const Color darkEmerald = Color(0xFF294E70);
+  static const Color systemBlue = Color(0xFF35628B);
+  static const Color systemIndigo = Color(0xFF4A5A8A);
+  static const Color systemOrange = Color(0xFFB5843A);
+  static const Color systemRed = Color(0xFFB85460);
+  static const Color systemTeal = Color(0xFF4E818D);
 
   // Colores Neutros y Estructura
-  static const Color labelPrimary = Color(0xFF1C1C1E);
-  static const Color labelSecondary = Color(0xFF636366);
-  static const Color labelTertiary = Color(0xFF8E8E93);
+  static const Color labelPrimary = Color(0xFF1E2D3B);
+  static const Color labelSecondary = Color(0xFF5A6B7C);
+  static const Color labelTertiary = Color(0xFF7D8E9E);
   static const Color systemFill = Color(0x1F767680);
   static const Color separator = Color(0x493C3C43);
 

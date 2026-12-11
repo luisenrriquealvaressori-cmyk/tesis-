@@ -279,7 +279,7 @@ class _SplashScreenState extends State<SplashScreen>
               left: 0,
               right: 0,
               child: Text(
-                'Ganadería NIC · v2.0 · Sistema Ganadero',
+                'Ganadería NIC · v2.2 · Sistema Ganadero',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.6),

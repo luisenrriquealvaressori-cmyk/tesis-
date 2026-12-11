@@ -1,0 +1,30 @@
+@page
+@model ErrorModel
+@{
+    ViewData["Title"] = "Error del Sistema";
+}
+
+<div class="min-h-[60vh] flex items-center justify-center p-4">
+    <div class="max-w-md w-full bg-white rounded-3xl border border-slate-200/80 shadow-xl p-8 text-center">
+        <div class="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto mb-5">
+            <span class="material-symbols-outlined text-3xl">error_outline</span>
+        </div>
+        <h1 class="text-xl font-black text-slate-900">Ocurrió un inconveniente</h1>
+        <p class="text-sm text-slate-500 mt-2">
+            No pudimos completar su solicitud en este momento. Por favor intente nuevamente o regrese al panel principal.
+        </p>
+
+        @if (Model.ShowRequestId)
+        {
+            <div class="mt-4 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 font-mono">
+                ID de referencia: @Model.RequestId
+            </div>
+        }
+
+        <div class="mt-6 flex items-center justify-center gap-3">
+            <a asp-page="/Index" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition shadow-sm">
+                Volver al Inicio
+            </a>
+        </div>
+    </div>
+</div>

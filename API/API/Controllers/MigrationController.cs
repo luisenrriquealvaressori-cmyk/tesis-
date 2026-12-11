@@ -6,8 +6,10 @@ using API.Data;
 using API.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace API.Controllers
 {
@@ -18,11 +20,13 @@ namespace API.Controllers
     {
         private readonly AgroDbContext _neonDb;
         private readonly IWebHostEnvironment _env;
+        private readonly IConfiguration _config;
 
-        public MigrationController(AgroDbContext neonDb, IWebHostEnvironment env)
+        public MigrationController(AgroDbContext neonDb, IWebHostEnvironment env, IConfiguration config)
         {
             _neonDb = neonDb;
             _env = env;
+            _config = config;
         }
 
         [HttpPost("transfer-local-data")]
@@ -31,10 +35,23 @@ namespace API.Controllers
             // SEGURIDAD: Solo habilitado en entornos de desarrollo local controlado
             if (!_env.IsDevelopment())
             {
-                return Forbid("La migración local está deshabilitada en entornos de producción.");
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = "La migración local está deshabilitada en entornos de producción."
+                });
             }
+
+            var sourceConn = _config.GetConnectionString("LocalMigrationSource");
+            if (string.IsNullOrWhiteSpace(sourceConn))
+            {
+                return BadRequest(new
+                {
+                    error = "Debe configurar ConnectionStrings:LocalMigrationSource en user-secrets para ejecutar la migración local."
+                });
+            }
+
             var optionsBuilder = new DbContextOptionsBuilder<AgroDbContext>();
-            optionsBuilder.UseNpgsql("Host=localhost;Database=agro_db;Username=postgres;Password=1234")
+            optionsBuilder.UseNpgsql(sourceConn)
                           .UseSnakeCaseNamingConvention();
 
             using var localDb = new AgroDbContext(optionsBuilder.Options);

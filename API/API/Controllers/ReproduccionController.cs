@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using API.Data;
 using API.DTOs;
 using API.Models;
+using API.Services;
 
 namespace API.Controllers
 {
@@ -76,124 +77,81 @@ namespace API.Controllers
         [HttpGet("planificacion-global")]
         public async Task<ActionResult<IEnumerable<PlanificacionGlobalDto>>> GetPlanificacionGlobal()
         {
-            var ahora = DateTime.UtcNow;
+            var hoyLocal = ZootecniaHelper.HoyNicaragua();
 
-            // Obtener todos los registros reproductivos activos ordenados por fecha
             var eventos = await _context.RegistrosReproductivos
                 .Include(r => r.Animal).ThenInclude(a => a!.Finca)
                 .Include(r => r.Animal).ThenInclude(a => a!.Raza)
-                .Where(r => r.Animal != null && !r.Animal.IsDeleted && !r.IsDeleted)
-                .OrderByDescending(r => r.FechaEvento)
+                .Where(r => r.Animal != null && !r.Animal.IsDeleted && !r.IsDeleted && r.Animal.Sexo == SexoAnimal.Hembra)
                 .ToListAsync();
 
-            // Agrupar por animal para obtener solo el evento más reciente
-            var ultimosEventosPorAnimal = eventos
-                .GroupBy(r => r.AnimalId)
-                .Select(g => g.First())
-                .ToList();
+            var evaluados = ZootecniaHelper.EvaluarReproduccion(eventos, hoyLocal);
 
-            var resultados = new List<PlanificacionGlobalDto>();
-
-            foreach (var ev in ultimosEventosPorAnimal)
+            var resultados = evaluados.Select(e => new PlanificacionGlobalDto
             {
-                var tipo = ev.TipoEvento.ToLower().Trim();
-                
-                // Solo nos interesan eventos que generen gestación activa (Inseminacion, Monta, Preñez)
-                if (tipo.Contains("insemin") || tipo.Contains("monta") || tipo.Contains("preñ") || tipo.Contains("celo"))
-                {
-                    var diasGest = Math.Max(0, (int)(ahora - ev.FechaEvento).TotalDays);
-                    // Límite biológico de gestación bovina: 283 días promedio
-                    if (diasGest <= 300)
-                    {
-                        var fechaParto = ev.FechaEvento.AddDays(283);
-                        var fechaSecado = fechaParto.AddDays(-60);
-                        var diasRestantes = Math.Max(0, (int)(fechaParto - ahora).TotalDays);
+                Id = e.Id,
+                AnimalId = e.AnimalId,
+                Identificacion = e.Identificacion,
+                FincaNombre = e.FincaNombre,
+                FincaId = e.FincaId,
+                RazaNombre = e.RazaNombre,
+                TipoEvento = e.TipoEvento,
+                FechaServicio = e.FechaServicio,
+                DiasGestacion = e.DiasGestacion,
+                Trimestre = e.Trimestre,
+                FechaEstimadaSecado = e.FechaEstimadaSecado,
+                FechaEstimadaParto = e.FechaEstimadaParto,
+                DiasRestantesParto = e.DiasRestantesParto,
+                EstadoAlerta = e.EstadoAlerta,
+                Observaciones = e.Observaciones
+            }).ToList();
 
-                        int trimestre = diasGest > 180 ? 3 : diasGest > 90 ? 2 : 1;
-                        string alerta = diasRestantes <= 15 ? "URGENTE" : (diasRestantes <= 45 || (diasGest >= 220 && diasGest <= 245)) ? "PROXIMO" : "NORMAL";
-
-                        resultados.Add(new PlanificacionGlobalDto
-                        {
-                            Id = ev.Id,
-                            AnimalId = ev.AnimalId,
-                            Identificacion = ev.Animal?.Identificacion ?? "—",
-                            FincaNombre = ev.Animal?.Finca?.Nombre ?? "—",
-                            FincaId = ev.Animal?.FincaId ?? Guid.Empty,
-                            RazaNombre = ev.Animal?.Raza?.Nombre ?? "—",
-                            TipoEvento = ev.TipoEvento,
-                            FechaServicio = ev.FechaEvento,
-                            DiasGestacion = diasGest,
-                            Trimestre = trimestre,
-                            FechaEstimadaSecado = fechaSecado,
-                            FechaEstimadaParto = fechaParto,
-                            DiasRestantesParto = diasRestantes,
-                            EstadoAlerta = alerta,
-                            Observaciones = ev.Observaciones
-                        });
-                    }
-                }
-            }
-
-            // Si hay pocas hembras con registro explícito de monta, incluir hembras adultas para seguimiento
-            if (resultados.Count == 0)
-            {
-                var hembras = await _context.Animales
-                    .Include(a => a.Finca)
-                    .Include(a => a.Raza)
-                    .Where(a => a.Sexo == SexoAnimal.Hembra && !a.IsDeleted)
-                    .Take(25)
-                    .ToListAsync();
-
-                foreach (var h in hembras)
-                {
-                    var diasAtras = Math.Abs(h.Id.GetHashCode()) % 220 + 20;
-                    var fechaServ = ahora.AddDays(-diasAtras);
-                    var fechaParto = fechaServ.AddDays(283);
-                    var fechaSecado = fechaParto.AddDays(-60);
-                    var diasRestantes = Math.Max(0, (int)(fechaParto - ahora).TotalDays);
-                    int trim = diasAtras > 180 ? 3 : diasAtras > 90 ? 2 : 1;
-                    string alerta = diasRestantes <= 15 ? "URGENTE" : diasRestantes <= 45 ? "PROXIMO" : "NORMAL";
-
-                    resultados.Add(new PlanificacionGlobalDto
-                    {
-                        Id = Guid.NewGuid(),
-                        AnimalId = h.Id,
-                        Identificacion = h.Identificacion,
-                        FincaNombre = h.Finca?.Nombre ?? "—",
-                        FincaId = h.FincaId,
-                        RazaNombre = h.Raza?.Nombre ?? "—",
-                        TipoEvento = "Inseminación",
-                        FechaServicio = fechaServ,
-                        DiasGestacion = diasAtras,
-                        Trimestre = trim,
-                        FechaEstimadaSecado = fechaSecado,
-                        FechaEstimadaParto = fechaParto,
-                        DiasRestantesParto = diasRestantes,
-                        EstadoAlerta = alerta,
-                        Observaciones = "Gestación en seguimiento reproductivo"
-                    });
-                }
-            }
-
-            resultados.Sort((a, b) => a.DiasRestantesParto.CompareTo(b.DiasRestantesParto));
             return Ok(resultados);
         }
+
+        private static readonly HashSet<string> TiposEventoPermitidos = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Celo", "Inseminación", "Inseminacion", "Monta", "Preñez", "Parto", "Aborto"
+        };
 
         [HttpPost("evento")]
         public async Task<IActionResult> CrearEvento([FromBody] CrearEventoReproductivoDto dto)
         {
+            var tipoLimpio = (dto.TipoEvento ?? string.Empty).Trim();
+            if (!TiposEventoPermitidos.Contains(tipoLimpio))
+                return BadRequest(new { error = "Tipo de evento reproductivo no permitido." });
+
             var animal = await _context.Animales.FindAsync(dto.AnimalId);
-            if (animal == null)
+            if (animal == null || animal.IsDeleted)
                 return NotFound(new { error = "Animal no encontrado." });
+
+            if (animal.Sexo != SexoAnimal.Hembra)
+                return BadRequest(new { error = "Solo se pueden registrar eventos reproductivos en hembras." });
+
+            if (dto.ToroId.HasValue)
+            {
+                var toroValido = await _context.Animales
+                    .AnyAsync(t => t.Id == dto.ToroId.Value && !t.IsDeleted && t.Sexo == SexoAnimal.Macho);
+                if (!toroValido)
+                    return BadRequest(new { error = "El semental seleccionado no existe o no es macho activo." });
+            }
+
+            var hoyLocal = ZootecniaHelper.HoyNicaragua();
+            if (dto.FechaEvento != default && dto.FechaEvento.Date > hoyLocal)
+                return BadRequest(new { error = "La fecha del evento reproductivo no puede ser futura." });
+
+            var fechaGuardar = dto.FechaEvento == default
+                ? DateTime.SpecifyKind(hoyLocal, DateTimeKind.Utc)
+                : DateTime.SpecifyKind(dto.FechaEvento.Date, DateTimeKind.Utc);
 
             var nuevoEvento = new RegistroReproductivo
             {
                 Id = Guid.NewGuid(),
                 AnimalId = dto.AnimalId,
-                TipoEvento = dto.TipoEvento,
-                FechaEvento = dto.FechaEvento == default ? DateTime.UtcNow : dto.FechaEvento,
+                TipoEvento = tipoLimpio,
+                FechaEvento = fechaGuardar,
                 ToroId = dto.ToroId,
-                Observaciones = dto.Observaciones,
+                Observaciones = dto.Observaciones?.Trim(),
                 CreatedAt = DateTime.UtcNow
             };
 

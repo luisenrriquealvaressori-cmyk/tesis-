@@ -9,9 +9,12 @@ import '../utils/id_generator.dart';
 import '../widgets/custom_app_bar.dart';
 import '../widgets/notification_service.dart';
 import '../services/draft_storage_service.dart';
+import '../theme/ios_theme.dart';
 
 class FarmSetupScreen extends StatefulWidget {
-  const FarmSetupScreen({super.key});
+  final bool editMode;
+
+  const FarmSetupScreen({super.key, this.editMode = false});
 
   @override
   State<FarmSetupScreen> createState() => _FarmSetupScreenState();
@@ -38,18 +41,31 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
   String? _selectedComarcaId;
 
   bool _isGettingLocation = false;
+  Map<String, dynamic>? _existingFinca;
   bool _isSaving = false;
   bool _isLoadingCatalogs = true;
+  bool _draftClosed = false;
   Position? _currentPosition;
 
   @override
   void initState() {
     super.initState();
+    _fullNameController.addListener(_scheduleDraft);
+    _phoneController.addListener(_scheduleDraft);
+    _farmNameController.addListener(_scheduleDraft);
+    _comarcaController.addListener(_scheduleDraft);
     _loadCatalogs();
   }
 
   @override
   void dispose() {
+    if (!widget.editMode && !_draftClosed) {
+      DraftStorageService.instance.cancelScheduled('farm_setup');
+      final snapshot = _buildDraftData();
+      if (snapshot != null) {
+        DraftStorageService.instance.saveDraft('farm_setup', snapshot);
+      }
+    }
     _fullNameController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
@@ -78,7 +94,43 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
       _departamentos = deptos;
       _isLoadingCatalogs = false;
     });
-    await _loadDraft();
+    if (widget.editMode) {
+      await _loadExistingFincaData(deptos);
+    } else {
+      await _loadDraft();
+    }
+  }
+
+  Future<void> _loadExistingFincaData(List<Map<String, dynamic>> deptos) async {
+    final finca = await LocalDatabase.instance.getFinca();
+    if (finca == null || !mounted) return;
+
+    _existingFinca = finca;
+    _farmNameController.text = (finca['nombre'] as String?) ?? '';
+    _comarcaController.text = (finca['comarca'] as String?) ?? '';
+
+    final municipioId = finca['municipio_id'];
+    if (municipioId != null) {
+      final allMuns = await LocalDatabase.instance.getAll('municipios');
+      final matchedMun = allMuns.cast<Map<String, dynamic>?>().firstWhere(
+        (m) => m?['id']?.toString() == municipioId.toString(),
+        orElse: () => null,
+      );
+      if (matchedMun != null) {
+        final deptoId = matchedMun['departamento_id']?.toString();
+        final matchedDepto = deptos.cast<Map<String, dynamic>?>().firstWhere(
+          (d) => d?['id']?.toString() == deptoId,
+          orElse: () => null,
+        );
+        if (matchedDepto != null && deptoId != null) {
+          await _onDepartamentoSelected(deptoId);
+          if (mounted) {
+            await _onMunicipioSelected(municipioId.toString());
+          }
+        }
+      }
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadDraft() async {
@@ -96,19 +148,43 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
           _onDepartamentoSelected(draft['deptoId']);
         }
       });
+      DraftStorageService.instance.cancelScheduled('farm_setup');
+      if (mounted) {
+        final savedAt = DateTime.tryParse(draft['saved_at']?.toString() ?? '');
+        final horaStr = savedAt != null
+            ? '${savedAt.hour.toString().padLeft(2, '0')}:${savedAt.minute.toString().padLeft(2, '0')}'
+            : 'reciente';
+        AppNotificationService.info(
+          context,
+          'Borrador restaurado ($horaStr)',
+          subtitle: 'Se recuperaron los datos de configuración en curso.',
+        );
+      }
     }
   }
 
-  Future<void> _saveCurrentDraft() async {
-    if (_fullNameController.text.isEmpty && _farmNameController.text.isEmpty && _phoneController.text.isEmpty) return;
-    await DraftStorageService.instance.saveDraft('farm_setup', {
+  Map<String, dynamic>? _buildDraftData() {
+    if (!_isFormDirty()) return null;
+    return {
       'fullName': _fullNameController.text,
       'phone': _phoneController.text,
       'farmName': _farmNameController.text,
       'comarca': _comarcaController.text,
       'deptoId': _selectedDepartamentoId,
       'muniId': _selectedMunicipioId,
-    });
+      'saved_at': DateTime.now().toIso8601String(),
+    };
+  }
+
+  void _scheduleDraft() {
+    if (widget.editMode || _draftClosed) return;
+    DraftStorageService.instance.scheduleSave('farm_setup', _buildDraftData);
+  }
+
+  Future<void> _saveCurrentDraft() async {
+    final data = _buildDraftData();
+    if (data == null) return;
+    await DraftStorageService.instance.saveDraft('farm_setup', data);
   }
 
   bool _isFormDirty() {
@@ -144,9 +220,13 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
     );
 
     if (result == 'discard') {
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('farm_setup');
       await DraftStorageService.instance.clearDraft('farm_setup');
       return true;
     } else if (result == 'save') {
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('farm_setup');
       return true;
     }
     return false;
@@ -160,6 +240,7 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
       _municipios = [];
       _comarcas = [];
     });
+    _scheduleDraft();
     if (deptoId != null) {
       final munis = await LocalDatabase.instance
           .getMunicipiosByDepartamento(deptoId);
@@ -173,6 +254,7 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
       _selectedComarcaId = null;
       _comarcas = [];
     });
+    _scheduleDraft();
     if (muniId != null) {
       final coms = await LocalDatabase.instance
           .getComarcasByMunicipio(muniId);
@@ -203,8 +285,10 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
       setState(() => _currentPosition = position);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
+        AppNotificationService.error(
+          context,
+          'Error de ubicación GPS',
+          subtitle: e.toString().replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -235,8 +319,8 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
       final comarcaText = selectedComarca?['nombre'] as String? ?? _comarcaController.text.trim();
       final municipioId = _selectedMunicipioId!;
 
-      // 1. Si no estaba autenticado, registrar usuario
-      if (!authProvider.isAuthenticated) {
+      // 1. Si no estaba autenticado y es alta inicial, registrar usuario
+      if (!widget.editMode && !authProvider.isAuthenticated) {
         final registered = await authProvider.register(
           nombre: _fullNameController.text.trim(),
           telefono: _phoneController.text.trim(),
@@ -265,29 +349,49 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
         farmName = nameOwner.isNotEmpty ? 'Finca de $nameOwner' : 'Finca Principal';
       }
 
-      final fincaId = IdGenerator.forFinca(authProvider.usuarioId!, farmName);
+      final fincaId = (widget.editMode && _existingFinca != null)
+          ? _existingFinca!['id'] as String
+          : IdGenerator.forFinca(authProvider.usuarioId ?? 'offline', farmName);
 
-      // 3. Insertar Finca en SQLite local
+      // 3. Insertar o actualizar Finca en SQLite local
       await LocalDatabase.instance.insertFinca({
         'id': fincaId,
         'nombre': farmName,
         'municipio_id': municipioId,
         'comarca': comarcaText,
-        'latitud': _currentPosition?.latitude ?? 0.0,
-        'longitud': _currentPosition?.longitude ?? 0.0,
-        'created_at': DateTime.now().toIso8601String(),
+        'latitud': _currentPosition?.latitude ??
+            (_existingFinca?['latitud'] as num?)?.toDouble() ??
+            0.0,
+        'longitud': _currentPosition?.longitude ??
+            (_existingFinca?['longitud'] as num?)?.toDouble() ??
+            0.0,
+        'created_at': (_existingFinca?['created_at'] as String?) ??
+            DateTime.now().toIso8601String(),
         'is_deleted': 0,
         'is_synced': 0,
       });
 
-      await DraftStorageService.instance.clearDraft('farm_setup');
+      if (!widget.editMode) {
+        _draftClosed = true;
+        DraftStorageService.instance.cancelScheduled('farm_setup');
+        await DraftStorageService.instance.clearDraft('farm_setup');
+      }
 
       if (mounted) {
-        AppNotificationService.success(context,
-          'Finca registrada exitosamente',
-          subtitle: '$farmName está lista para operar',
+        AppNotificationService.success(
+          context,
+          widget.editMode
+              ? 'Finca actualizada exitosamente'
+              : 'Finca registrada exitosamente',
+          subtitle: widget.editMode
+              ? '$farmName guardada. Sincroniza para respaldar en la nube.'
+              : '$farmName está lista para operar',
         );
-        context.go('/dashboard');
+        if (widget.editMode && context.canPop()) {
+          context.pop(true);
+        } else {
+          context.go('/dashboard');
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -309,13 +413,23 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
       canPop: false,
       onPopInvokedWithResult: (bool didPop, dynamic result) async {
         if (didPop) return;
-        final shouldLeave = await _confirmDiscardOrSaveDraft();
+        final shouldLeave = widget.editMode ? true : await _confirmDiscardOrSaveDraft();
         if (shouldLeave && context.mounted) {
-          context.pop();
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go(widget.editMode ? '/dashboard' : '/login');
+          }
         }
       },
       child: Scaffold(
-        appBar: const CustomAppBar(),
+        appBar: (!authProvider.isAuthenticated && !widget.editMode)
+            ? AppBar(
+                title: const Text('Registro de Cuenta y Finca'),
+              )
+            : CustomAppBar(
+                title: widget.editMode ? 'Editar Datos de Finca' : 'Ganadería NIC',
+              ),
       body: _isLoadingCatalogs
           ? const Center(child: CircularProgressIndicator())
           : SafeArea(
@@ -327,7 +441,9 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Registro de Cuenta y Finca',
+                        widget.editMode
+                            ? 'Editar Datos de Finca'
+                            : 'Registro de Cuenta y Finca',
                         style: Theme.of(context).textTheme.headlineLarge,
                       ),
                       const SizedBox(height: 8),
@@ -339,65 +455,67 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      // --- Sección 1: Datos Personales del Ganadero ---
-                      _buildCard(
-                        title: '1. Datos Personales',
-                        children: [
-                          _buildLabel('Nombre Completo *'),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _fullNameController,
-                            decoration: const InputDecoration(
-                              hintText: 'Ej: Juan Pérez Castellón',
-                              prefixIcon: Icon(Icons.badge_outlined, color: Color(0xFF16A34A)),
-                            ),
-                            validator: (v) =>
-                                (v == null || v.trim().isEmpty) ? 'Ingresa tu nombre completo' : null,
-                          ),
-                          const SizedBox(height: 16),
-
-                          _buildLabel('Número de Teléfono *'),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
-                              hintText: 'Ej: 88889999',
-                              prefixIcon: Icon(Icons.phone),
-                            ),
-                            validator: (v) {
-                              if (v == null || v.trim().isEmpty) return 'Ingresa tu teléfono';
-                              final clean = v.trim().replaceAll(RegExp(r'[\s\-]'), '');
-                              if (clean.length < 8 || !RegExp(r'^\d+$').hasMatch(clean)) {
-                                return 'Ingresa un número telefónico válido (mínimo 8 dígitos)';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 16),
-
-                          if (!authProvider.isAuthenticated) ...[
-                            _buildLabel('Contraseña *'),
+                      // --- Sección 1: Datos Personales del Ganadero (solo en registro inicial) ---
+                      if (!widget.editMode) ...[
+                        _buildCard(
+                          title: '1. Datos Personales',
+                          children: [
+                            _buildLabel('Nombre Completo *'),
                             const SizedBox(height: 8),
                             TextFormField(
-                              controller: _passwordController,
-                              obscureText: true,
+                              controller: _fullNameController,
                               decoration: const InputDecoration(
-                                hintText: 'Crea una contraseña segura',
-                                prefixIcon: Icon(Icons.lock),
+                                hintText: 'Ej: Juan Pérez Castellón',
+                                prefixIcon: Icon(Icons.badge_outlined, color: IosTheme.primaryEmerald),
+                              ),
+                              validator: (v) =>
+                                  (v == null || v.trim().isEmpty) ? 'Ingresa tu nombre completo' : null,
+                            ),
+                            const SizedBox(height: 16),
+
+                            _buildLabel('Número de Teléfono *'),
+                            const SizedBox(height: 8),
+                            TextFormField(
+                              controller: _phoneController,
+                              keyboardType: TextInputType.phone,
+                              decoration: const InputDecoration(
+                                hintText: 'Ej: 88889999',
+                                prefixIcon: Icon(Icons.phone),
                               ),
                               validator: (v) {
-                                if (v == null || v.trim().isEmpty) return 'Ingresa una contraseña';
-                                if (v.trim().length < 6) return 'La contraseña debe tener al menos 6 caracteres';
+                                if (v == null || v.trim().isEmpty) return 'Ingresa tu teléfono';
+                                final clean = v.trim().replaceAll(RegExp(r'[\s\-]'), '');
+                                if (clean.length < 8 || !RegExp(r'^\d+$').hasMatch(clean)) {
+                                  return 'Ingresa un número telefónico válido (mínimo 8 dígitos)';
+                                }
                                 return null;
                               },
                             ),
                             const SizedBox(height: 16),
-                          ],
-                        ],
-                      ),
 
-                      const SizedBox(height: 16),
+                            if (!authProvider.isAuthenticated) ...[
+                              _buildLabel('Contraseña *'),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                controller: _passwordController,
+                                obscureText: true,
+                                decoration: const InputDecoration(
+                                  hintText: 'Crea una contraseña segura',
+                                  prefixIcon: Icon(Icons.lock),
+                                ),
+                                validator: (v) {
+                                  if (v == null || v.trim().isEmpty) return 'Ingresa una contraseña';
+                                  if (v.trim().length < 6) return 'La contraseña debe tener al menos 6 caracteres';
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                          ],
+                        ),
+
+                        const SizedBox(height: 16),
+                      ],
 
                       // --- Sección 2: Ubicación Geográfica ---
                       _buildCard(
@@ -589,7 +707,7 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
                                 : 'Capturar Ubicación GPS'),
                             style: ElevatedButton.styleFrom(
                               minimumSize: const Size(double.infinity, 52),
-                              backgroundColor: Colors.blue[700],
+                              backgroundColor: IosTheme.systemBlue,
                               foregroundColor: Colors.white,
                             ),
                           ),
@@ -599,14 +717,14 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
                                 horizontal: 16, vertical: 12),
                             decoration: BoxDecoration(
                               color: _currentPosition != null
-                                  ? Colors.green.withValues(alpha: 0.1)
+                                  ? const Color(0xFFEFF6F2)
                                   : Theme.of(context)
                                       .colorScheme
                                       .surfaceContainerHighest,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: _currentPosition != null
-                                    ? Colors.green
+                                    ? IosTheme.systemGreen
                                     : Theme.of(context).colorScheme.outlineVariant,
                               ),
                             ),
@@ -617,7 +735,7 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
                                       ? Icons.check_circle
                                       : Icons.location_off,
                                   color: _currentPosition != null
-                                      ? Colors.green
+                                      ? IosTheme.systemGreen
                                       : Colors.grey,
                                 ),
                                 const SizedBox(width: 12),
@@ -658,7 +776,11 @@ class _FarmSetupScreenState extends State<FarmSetupScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.check_circle),
-            label: Text(_isSaving ? 'Guardando...' : 'Completar y Entrar'),
+            label: Text(
+              _isSaving
+                  ? 'Guardando...'
+                  : (widget.editMode ? 'Guardar Cambios' : 'Completar y Entrar'),
+            ),
             style: ElevatedButton.styleFrom(
               minimumSize: const Size(double.infinity, 56),
             ),

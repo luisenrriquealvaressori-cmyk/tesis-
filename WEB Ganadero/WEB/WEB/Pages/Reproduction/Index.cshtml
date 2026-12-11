@@ -1,0 +1,592 @@
+@page
+@using API.Services
+@model WEB.Pages.Reproduction.IndexModel
+@{
+    ViewData["Title"] = "Planificación Reproductiva & Obstétrica";
+}
+
+<div class="space-y-6">
+    <!-- Header -->
+    <div class="page-header-exec flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">event_upcoming</span>
+                    Módulo Obstétrico &amp; Reproductivo
+                </span>
+                <span class="text-xs text-slate-500 num-mono">Gestación Bovina (283 Días)</span>
+            </div>
+            <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">Planificación Reproductiva &amp; Partos</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Control de servicios, inseminaciones, proyección de partos y calendario de secado pre-parto.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+            <a asp-page-handler="ExportCsv" class="btn-exec-ghost" title="Exportar calendario reproductivo a CSV">
+                <span class="material-symbols-outlined text-base text-emerald-700">table_view</span>
+                <span>Exportar CSV</span>
+            </a>
+
+            @if (User.IsInRole("Administrador"))
+            {
+                <button type="button" onclick="openModal('event-modal')" class="btn-exec-primary">
+                    <span class="material-symbols-outlined text-base">add_circle</span>
+                    <span>Registrar Evento</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    <!-- 3 KPI Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="kpi-card">
+            <div class="flex items-center justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Gestaciones Activas</span>
+                    <h3 class="text-3xl font-extrabold text-blue-950 num-mono mt-1">@Model.TotalGestaciones</h3>
+                    <p class="text-xs text-emerald-700 font-semibold mt-1">Inseminaciones &amp; Montas</p>
+                </div>
+                <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-2xl">biotech</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-center justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Próximos Partos (≤ 30d)</span>
+                    <h3 class="text-3xl font-extrabold text-amber-700 num-mono mt-1">@Model.ProximosPartos</h3>
+                    <p class="text-xs text-amber-700 font-semibold mt-1">Atención obstétrica prioritaria</p>
+                </div>
+                <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-2xl">event_available</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-center justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Vacas en Secado</span>
+                    <h3 class="text-3xl font-extrabold text-teal-700 num-mono mt-1">@Model.EnSecado</h3>
+                    <p class="text-xs text-teal-700 font-semibold mt-1">60 días previas al parto</p>
+                </div>
+                <div class="w-11 h-11 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-2xl">pause_circle</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reproductive Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="glass-card p-5 lg:col-span-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-emerald-700 text-lg">bar_chart</span>
+                        Calendario de Partos Proyectados (9 Meses)
+                    </h3>
+                    <p class="text-[11px] text-slate-500">Haz clic en cualquier mes para filtrar la bitácora por ventana de parto.</p>
+                </div>
+                <button type="button" id="repro-clear-month-btn" onclick="setReproMonthFilter('')" class="hidden filter-chip active">
+                    <span class="material-symbols-outlined text-xs">close</span>
+                    <span id="repro-month-label">Mes</span>
+                </button>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="reproCalvingChart" role="img" aria-label="Partos proyectados en los próximos 9 meses"></canvas>
+            </div>
+        </div>
+
+        <div class="glass-card p-5 flex flex-col justify-between">
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <div>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-blue-700 text-lg">donut_large</span>
+                        Distribución Reproductiva
+                    </h3>
+                    <p class="text-[11px] text-slate-500">Clic en segmento para filtrar tabla.</p>
+                </div>
+                <div class="seg-control" role="group" aria-label="Vista de gráfico reproductivo">
+                    <button type="button" class="seg-btn active" data-repro-donut="estado" onclick="setReproDonutMode('estado')">Estado</button>
+                    <button type="button" class="seg-btn" data-repro-donut="tipo" onclick="setReproDonutMode('tipo')">Evento</button>
+                </div>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="reproStatusChart" role="img" aria-label="Distribución de eventos reproductivos"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search & Events Table -->
+    <div class="glass-card p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+                <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">calendar_month</span>
+                    Bitácora de Eventos y Proyecciones Reproductivas
+                </h3>
+                <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtros rápidos de estado reproductivo">
+                    <button type="button" class="filter-chip active" data-repro-chip="" onclick="setReproEstadoFilter('')">Todos</button>
+                    <button type="button" class="filter-chip" data-repro-chip="Próxima a Parto" onclick="setReproEstadoFilter('Próxima a Parto')">Próxima a Parto</button>
+                    <button type="button" class="filter-chip" data-repro-chip="En Secado" onclick="setReproEstadoFilter('En Secado')">En Secado</button>
+                    <button type="button" class="filter-chip" data-repro-chip="En Gestación" onclick="setReproEstadoFilter('En Gestación')">En Gestación</button>
+                    <button type="button" class="filter-chip" data-repro-chip="Histórico" onclick="setReproEstadoFilter('Histórico')">Histórico</button>
+                </div>
+            </div>
+
+            <div class="relative w-full lg:w-64">
+                <span class="material-symbols-outlined absolute left-3 top-2 text-slate-400 text-base">search</span>
+                <input type="text" id="repro-search" aria-label="Buscar eventos reproductivos" oninput="filterReproTable()" placeholder="Buscar por arete, finca o estado..."
+                       class="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 font-medium" />
+            </div>
+        </div>
+
+        @{ var isAdmin = User.IsInRole("Administrador"); }
+        <div class="overflow-x-auto">
+            <table id="repro-table" class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Vaca / Arete</th>
+                        <th>Finca</th>
+                        <th>Tipo Evento</th>
+                        <th class="num">Fecha Evento</th>
+                        <th>Semental / Toro</th>
+                        <th class="num">Proyección Parto (+283d)</th>
+                        <th class="num">Proyección Secado (+223d)</th>
+                        <th>Estado</th>
+                        @if (isAdmin)
+                        {
+                            <th class="text-right">Acción</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Eventos.Any())
+                    {
+                        <tr>
+                            <td colspan="@(isAdmin ? 9 : 8)" class="text-center py-10 text-slate-500 text-xs">
+                                No hay registros reproductivos ingresados aún.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var e in Model.Eventos)
+                    {
+                        var estadoChip = (e.EstadoReproductivo == "Próxima a Parto" || e.EstadoReproductivo == "En Secado" || e.EstadoReproductivo == "En Gestación")
+                            ? e.EstadoReproductivo
+                            : "Histórico";
+                        var partoYm = e.ProyeccionParto.HasValue ? e.ProyeccionParto.Value.ToString("yyyy-MM") : "";
+                        <tr class="repro-data-row" data-estado="@estadoChip" data-tipo="@e.TipoEvento" data-parto-ym="@partoYm">
+                            <td>
+                                <a asp-page="/Traceability/Details" asp-route-id="@e.AnimalId"
+                                   class="font-bold text-blue-950 num-mono hover:text-emerald-700 hover:underline inline-flex items-center gap-1">
+                                    <span>@e.VacaArete</span>
+                                    <span class="material-symbols-outlined text-xs text-slate-400">open_in_new</span>
+                                </a>
+                            </td>
+                            <td class="font-semibold text-slate-700">@e.FincaNombre</td>
+                            <td>
+                                <span class="px-2.5 py-0.5 rounded-md font-bold bg-slate-100 text-slate-700 inline-block text-xs">
+                                    @e.TipoEvento
+                                </span>
+                                @if (!string.IsNullOrWhiteSpace(e.Observaciones))
+                                {
+                                    <span class="block text-[10px] text-slate-500 mt-0.5 max-w-[200px] truncate" title="@e.Observaciones">@e.Observaciones</span>
+                                }
+                            </td>
+                            <td class="num font-semibold whitespace-nowrap">@e.FechaEvento.ToString("dd/MM/yyyy")</td>
+                            <td class="font-semibold text-slate-700 num-mono">@(e.ToroArete ?? "N/A")</td>
+                            <td class="num">
+                                @if (e.ProyeccionParto.HasValue)
+                                {
+                                    <span class="font-bold text-blue-950">@e.ProyeccionParto.Value.ToString("dd/MM/yyyy")</span>
+                                    @if (e.DiasParaParto.HasValue && e.DiasParaParto.Value > 0)
+                                    {
+                                        <span class="text-[10px] text-slate-500 font-semibold block">(@e.DiasParaParto.Value d)</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">—</span>
+                                }
+                            </td>
+                            <td class="num">
+                                @if (e.ProyeccionSecado.HasValue)
+                                {
+                                    <span class="font-bold text-teal-700">@e.ProyeccionSecado.Value.ToString("dd/MM/yyyy")</span>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">—</span>
+                                }
+                            </td>
+                            <td>
+                                @if (e.EstadoReproductivo == "Próxima a Parto")
+                                {
+                                    <span class="metric-delta delta-warn">
+                                        <span class="material-symbols-outlined text-xs">notifications_active</span> Próxima a Parto
+                                    </span>
+                                }
+                                else if (e.EstadoReproductivo == "En Secado")
+                                {
+                                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                                        En Secado
+                                    </span>
+                                }
+                                else if (e.EstadoReproductivo == "En Gestación")
+                                {
+                                    <span class="metric-delta delta-up">
+                                        En Gestación
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                                        @e.EstadoReproductivo
+                                    </span>
+                                }
+                            </td>
+                            @if (isAdmin)
+                            {
+                                <td class="text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1.5">
+                                        <button type="button"
+                                                data-id="@e.Id"
+                                                data-vaca="@e.VacaArete"
+                                                data-tipo="@e.TipoEvento"
+                                                data-fecha="@e.FechaEvento.ToString("yyyy-MM-dd")"
+                                                data-toro-id="@(e.ToroId?.ToString() ?? "")"
+                                                data-obs="@(e.Observaciones ?? "")"
+                                                onclick="openEditEventModal(this)"
+                                                title="Editar evento"
+                                                aria-label="Editar evento de @e.VacaArete"
+                                                class="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-lg border border-blue-200 transition inline-flex items-center">
+                                            <span class="material-symbols-outlined text-sm">edit</span>
+                                        </button>
+                                        <form method="post" asp-page-handler="DeleteEvent" class="inline"
+                                              onsubmit="return confirm('¿Eliminar este evento reproductivo del historial activo?');">
+                                            <input type="hidden" name="id" value="@e.Id" />
+                                            <button type="submit" title="Eliminar evento" aria-label="Eliminar evento de @e.VacaArete"
+                                                    class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg border border-rose-200 transition inline-flex items-center">
+                                                <span class="material-symbols-outlined text-sm">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            }
+                        </tr>
+                    }
+                    <tr id="repro-empty-search" class="hidden">
+                        <td colspan="@(isAdmin ? 9 : 8)" class="text-center py-8 text-slate-500 text-xs">
+                            No se encontraron eventos coincidentes con la búsqueda actual.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@if (User.IsInRole("Administrador"))
+{
+    <!-- Modal Registrar Evento Reproductivo -->
+    <div id="event-modal" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="event-modal-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+                <h3 id="event-modal-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">event_upcoming</span>
+                    Nuevo Evento Reproductivo
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('event-modal')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-2xl">close</span>
+                </button>
+            </div>
+
+            <form method="post" asp-page-handler="CreateEvent" class="space-y-4 text-xs">
+                <div>
+                    <label for="Input_AnimalId" class="block font-bold text-slate-600 uppercase mb-1">Vaca (Hembra)</label>
+                    <select asp-for="Input.AnimalId" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                        <option value="">Selecciona una hembra del padrón...</option>
+                        @foreach (var v in Model.VacasDisponibles)
+                        {
+                            <option value="@v.Id">@v.Identificacion (@v.Finca)</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="Input_TipoEvento" class="block font-bold text-slate-600 uppercase mb-1">Tipo de Evento</label>
+                        <select asp-for="Input.TipoEvento" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            <option value="Inseminación">Inseminación Artificial</option>
+                            <option value="Monta">Monta Natural</option>
+                            <option value="Preñez">Preñez Confirmada (Palpación)</option>
+                            <option value="Celo">Celo Detectado</option>
+                            <option value="Parto">Parto Registrado</option>
+                            <option value="Aborto">Aborto</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="Input_FechaEvento" class="block font-bold text-slate-600 uppercase mb-1">Fecha del Evento</label>
+                        <input type="date" asp-for="Input.FechaEvento" max="@ZootecniaHelper.HoyNicaragua().ToString("yyyy-MM-dd")" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                </div>
+
+                <div>
+                    <label for="Input_ToroId" class="block font-bold text-slate-600 uppercase mb-1">Semental / Toro (Opcional)</label>
+                    <select asp-for="Input.ToroId" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                        <option value="">Ninguno / Inseminación / Pajilla</option>
+                        @foreach (var t in Model.TorosDisponibles)
+                        {
+                            <option value="@t.Id">@t.Identificacion (@t.Finca)</option>
+                        }
+                    </select>
+                </div>
+
+                <div>
+                    <label for="Input_Observaciones" class="block font-bold text-slate-600 uppercase mb-1">Observaciones Clínicas</label>
+                    <textarea asp-for="Input.Observaciones" rows="2" placeholder="Detalles de pajilla, inseminador o condición corporal..." class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('event-modal')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="btn-exec-primary">
+                        Guardar Evento
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Editar Evento Reproductivo -->
+    <div id="edit-event-modal" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="edit-event-modal-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+                <h3 id="edit-event-modal-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">edit_calendar</span>
+                    Editar Evento · <span id="edit-event-vaca" class="text-emerald-700"></span>
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('edit-event-modal')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-xl">close</span>
+                </button>
+            </div>
+            <form method="post" asp-page-handler="EditEvent" class="space-y-4 text-xs">
+                <input type="hidden" id="ee-id" name="id" />
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="ee-tipo" class="block font-bold text-slate-600 uppercase mb-1">Tipo de Evento</label>
+                        <select id="ee-tipo" name="tipoEvento" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                            <option value="Inseminación">Inseminación Artificial</option>
+                            <option value="Monta">Monta Natural</option>
+                            <option value="Preñez">Preñez Confirmada (Palpación)</option>
+                            <option value="Celo">Celo Detectado</option>
+                            <option value="Parto">Parto Registrado</option>
+                            <option value="Aborto">Aborto</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="ee-fecha" class="block font-bold text-slate-600 uppercase mb-1">Fecha del Evento</label>
+                        <input id="ee-fecha" name="fechaEvento" type="date" required max="@ZootecniaHelper.HoyNicaragua().ToString("yyyy-MM-dd")" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                </div>
+                <div>
+                    <label for="ee-toro" class="block font-bold text-slate-600 uppercase mb-1">Semental / Toro (Opcional)</label>
+                    <select id="ee-toro" name="toroId" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                        <option value="">Ninguno / Inseminación / Pajilla</option>
+                        @foreach (var t in Model.TorosDisponibles)
+                        {
+                            <option value="@t.Id">@t.Identificacion (@t.Finca)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="ee-obs" class="block font-bold text-slate-600 uppercase mb-1">Observaciones Clínicas</label>
+                    <textarea id="ee-obs" name="observaciones" rows="2" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none"></textarea>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('edit-event-modal')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold rounded-xl transition shadow-sm">Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+    <script src="~/js/charts-theme.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            const GC = window.GanaderiaCharts;
+            const P = GC ? GC.PALETTE : { blue: '#294e70', green: '#3c7359', amber: '#996b2b', crimson: '#9e414d', teal: '#3d6974' };
+
+            const monthLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.PartosProyectadosMesLabels));
+            const monthKeys = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.PartosProyectadosMesKeys));
+            const monthCounts = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.PartosProyectadosMesCounts));
+            const estadoLabels = ['Próxima a Parto', 'En Secado', 'En Gestación', 'Histórico'];
+            const estadoCounts = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.EstadosReproCounts));
+            const tipoLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.TiposEventoLabels));
+            const tipoCounts = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.TiposEventoCounts));
+
+            let selectedEstado = '';
+            let selectedTipo = '';
+            let selectedMonth = '';
+            let donutMode = 'estado';
+
+            window.openEditEventModal = function (btn) {
+                document.getElementById('ee-id').value = btn.getAttribute('data-id') || '';
+                document.getElementById('edit-event-vaca').textContent = btn.getAttribute('data-vaca') || '';
+                document.getElementById('ee-tipo').value = btn.getAttribute('data-tipo') || 'Inseminación';
+                document.getElementById('ee-fecha').value = btn.getAttribute('data-fecha') || '';
+                document.getElementById('ee-toro').value = btn.getAttribute('data-toro-id') || '';
+                document.getElementById('ee-obs').value = btn.getAttribute('data-obs') || '';
+                openModal('edit-event-modal');
+            };
+
+            window.filterReproTable = function () {
+                const filter = (document.getElementById('repro-search')?.value || '').toLowerCase().trim();
+                const rows = document.querySelectorAll('#repro-table tbody tr.repro-data-row');
+                const emptyRow = document.getElementById('repro-empty-search');
+                let visible = 0;
+
+                rows.forEach(row => {
+                    const textMatch = !filter || row.innerText.toLowerCase().includes(filter);
+                    const estadoMatch = !selectedEstado || row.getAttribute('data-estado') === selectedEstado;
+                    const tipoMatch = !selectedTipo || row.getAttribute('data-tipo') === selectedTipo;
+                    const monthMatch = !selectedMonth || row.getAttribute('data-parto-ym') === selectedMonth;
+                    const show = textMatch && estadoMatch && tipoMatch && monthMatch;
+                    row.style.display = show ? '' : 'none';
+                    if (show) visible++;
+                });
+
+                if (emptyRow) {
+                    emptyRow.classList.toggle('hidden', visible > 0 || rows.length === 0);
+                }
+            };
+
+            window.setReproEstadoFilter = function (estado) {
+                selectedEstado = selectedEstado === estado && estado !== '' ? '' : estado;
+                selectedTipo = '';
+                document.querySelectorAll('[data-repro-chip]').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.reproChip === selectedEstado);
+                });
+                filterReproTable();
+            };
+
+            window.setReproMonthFilter = function (ym, label) {
+                selectedMonth = selectedMonth === ym ? '' : ym;
+                const clearBtn = document.getElementById('repro-clear-month-btn');
+                const lblEl = document.getElementById('repro-month-label');
+                if (clearBtn && lblEl) {
+                    clearBtn.classList.toggle('hidden', !selectedMonth);
+                    lblEl.textContent = label || selectedMonth;
+                }
+                renderReproCharts();
+                filterReproTable();
+            };
+
+            window.setReproDonutMode = function (mode) {
+                donutMode = mode;
+                selectedEstado = '';
+                selectedTipo = '';
+                document.querySelectorAll('[data-repro-chip]').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.reproChip === '');
+                });
+                document.querySelectorAll('[data-repro-donut]').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.reproDonut === mode);
+                });
+                renderReproCharts();
+                filterReproTable();
+            };
+
+            function renderReproCharts() {
+                if (typeof Chart === 'undefined' || !GC) return;
+
+                GC.render('reproCalvingChart', {
+                    type: 'bar',
+                    data: {
+                        labels: monthLabels,
+                        datasets: [{
+                            label: 'Partos Proyectados',
+                            data: monthCounts,
+                            backgroundColor: monthKeys.map(k =>
+                                !selectedMonth || selectedMonth === k ? 'rgba(60, 115, 89, 0.85)' : 'rgba(148, 163, 184, 0.35)'
+                            ),
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        onClick: (_, elements) => {
+                            if (elements && elements.length > 0) {
+                                const idx = elements[0].index;
+                                setReproMonthFilter(monthKeys[idx], monthLabels[idx]);
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            emptyText: 'Sin partos proyectados en los próximos 9 meses'
+                        },
+                        scales: {
+                            y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 }, grid: { color: '#f1f5f9' } },
+                            x: { grid: { display: false } }
+                        }
+                    }
+                });
+
+                const isEstado = donutMode === 'estado';
+                const dLabels = isEstado ? estadoLabels : tipoLabels;
+                const dCounts = isEstado ? estadoCounts : tipoCounts;
+                const dColors = isEstado ? [P.crimson, P.amber, P.green, P.slate] : GC.SERIES_COLORS;
+
+                GC.render('reproStatusChart', {
+                    type: 'doughnut',
+                    data: {
+                        labels: dLabels,
+                        datasets: [{
+                            data: dCounts,
+                            backgroundColor: dColors,
+                            borderColor: '#ffffff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '60%',
+                        onClick: (_, elements) => {
+                            if (elements && elements.length > 0) {
+                                const lbl = dLabels[elements[0].index];
+                                if (isEstado) {
+                                    setReproEstadoFilter(lbl);
+                                } else {
+                                    selectedTipo = selectedTipo === lbl ? '' : lbl;
+                                    filterReproTable();
+                                }
+                            }
+                        },
+                        plugins: {
+                            emptyText: 'Sin eventos reproductivos registrados'
+                        }
+                    }
+                });
+            }
+
+            renderReproCharts();
+
+            @if (!string.IsNullOrEmpty(Model.ReopenModalId))
+            {
+                <text>
+                document.addEventListener('DOMContentLoaded', function () {
+                    openModal(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ReopenModalId)));
+                });
+                </text>
+            }
+        })();
+    </script>
+}

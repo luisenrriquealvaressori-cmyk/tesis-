@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -7,12 +8,17 @@ import 'package:provider/provider.dart';
 import '../data/local_database.dart';
 import '../providers/auth_provider.dart';
 import '../utils/id_generator.dart';
+import '../utils/zootecnia_helper.dart';
+import '../widgets/animal_ficha_sheet.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/notification_service.dart';
 import '../services/draft_storage_service.dart';
+import '../theme/ios_theme.dart';
+import 'qr_scanner_screen.dart';
 
 class AnimalRegistrationScreen extends StatefulWidget {
-  const AnimalRegistrationScreen({super.key});
+  final Map<String, dynamic>? initialAnimal;
+  const AnimalRegistrationScreen({super.key, this.initialAnimal});
 
   @override
   State<AnimalRegistrationScreen> createState() =>
@@ -25,7 +31,11 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
 
   // Catálogos desde SQLite
   List<Map<String, dynamic>> _razas = [];
+  List<Map<String, dynamic>> _hembras = [];
+  List<Map<String, dynamic>> _machos = [];
   Map<String, dynamic>? _selectedRaza;
+  Map<String, dynamic>? _selectedMadre;
+  Map<String, dynamic>? _selectedPadre;
 
   // Sexo: 1=Hembra, 2=Macho (igual que la BD PostgreSQL / C# SexoAnimal)
   int _sexo = 1; // Hembra por defecto (producción láctea)
@@ -33,27 +43,90 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
   DateTime? _fechaNacimiento;
   bool _isSaving = false;
   bool _isLoadingCatalogs = true;
+  bool _draftClosed = false;
   int _currentStep = 0;
+
+  bool get _isEditMode => widget.initialAnimal != null;
 
   @override
   void initState() {
     super.initState();
+    _identificacionController.addListener(_scheduleDraft);
     _loadCatalogs();
   }
 
   @override
   void dispose() {
+    if (!_isEditMode && !_draftClosed) {
+      DraftStorageService.instance.cancelScheduled('animal_registration');
+      final snapshot = _buildDraftData();
+      if (snapshot != null) {
+        DraftStorageService.instance.saveDraft('animal_registration', snapshot);
+      }
+    }
     _identificacionController.dispose();
     super.dispose();
   }
 
   Future<void> _loadCatalogs() async {
     final razas = await LocalDatabase.instance.getRazas();
+    final finca = await LocalDatabase.instance.getFinca();
+    List<Map<String, dynamic>> animales = [];
+    if (finca != null) {
+      animales =
+          await LocalDatabase.instance.getAnimalesByFinca(finca['id'] as String);
+    }
+    final editingId = widget.initialAnimal?['id'] as String?;
+    final otros = animales.where((a) => a['id'] != editingId).toList();
+    final hembras = otros.where((a) => (a['sexo'] as int? ?? 1) == 1).toList();
+    final machos = otros.where((a) => (a['sexo'] as int? ?? 1) == 2).toList();
+
+    Map<String, dynamic>? initRaza;
+    Map<String, dynamic>? initMadre;
+    Map<String, dynamic>? initPadre;
+    if (_isEditMode) {
+      final initial = widget.initialAnimal!;
+      _identificacionController.text =
+          (initial['identificacion'] as String? ?? '').trim();
+      _sexo = initial['sexo'] as int? ?? 1;
+      _fechaNacimiento =
+          DateTime.tryParse(initial['fecha_nacimiento'] as String? ?? '');
+      final razaId = initial['raza_id'];
+      if (razaId != null && razas.isNotEmpty) {
+        final match =
+            razas.firstWhere((r) => r['id'] == razaId, orElse: () => {});
+        if (match.isNotEmpty) initRaza = match;
+      }
+      final madreId = initial['madre_id'];
+      if (madreId != null && hembras.isNotEmpty) {
+        final match =
+            hembras.firstWhere((a) => a['id'] == madreId, orElse: () => {});
+        if (match.isNotEmpty) initMadre = match;
+      }
+      final padreId = initial['padre_id'];
+      if (padreId != null && machos.isNotEmpty) {
+        final match =
+            machos.firstWhere((a) => a['id'] == padreId, orElse: () => {});
+        if (match.isNotEmpty) initPadre = match;
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
       _razas = razas;
+      _hembras = hembras;
+      _machos = machos;
+      if (_isEditMode) {
+        _selectedRaza = initRaza;
+        _selectedMadre = initMadre;
+        _selectedPadre = initPadre;
+      }
       _isLoadingCatalogs = false;
     });
-    await _loadDraft();
+
+    if (!_isEditMode) {
+      await _loadDraft();
+    }
   }
 
   Future<void> _loadDraft() async {
@@ -70,10 +143,15 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
           if (match.isNotEmpty) _selectedRaza = match;
         }
       });
+      DraftStorageService.instance.cancelScheduled('animal_registration');
       if (mounted) {
+        final savedAt = DateTime.tryParse(draft['saved_at']?.toString() ?? '');
+        final horaStr = savedAt != null
+            ? '${savedAt.hour.toString().padLeft(2, '0')}:${savedAt.minute.toString().padLeft(2, '0')}'
+            : 'reciente';
         AppNotificationService.info(
           context,
-          'Borrador restaurado',
+          'Borrador restaurado ($horaStr)',
           subtitle: 'Se han cargado los datos previamente ingresados.',
         );
       }
@@ -88,6 +166,7 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
     if (animales.isEmpty) {
       _identificacionController.text = '1001';
       setState(() {});
+      _scheduleDraft();
       return;
     }
 
@@ -113,37 +192,44 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
       _identificacionController.text = siguiente;
       HapticFeedback.selectionClick();
       setState(() {});
+      _scheduleDraft();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.bolt, color: Colors.amberAccent, size: 20),
-                const SizedBox(width: 8),
-                Expanded(child: Text('Siguiente arete sugerido: $siguiente')),
-              ],
-            ),
-            backgroundColor: const Color(0xFF16A34A),
-          ),
+        AppNotificationService.info(
+          context,
+          'Siguiente arete sugerido: $siguiente',
         );
       }
     } else {
       _identificacionController.text = '1001';
       setState(() {});
+      _scheduleDraft();
     }
   }
 
-  Future<void> _saveCurrentDraft() async {
-    if (_identificacionController.text.isEmpty && _selectedRaza == null && _fechaNacimiento == null) return;
-    await DraftStorageService.instance.saveDraft('animal_registration', {
+  Map<String, dynamic>? _buildDraftData() {
+    if (!_isFormDirty()) return null;
+    return {
       'identificacion': _identificacionController.text,
       'sexo': _sexo,
       'raza_id': _selectedRaza?['id'],
       'fecha_nacimiento': _fechaNacimiento?.toIso8601String(),
-    });
+      'saved_at': DateTime.now().toIso8601String(),
+    };
+  }
+
+  void _scheduleDraft() {
+    if (_isEditMode || _draftClosed) return;
+    DraftStorageService.instance.scheduleSave('animal_registration', _buildDraftData);
+  }
+
+  Future<void> _saveCurrentDraft() async {
+    final data = _buildDraftData();
+    if (data == null) return;
+    await DraftStorageService.instance.saveDraft('animal_registration', data);
   }
 
   bool _isFormDirty() {
+    if (_isEditMode) return false;
     return _identificacionController.text.isNotEmpty || _selectedRaza != null || _fechaNacimiento != null;
   }
 
@@ -176,9 +262,13 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
     );
 
     if (result == 'discard') {
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('animal_registration');
       await DraftStorageService.instance.clearDraft('animal_registration');
       return true;
     } else if (result == 'save') {
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('animal_registration');
       return true;
     }
     return false;
@@ -199,7 +289,10 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
       errorFormatText: 'Usa el formato dd/mm/aaaa (ej: 20/05/2022)',
       errorInvalidText: 'Fecha fuera del rango permitido (2000 - hoy)',
     );
-    if (date != null) setState(() => _fechaNacimiento = date);
+    if (date != null) {
+      setState(() => _fechaNacimiento = date);
+      _scheduleDraft();
+    }
   }
 
   Future<void> _ingresarFechaManual() async {
@@ -263,6 +356,7 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                         parsed.day == d &&
                         !parsed.isAfter(DateTime.now())) {
                       setState(() => _fechaNacimiento = parsed);
+                      _scheduleDraft();
                       Navigator.of(ctx).pop();
                       return;
                     }
@@ -328,8 +422,13 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
       }
 
       final tag = _identificacionController.text.trim().toUpperCase();
-      final animalesExistentes = await LocalDatabase.instance.getAnimalesByFinca(finca['id'] as String);
-      final existe = animalesExistentes.any((a) => (a['identificacion'] as String).toUpperCase() == tag);
+      final fincaId = _isEditMode
+          ? (widget.initialAnimal!['finca_id'] as String? ?? finca['id'] as String)
+          : finca['id'] as String;
+      final animalesExistentes = await LocalDatabase.instance.getAnimalesByFinca(fincaId);
+      final existe = animalesExistentes.any((a) =>
+          a['id'] != widget.initialAnimal?['id'] &&
+          (a['identificacion'] as String).toUpperCase() == tag);
       if (existe) {
         if (mounted) {
           AppNotificationService.warning(context,
@@ -341,31 +440,43 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
         return;
       }
 
-      // ID determinístico: mismo usuario + misma identificación = mismo UUID
-      final animalId = IdGenerator.forAnimal(
-        usuarioId,
-        tag,
-      );
+      // ID determinístico en alta nueva; en edición se conserva el existente
+      final animalId = _isEditMode
+          ? widget.initialAnimal!['id'] as String
+          : IdGenerator.forAnimal(usuarioId, tag);
       await LocalDatabase.instance.insertAnimal({
         'id': animalId,
-        'finca_id': finca['id'],
+        'finca_id': fincaId,
         'raza_id': _selectedRaza!['id'],
         'identificacion': tag,
         'sexo': _sexo,
         'fecha_nacimiento': _fechaNacimiento!.toIso8601String(),
-        'created_at': DateTime.now().toIso8601String(),
+        'estado': _isEditMode ? (widget.initialAnimal!['estado'] ?? 1) : 1,
+        'madre_id': _selectedMadre?['id'],
+        'padre_id': _selectedPadre?['id'],
+        'created_at': _isEditMode
+            ? (widget.initialAnimal!['created_at'] ?? DateTime.now().toIso8601String())
+            : DateTime.now().toIso8601String(),
         'is_deleted': 0,
         'is_synced': 0,
       });
 
-      await DraftStorageService.instance.clearDraft('animal_registration');
+      if (!_isEditMode) {
+        _draftClosed = true;
+        DraftStorageService.instance.cancelScheduled('animal_registration');
+        await DraftStorageService.instance.clearDraft('animal_registration');
+      }
 
       if (mounted) {
         AppNotificationService.success(context,
-          'Animal registrado exitosamente',
-          subtitle: '${_identificacionController.text.trim().toUpperCase()} guardado en tu hato',
+          _isEditMode ? 'Animal actualizado exitosamente' : 'Animal registrado exitosamente',
+          subtitle: '$tag guardado en tu hato',
         );
-        context.pop();
+        if (context.canPop()) {
+          context.pop(true);
+        } else {
+          context.go('/ganado');
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -387,7 +498,11 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
         if (didPop) return;
         final shouldLeave = await _confirmDiscardOrSaveDraft();
         if (shouldLeave && context.mounted) {
-          Navigator.of(context).pop();
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/ganado');
+          }
         }
       },
       child: Scaffold(
@@ -397,12 +512,16 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
             onPressed: () async {
               final shouldLeave = await _confirmDiscardOrSaveDraft();
               if (shouldLeave && context.mounted) {
-                context.pop();
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('/ganado');
+                }
               }
             },
           ),
-          title: const Text('Registrar Animal',
-              style: TextStyle(fontWeight: FontWeight.bold)),
+          title: Text(_isEditMode ? 'Editar Animal' : 'Registrar Animal',
+              style: const TextStyle(fontWeight: FontWeight.bold)),
         ),
       body: _isLoadingCatalogs
           ? const Center(child: CircularProgressIndicator())
@@ -463,8 +582,10 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                 onStepCancel: () {
                   if (_currentStep > 0) {
                     setState(() => _currentStep--);
-                  } else {
+                  } else if (context.canPop()) {
                     context.pop();
+                  } else {
+                    context.go('/ganado');
                   }
                 },
                 steps: [
@@ -478,23 +599,24 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            _buildLabel('Identificación / Arete *'),
+                            Flexible(child: _buildLabel('Identificación / Arete *')),
+                            const SizedBox(width: 8),
                             InkWell(
                               onTap: _sugerirSiguienteArete,
                               borderRadius: BorderRadius.circular(8),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFE0F2FE),
+                                  color: const Color(0xFFEEF4F9),
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.3)),
+                                  border: Border.all(color: IosTheme.systemBlue.withValues(alpha: 0.3)),
                                 ),
                                 child: const Row(
                                   children: [
-                                    Icon(Icons.bolt, size: 13, color: Color(0xFF0284C7)),
+                                    Icon(Icons.bolt, size: 13, color: IosTheme.systemBlue),
                                     SizedBox(width: 3),
                                     Text('Sugerir siguiente',
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0284C7))),
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: IosTheme.systemBlue)),
                                   ],
                                 ),
                               ),
@@ -515,14 +637,19 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                           popupProps: PopupProps.menu(showSearchBox: true),
                           items: _razas,
                           itemAsString: (r) {
-                            final proposito = r['proposito'] as int;
-                            final label = proposito == 1 ? 'Leche' : proposito == 2 ? 'Carne' : 'Doble';
-                            return '${r['nombre']} — $label';
+                            final label = ZootecniaHelper.propositoLabel(
+                              r['proposito'],
+                              short: true,
+                            );
+                            return '${r['nombre']} — ${label.isNotEmpty ? label : 'Doble'}';
                           },
                           dropdownDecoratorProps: const DropDownDecoratorProps(
                             dropdownSearchDecoration: InputDecoration(hintText: 'Seleccione raza...', prefixIcon: Icon(Icons.category)),
                           ),
-                          onChanged: (v) => setState(() => _selectedRaza = v),
+                          onChanged: (v) {
+                            setState(() => _selectedRaza = v);
+                            _scheduleDraft();
+                          },
                           selectedItem: _selectedRaza,
                         ),
                         const SizedBox(height: 16),
@@ -532,7 +659,10 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                           children: [
                             Expanded(
                               child: InkWell(
-                                onTap: () => setState(() => _sexo = 1),
+                                onTap: () {
+                                  setState(() => _sexo = 1);
+                                  _scheduleDraft();
+                                },
                                 child: _buildSexoButton(
                                   icon: Icons.female,
                                   label: 'Hembra',
@@ -544,7 +674,10 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                             ),
                             Expanded(
                               child: InkWell(
-                                onTap: () => setState(() => _sexo = 2),
+                                onTap: () {
+                                  setState(() => _sexo = 2);
+                                  _scheduleDraft();
+                                },
                                 child: _buildSexoButton(
                                   icon: Icons.male,
                                   label: 'Macho',
@@ -560,23 +693,24 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            _buildLabel('Fecha de Nacimiento *'),
+                            Flexible(child: _buildLabel('Fecha de Nacimiento *')),
+                            const SizedBox(width: 8),
                             InkWell(
                               onTap: _ingresarFechaManual,
                               borderRadius: BorderRadius.circular(8),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFDCFCE7),
+                                  color: const Color(0xFFEFF6F2),
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: const Color(0xFF16A34A).withValues(alpha: 0.3)),
+                                  border: Border.all(color: IosTheme.primaryEmerald.withValues(alpha: 0.3)),
                                 ),
                                 child: const Row(
                                   children: [
-                                    Icon(Icons.keyboard_alt_outlined, size: 13, color: Color(0xFF15803D)),
+                                    Icon(Icons.keyboard_alt_outlined, size: 13, color: IosTheme.primaryEmerald),
                                     SizedBox(width: 4),
                                     Text('Escribir dd/mm/aaaa',
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF15803D))),
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: IosTheme.primaryEmerald)),
                                   ],
                                 ),
                               ),
@@ -598,6 +732,40 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 16),
+                        _buildLabel('Madre (opcional)'),
+                        const SizedBox(height: 8),
+                        DropdownSearch<Map<String, dynamic>>(
+                          popupProps: const PopupProps.menu(showSearchBox: true),
+                          clearButtonProps: const ClearButtonProps(isVisible: true),
+                          items: _hembras,
+                          itemAsString: (a) => 'Arete #${a['identificacion']}',
+                          dropdownDecoratorProps: const DropDownDecoratorProps(
+                            dropdownSearchDecoration: InputDecoration(
+                              hintText: 'Seleccionar madre...',
+                              prefixIcon: Icon(Icons.female),
+                            ),
+                          ),
+                          onChanged: (v) => setState(() => _selectedMadre = v),
+                          selectedItem: _selectedMadre,
+                        ),
+                        const SizedBox(height: 16),
+                        _buildLabel('Padre / Semental (opcional)'),
+                        const SizedBox(height: 8),
+                        DropdownSearch<Map<String, dynamic>>(
+                          popupProps: const PopupProps.menu(showSearchBox: true),
+                          clearButtonProps: const ClearButtonProps(isVisible: true),
+                          items: _machos,
+                          itemAsString: (a) => 'Arete #${a['identificacion']}',
+                          dropdownDecoratorProps: const DropDownDecoratorProps(
+                            dropdownSearchDecoration: InputDecoration(
+                              hintText: 'Seleccionar padre...',
+                              prefixIcon: Icon(Icons.male),
+                            ),
+                          ),
+                          onChanged: (v) => setState(() => _selectedPadre = v),
+                          selectedItem: _selectedPadre,
+                        ),
                       ],
                     ),
                   ),
@@ -613,17 +781,17 @@ class _AnimalRegistrationScreenState extends State<AnimalRegistrationScreen> {
                               final meses = (dias / 30.44).floor();
                               final anios = (meses / 12).toStringAsFixed(1);
                               String categoria = 'Ternero/a';
-                              double ugm = 0.4;
                               if (meses >= 24) {
                                 categoria = _sexo == 2 ? 'Toro Reproductor' : 'Vaca Adulta';
-                                ugm = _sexo == 2 ? 1.2 : 1.0;
                               } else if (meses >= 12) {
                                 categoria = _sexo == 2 ? 'Novillo' : 'Vaquilla';
-                                ugm = 0.7;
                               } else if (meses >= 6) {
                                 categoria = 'Destaque';
-                                ugm = 0.4;
                               }
+                              final ugm = ZootecniaHelper.calcularUgm(
+                                fechaNacimiento: _fechaNacimiento,
+                                sexo: _sexo,
+                              );
                               return Container(
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
@@ -756,15 +924,20 @@ class _GanadoScreenState extends State<GanadoScreen> {
   String _filtroLote = 'todos'; // todos, ordeno, gestantes, retiro, secas, crias, toros
   String _searchQuery = '';
   final _searchController = TextEditingController();
+  StreamSubscription<void>? _dbChangesSub;
 
   @override
   void initState() {
     super.initState();
+    _dbChangesSub = LocalDatabase.instance.onDataChanged.listen((_) {
+      if (mounted) _loadAnimales();
+    });
     _loadAnimales();
   }
 
   @override
   void dispose() {
+    _dbChangesSub?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -776,52 +949,39 @@ class _GanadoScreenState extends State<GanadoScreen> {
       _fincaId = finca['id'] as String;
       final todos = await LocalDatabase.instance.getAnimalesConRaza(_fincaId!);
       
-      // 1. Cargar retiros sanitarios activos
+      // 1. Cargar retiros sanitarios activos (reutilizando regla zootécnica unificada)
       final retiros = await LocalDatabase.instance.getAnimalesEnRetiroLeche(_fincaId!);
       final Map<String, Map<String, dynamic>> retiroMap = {};
-      final ahora = DateTime.now();
       for (final r in retiros) {
         final id = r['animal_id'] as String? ?? '';
-        final diasRetiro = r['dias_retiro_leche'] as int? ?? 0;
-        final fechaDet = DateTime.tryParse(r['fecha_deteccion'] as String? ?? '') ?? ahora;
-        final finRetiro = fechaDet.add(Duration(days: diasRetiro));
-        final diasRestantes = finRetiro.difference(ahora).inDays + 1;
-        if (diasRestantes > 0) {
-          retiroMap[id] = {
-            'dias_restantes': diasRestantes,
-            'medicamento': r['medicamento_nombre'] ?? 'Tratamiento',
-          };
+        if (id.isEmpty) continue;
+        final diasRestantes = (r['dias_restantes'] as num?)?.toInt() ?? 0;
+        if (diasRestantes <= 0) continue;
+        final finParsed = DateTime.tryParse(r['fecha_fin_retiro'] as String? ?? '');
+        final fechaFinLabel = finParsed != null
+            ? '${finParsed.day.toString().padLeft(2, '0')}/${finParsed.month.toString().padLeft(2, '0')}/${finParsed.year}'
+            : (r['fecha_fin_retiro'] as String? ?? '');
+        retiroMap[id] = {
+          'dias_restantes': diasRestantes,
+          'medicamento': r['medicamento_nombre'] ?? 'Tratamiento',
+          'fecha_fin': fechaFinLabel,
+        };
+      }
+
+      // 2. Cargar gestantes activas (solo si su último evento reproductivo sigue en gestación)
+      final estadoRepro = await LocalDatabase.instance.getEstadoReproductivoFinca(_fincaId!);
+      final Map<String, String> gestacionMap = {};
+      for (final entry in estadoRepro.entries) {
+        if (entry.value['en_gestacion'] == true) {
+          gestacionMap[entry.key] = (entry.value['fecha_servicio_base'] as String?) ?? '';
         }
       }
 
-      // 2. Cargar gestantes
-      final db = await LocalDatabase.instance.database;
-      final gestantesRows = await db.rawQuery('''
-        SELECT animal_id, MAX(fecha_evento) as fecha_evento
-        FROM registros_reproductivos
-        WHERE tipo_evento IN ('Preñez', 'Inseminación', 'Monta')
-        GROUP BY animal_id
-      ''');
-      final Map<String, String> gestacionMap = {};
-      for (final g in gestantesRows) {
-        final aId = g['animal_id'] as String? ?? '';
-        final f = g['fecha_evento'] as String? ?? '';
-        if (aId.isNotEmpty) gestacionMap[aId] = f;
-      }
-
-      // 3. Cargar promedio de leche de últimos 7 días
-      final prodRows = await db.rawQuery('''
-        SELECT animal_id, AVG(volumen_litros) as prom_litros
-        FROM produccion_leche
-        WHERE is_deleted = 0
-        GROUP BY animal_id
-      ''');
-      final Map<String, double> prodMap = {};
-      for (final p in prodRows) {
-        final aId = p['animal_id'] as String? ?? '';
-        final prom = (p['prom_litros'] as num?)?.toDouble() ?? 0.0;
-        if (aId.isNotEmpty) prodMap[aId] = prom;
-      }
+      // 3. Cargar promedio diario real de leche (AM + PM sumados por día, últimos 14 días)
+      final prodMap = await LocalDatabase.instance.getPromedioLecheDiarioPorFinca(
+        _fincaId!,
+        dias: 14,
+      );
 
       // 4. Cargar últimos pesajes de la finca
       final pesajesMap = await LocalDatabase.instance.getUltimosPesajesFinca(_fincaId!);
@@ -914,14 +1074,8 @@ class _GanadoScreenState extends State<GanadoScreen> {
   }
 
   String _propositoLabel(int proposito) {
-    switch (proposito) {
-      case 1:
-        return 'Leche';
-      case 2:
-        return 'Carne';
-      default:
-        return 'Doble Propósito';
-    }
+    final lbl = ZootecniaHelper.propositoLabel(proposito);
+    return lbl.isNotEmpty ? lbl : 'Doble Propósito';
   }
 
   IconData _propositoIcon(int proposito) {
@@ -929,20 +1083,9 @@ class _GanadoScreenState extends State<GanadoScreen> {
       case 1:
         return CupertinoIcons.drop;
       case 2:
-        return Icons.restaurant;
+        return Icons.monitor_weight_outlined;
       default:
         return Icons.balance;
-    }
-  }
-
-  Color _propositoColor(int proposito) {
-    switch (proposito) {
-      case 1:
-        return const Color(0xFFEFF6FF);
-      case 2:
-        return const Color(0xFFFEF2F2);
-      default:
-        return const Color(0xFFFFFBEB);
     }
   }
 
@@ -960,7 +1103,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
       appBar: AppBar(
         title: const Text('Mi Hato Ganadero', style: TextStyle(fontWeight: FontWeight.w900)),
         backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF16A34A),
+        foregroundColor: IosTheme.primaryEmerald,
         elevation: 0,
         actions: [
           IconButton(
@@ -971,14 +1114,16 @@ class _GanadoScreenState extends State<GanadoScreen> {
               if (!context.mounted) return;
               if (result != null && result is String) {
                 final animal = _animales.firstWhere(
-                  (a) => a['id'] == result || a['identificacion'] == result,
+                  (a) => QRScannerScreen.matchesAnimal(a, result),
                   orElse: () => <String, dynamic>{},
                 );
                 if (animal.isNotEmpty) {
                   _mostrarHistorial(animal);
                 } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Animal no encontrado en el dispositivo')),
+                  AppNotificationService.warning(
+                    context,
+                    'Animal no encontrado en el dispositivo',
+                    subtitle: 'Verifica el arete o sincroniza tu hato.',
                   );
                 }
               }
@@ -996,7 +1141,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF16A34A)))
+          ? const Center(child: CircularProgressIndicator(color: IosTheme.primaryEmerald))
           : Column(
               children: [
                 // ── Buscador + KPIs Compactos ──────────────────────
@@ -1043,19 +1188,22 @@ class _GanadoScreenState extends State<GanadoScreen> {
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: [
-                            _buildStatItem('Total', '${_animales.length}', const Color(0xFF16A34A)),
-                            Container(width: 1, height: 20, color: const Color(0xFFE2E8F0)),
-                            _buildStatItem('Hembras', '$totalHembras', const Color(0xFFDB2777), icon: Icons.female),
-                            Container(width: 1, height: 20, color: const Color(0xFFE2E8F0)),
-                            _buildStatItem('Machos', '$totalMachos', const Color(0xFF2563EB), icon: Icons.male),
-                            if (totalRetiro > 0) ...[
-                              Container(width: 1, height: 20, color: const Color(0xFFE2E8F0)),
-                              _buildStatItem('Retiro', '$totalRetiro', const Color(0xFFDC2626), icon: CupertinoIcons.exclamationmark_shield_fill),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildStatItem('Total', '${_animales.length}', IosTheme.primaryEmerald),
+                              Container(margin: const EdgeInsets.symmetric(horizontal: 10), width: 1, height: 20, color: const Color(0xFFE2E8F0)),
+                              _buildStatItem('Hembras', '$totalHembras', const Color(0xFFDB2777), icon: Icons.female),
+                              Container(margin: const EdgeInsets.symmetric(horizontal: 10), width: 1, height: 20, color: const Color(0xFFE2E8F0)),
+                              _buildStatItem('Machos', '$totalMachos', const Color(0xFF2563EB), icon: Icons.male),
+                              if (totalRetiro > 0) ...[
+                                Container(margin: const EdgeInsets.symmetric(horizontal: 10), width: 1, height: 20, color: const Color(0xFFE2E8F0)),
+                                _buildStatItem('Retiro', '$totalRetiro', const Color(0xFFDC2626), icon: CupertinoIcons.exclamationmark_shield_fill),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ],
@@ -1099,9 +1247,9 @@ class _GanadoScreenState extends State<GanadoScreen> {
                               _buildLotePill('En Retiro ($totalRetiro)', 'retiro', icon: CupertinoIcons.exclamationmark_shield_fill, isAlert: true),
                             ],
                             const SizedBox(width: 6),
-                            _buildLotePill('Secas', 'secas', icon: Icons.grass),
+                            _buildLotePill('Secas', 'secas', icon: Icons.pause_circle_outline),
                             const SizedBox(width: 6),
-                            _buildLotePill('Terneros / Crías', 'crias', icon: Icons.pets),
+                            _buildLotePill('Terneros / Crías', 'crias', icon: Icons.trending_up_rounded),
                             if (_filtroSexo != 'hembras') ...[
                               const SizedBox(width: 6),
                               _buildLotePill('Sementales', 'toros', icon: Icons.shield_outlined),
@@ -1121,7 +1269,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
                       ? _buildEmptyState()
                       : RefreshIndicator(
                           onRefresh: _loadAnimales,
-                          color: const Color(0xFF16A34A),
+                          color: IosTheme.primaryEmerald,
                           child: ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
                             itemCount: filtrados.length,
@@ -1134,10 +1282,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
             ),
       bottomNavigationBar: BottomNavBar(
         currentIndex: 1,
-        onTap: (index) {
-          if (index == 0) context.go('/dashboard');
-          if (index == 2) context.go('/health_record');
-        },
+        onTap: (index) => BottomNavBar.handleTabTap(context, index, 1),
       ),
     );
   }
@@ -1175,7 +1320,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 7),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFF16A34A) : const Color(0xFFF1F5F9),
+            color: selected ? IosTheme.primaryEmerald : const Color(0xFFF1F5F9),
             borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
@@ -1185,12 +1330,16 @@ class _GanadoScreenState extends State<GanadoScreen> {
                 Icon(icon, size: 14, color: activeColor),
                 const SizedBox(width: 3),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.w600,
-                  color: activeColor,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+                    color: activeColor,
+                  ),
                 ),
               ),
             ],
@@ -1202,8 +1351,8 @@ class _GanadoScreenState extends State<GanadoScreen> {
 
   Widget _buildLotePill(String label, String valor, {IconData? icon, bool isAlert = false}) {
     final selected = _filtroLote == valor;
-    final activeColor = isAlert ? const Color(0xFFDC2626) : const Color(0xFF16A34A);
-    final activeBg = isAlert ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7);
+    final activeColor = isAlert ? const Color(0xFFDC2626) : IosTheme.primaryEmerald;
+    final activeBg = isAlert ? const Color(0xFFFEE2E2) : const Color(0xFFEFF6F2);
     final iconColor = selected ? activeColor : (isAlert ? const Color(0xFFDC2626) : Colors.grey.shade600);
 
     return GestureDetector(
@@ -1229,7 +1378,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: selected ? FontWeight.bold : FontWeight.w500,
                 color: selected ? activeColor : Colors.grey.shade700,
               ),
@@ -1310,68 +1459,86 @@ class _GanadoScreenState extends State<GanadoScreen> {
 
                     // Status Pill Dinámico
                     if (isRetiro) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEE2E2),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFF87171)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(CupertinoIcons.exclamationmark_shield_fill, size: 12, color: Color(0xFFDC2626)),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Retiro ($diasRetiro d)',
-                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFFDC2626)),
-                            ),
-                          ],
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEE2E2),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFF87171)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(CupertinoIcons.exclamationmark_shield_fill, size: 12, color: Color(0xFFDC2626)),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Retiro ($diasRetiro d)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFFDC2626)),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ] else if (isGestante) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF3E8FF),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFC084FC)),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(CupertinoIcons.heart_fill, size: 12, color: Color(0xFF9333EA)),
-                            SizedBox(width: 4),
-                            Text(
-                              'Preñada',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF9333EA)),
-                            ),
-                          ],
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3E8FF),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFC084FC)),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(CupertinoIcons.heart_fill, size: 12, color: Color(0xFF9333EA)),
+                              SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Preñada',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF9333EA)),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ] else if (promLitros > 0) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE0F2FE),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFF38BDF8)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(CupertinoIcons.drop_fill, size: 12, color: Color(0xFF0284C7)),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Ordeño · ${promLitros.toStringAsFixed(1)} L/d',
-                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF0284C7)),
-                            ),
-                          ],
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEEF4F9),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: IosTheme.systemBlue.withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(CupertinoIcons.drop_fill, size: 12, color: IosTheme.systemBlue),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Ordeño · ${promLitros.toStringAsFixed(1)} L/d',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: IosTheme.systemBlue),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
 
-                    const Spacer(),
+                    const SizedBox(width: 6),
 
                     if (!synced)
                       Container(
@@ -1383,7 +1550,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
                         child: const Text(
                           'Local',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 12,
                             color: Color(0xFFD97706),
                             fontWeight: FontWeight.bold,
                           ),
@@ -1406,7 +1573,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
                           width: 44,
                           height: 44,
                           decoration: BoxDecoration(
-                            color: esMacho ? const Color(0xFFEFF6FF) : const Color(0xFFFDF2F8),
+                            color: esMacho ? const Color(0xFFEEF4F9) : const Color(0xFFFDF2F8),
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: esMacho ? const Color(0xFFBFDBFE) : const Color(0xFFFBCFE8),
@@ -1450,11 +1617,11 @@ class _GanadoScreenState extends State<GanadoScreen> {
                                   const SizedBox(width: 3),
                                   Text(
                                     _propositoLabel(proposito),
-                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
                                   ),
                                 ],
                               ),
-                              Text('•', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                              Text('•', style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -1462,12 +1629,12 @@ class _GanadoScreenState extends State<GanadoScreen> {
                                   const SizedBox(width: 3),
                                   Text(
                                     _calcularEdad(animal['fecha_nacimiento'] as String),
-                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                                   ),
                                 ],
                               ),
                               if (ultimoPeso != null) ...[
-                                Text('•', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                                Text('•', style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                   decoration: BoxDecoration(
@@ -1483,7 +1650,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
                                       Text(
                                         '${ultimoPeso.toStringAsFixed(0)} kg',
                                         style: const TextStyle(
-                                          fontSize: 10.5,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.w800,
                                           color: Color(0xFFB45309),
                                         ),
@@ -1507,54 +1674,57 @@ class _GanadoScreenState extends State<GanadoScreen> {
                 const SizedBox(height: 8),
 
                 // Acciones Rápidas con 1 Toque Directo
-                Row(
-                  children: [
-                    _buildQuickActionButton(
-                      icon: Icons.scale_outlined,
-                      label: 'Pesar',
-                      color: const Color(0xFFD97706),
-                      bgColor: const Color(0xFFFEF3C7),
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        context.push('/weight_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
-                      },
-                    ),
-                    const SizedBox(width: 6),
-                    _buildQuickActionButton(
-                      icon: CupertinoIcons.bandage_fill,
-                      label: 'Salud',
-                      color: const Color(0xFFDC2626),
-                      bgColor: const Color(0xFFFEE2E2),
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        context.push('/health_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
-                      },
-                    ),
-                    if (!esMacho) ...[
-                      const SizedBox(width: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
                       _buildQuickActionButton(
-                        icon: CupertinoIcons.heart_fill,
-                        label: 'Reprod.',
-                        color: const Color(0xFF7C3AED),
-                        bgColor: const Color(0xFFF5F3FF),
+                        icon: Icons.scale_outlined,
+                        label: 'Pesar',
+                        color: const Color(0xFFD97706),
+                        bgColor: const Color(0xFFFEF3C7),
                         onTap: () {
                           HapticFeedback.lightImpact();
-                          context.push('/reproductive_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
+                          context.push('/weight_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _buildQuickActionButton(
+                        icon: CupertinoIcons.bandage_fill,
+                        label: 'Salud',
+                        color: const Color(0xFFDC2626),
+                        bgColor: const Color(0xFFFEE2E2),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          context.push('/health_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
+                        },
+                      ),
+                      if (!esMacho) ...[
+                        const SizedBox(width: 6),
+                        _buildQuickActionButton(
+                          icon: CupertinoIcons.heart_fill,
+                          label: 'Reprod.',
+                          color: const Color(0xFF7C3AED),
+                          bgColor: const Color(0xFFF5F3FF),
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            context.push('/reproductive_record', extra: {'animalId': animalId}).then((_) => _loadAnimales());
+                          },
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      _buildQuickActionButton(
+                        icon: CupertinoIcons.doc_text_search,
+                        label: 'Ficha',
+                        color: const Color(0xFF475569),
+                        bgColor: const Color(0xFFF1F5F9),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          _mostrarHistorial(animal);
                         },
                       ),
                     ],
-                    const Spacer(),
-                    _buildQuickActionButton(
-                      icon: CupertinoIcons.doc_text_search,
-                      label: 'Ficha',
-                      color: const Color(0xFF475569),
-                      bgColor: const Color(0xFFF1F5F9),
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        _mostrarHistorial(animal);
-                      },
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -1573,23 +1743,24 @@ class _GanadoScreenState extends State<GanadoScreen> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
         decoration: BoxDecoration(
           color: bgColor,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(color: color.withValues(alpha: 0.25), width: 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 12, color: color),
+            Icon(icon, size: 14, color: color),
             const SizedBox(width: 4),
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: color,
               ),
@@ -1601,403 +1772,10 @@ class _GanadoScreenState extends State<GanadoScreen> {
   }
 
   Future<void> _mostrarHistorial(Map<String, dynamic> animal) async {
-    final animalId = animal['id'] as String;
-    final historialSalud = await LocalDatabase.instance.getHistorialSaludAnimal(animalId);
-    final historialReproductivo = await LocalDatabase.instance.getRegistrosReproductivosByAnimal(animalId);
-    final historialPesajes = await LocalDatabase.instance.getPesajesByAnimal(animalId);
-
-    if (!mounted) return;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.7,
-        minChildSize: 0.4,
-        maxChildSize: 0.94,
-        builder: (_, controller) => Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            children: [
-              // Barra de arrastre
-              Container(
-                margin: const EdgeInsets.symmetric(vertical: 10),
-                width: 44,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-
-              // Encabezado del animal
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: Row(
-                  children: [
-                    Hero(
-                      tag: 'avatar_${animal['id']}',
-                      child: Material(
-                        color: Colors.transparent,
-                        child: Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            color: _propositoColor((animal['raza_proposito'] as int?) ?? 3),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-                          ),
-                          child: Center(
-                            child: Icon(
-                              ((animal['sexo'] as int) == 2) ? Icons.male : Icons.female,
-                              size: 28,
-                              color: ((animal['sexo'] as int) == 2) ? Colors.blue.shade700 : Colors.pink.shade600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Arete #${animal['identificacion']}',
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: Colors.black87),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${animal['raza_nombre'] ?? '—'}  ·  ${_calcularEdad(animal['fecha_nacimiento'] as String)}',
-                            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Acciones Rápidas para este animal específico
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          context.pop();
-                          context.push('/health_record', extra: {'animalId': animal['id']});
-                          _loadAnimales();
-                        },
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFFDC2626),
-                          side: BorderSide(color: Colors.red.shade200),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        icon: const Icon(CupertinoIcons.bandage_fill, size: 15),
-                        label: const Text('Salud', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          context.pop();
-                          context.push('/reproductive_record', extra: {'animalId': animal['id']});
-                          _loadAnimales();
-                        },
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.indigo.shade600,
-                          side: BorderSide(color: Colors.indigo.shade200),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        icon: const Icon(CupertinoIcons.heart_fill, size: 15),
-                        label: const Text('Reprod.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          context.pop();
-                          context.push('/weight_record', extra: {'animalId': animal['id']});
-                          _loadAnimales();
-                        },
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.amber.shade800,
-                          side: BorderSide(color: Colors.amber.shade300),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        icon: const Icon(Icons.scale, size: 15),
-                        label: const Text('Pesar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 8),
-              const Divider(height: 1),
-
-              // 3 Pestañas Zootécnicas
-              Expanded(
-                child: DefaultTabController(
-                  length: 3,
-                  child: Column(
-                    children: [
-                      TabBar(
-                        labelColor: const Color(0xFF16A34A),
-                        unselectedLabelColor: Colors.grey.shade600,
-                        indicatorColor: const Color(0xFF16A34A),
-                        indicatorWeight: 3,
-                        tabs: [
-                          Tab(text: 'Salud (${historialSalud.length})', icon: const Icon(CupertinoIcons.bandage_fill, size: 18)),
-                          Tab(text: 'Reprod (${historialReproductivo.length})', icon: const Icon(CupertinoIcons.heart_fill, size: 18)),
-                          Tab(text: 'Pesajes (${historialPesajes.length})', icon: const Icon(Icons.scale, size: 18)),
-                        ],
-                      ),
-                      Expanded(
-                        child: TabBarView(
-                          children: [
-                            // Tab 1: Salud
-                            historialSalud.isEmpty
-                                ? const Center(
-                                    child: Padding(
-                                      padding: EdgeInsets.all(32),
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Icon(CupertinoIcons.shield_fill, size: 52, color: Color(0xFF16A34A)),
-                                          SizedBox(height: 12),
-                                          Text('Sin diagnósticos médicos',
-                                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                          SizedBox(height: 6),
-                                          Text('Este animal no tiene eventos de salud o tratamientos registrados.',
-                                              textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
-                                        ],
-                                      ),
-                                    ),
-                                  )
-                                : ListView.separated(
-                                    controller: controller,
-                                    padding: const EdgeInsets.all(16),
-                                    itemCount: historialSalud.length,
-                                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                                    itemBuilder: (_, i) {
-                                      final h = historialSalud[i];
-                                      final obligatoria = (h['notificacion_obligatoria'] as int?) == 1;
-                                      final fecha = h['fecha_deteccion'] as String;
-                                      final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
-                                      return Container(
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: BoxDecoration(
-                                          color: obligatoria ? Colors.red.shade50 : Colors.grey.shade50,
-                                          borderRadius: BorderRadius.circular(12),
-                                          border: Border.all(
-                                            color: obligatoria ? Colors.red.shade200 : Colors.grey.shade200,
-                                          ),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Icon(CupertinoIcons.circle_fill,
-                                                    size: 10,
-                                                    color: obligatoria ? Colors.red : const Color(0xFF16A34A)),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    h['enfermedad_nombre'] as String,
-                                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                                  ),
-                                                ),
-                                                Text(fechaFmt, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                                              ],
-                                            ),
-                                            if (h['nombre_comercial'] != null) ...[
-                                              const SizedBox(height: 6),
-                                              Row(
-                                                children: [
-                                                  const Icon(CupertinoIcons.bandage_fill, size: 13, color: Colors.blueGrey),
-                                                  const SizedBox(width: 6),
-                                                  Flexible(
-                                                    child: Text(
-                                                      '${h['nombre_comercial']}'
-                                                      '${(h['dosis_aplicada'] as double? ?? 0) > 0 ? ' · ${h['dosis_aplicada']} ml' : ''}',
-                                                      style: const TextStyle(fontSize: 12, color: Colors.black87),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                            if (h['observaciones'] != null && (h['observaciones'] as String).isNotEmpty) ...[
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                h['observaciones'] as String,
-                                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
-
-                            // Tab 2: Reproducción
-                            historialReproductivo.isEmpty
-                                ? const Center(
-                                    child: Padding(
-                                      padding: EdgeInsets.all(32),
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Icon(CupertinoIcons.heart_fill, size: 52, color: Colors.pinkAccent),
-                                          SizedBox(height: 12),
-                                          Text('Sin eventos reproductivos',
-                                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                          SizedBox(height: 6),
-                                          Text('Este animal no tiene eventos de celo, monta o parto registrados.',
-                                              textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
-                                        ],
-                                      ),
-                                    ),
-                                  )
-                                : ListView.separated(
-                                    controller: controller,
-                                    padding: const EdgeInsets.all(16),
-                                    itemCount: historialReproductivo.length,
-                                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                                    itemBuilder: (_, i) {
-                                      final h = historialReproductivo[i];
-                                      final fecha = h['fecha_evento'] as String;
-                                      final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
-                                      return Container(
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: BoxDecoration(
-                                          color: Colors.pink.shade50,
-                                          borderRadius: BorderRadius.circular(12),
-                                          border: Border.all(color: Colors.pink.shade200),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                const Icon(CupertinoIcons.heart_fill, size: 14, color: Colors.pink),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    h['tipo_evento'] as String,
-                                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                                  ),
-                                                ),
-                                                Text(fechaFmt, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                                              ],
-                                            ),
-                                            if (h['observaciones'] != null && (h['observaciones'] as String).isNotEmpty) ...[
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                h['observaciones'] as String,
-                                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
-
-                            // Tab 3: Pesajes y Ganancia Diaria
-                            historialPesajes.isEmpty
-                                ? const Center(
-                                    child: Padding(
-                                      padding: EdgeInsets.all(32),
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Icon(Icons.scale, size: 52, color: Colors.amber),
-                                          SizedBox(height: 12),
-                                          Text('Sin pesajes registrados',
-                                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                          SizedBox(height: 6),
-                                          Text('Registra pesajes con báscula o cinta torácica para medir la ganancia diaria (GMD).',
-                                              textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
-                                        ],
-                                      ),
-                                    ),
-                                  )
-                                : ListView.separated(
-                                    controller: controller,
-                                    padding: const EdgeInsets.all(16),
-                                    itemCount: historialPesajes.length,
-                                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                                    itemBuilder: (_, i) {
-                                      final p = historialPesajes[i];
-                                      final fecha = p['fecha_pesaje'] as String? ?? '';
-                                      final fechaFmt = fecha.length >= 10 ? fecha.substring(0, 10) : fecha;
-                                      final peso = (p['peso_kg'] as num?)?.toDouble() ?? 0.0;
-                                      final metodo = p['metodo_pesaje'] as String? ?? 'Báscula';
-
-                                      return Container(
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: BoxDecoration(
-                                          color: Colors.amber.shade50,
-                                          borderRadius: BorderRadius.circular(12),
-                                          border: Border.all(color: Colors.amber.shade200),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(8),
-                                              decoration: BoxDecoration(
-                                                color: Colors.amber.shade200,
-                                                borderRadius: BorderRadius.circular(10),
-                                              ),
-                                              child: const Icon(Icons.scale, size: 18, color: Colors.black87),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    '${peso.toStringAsFixed(1)} kg',
-                                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Colors.black87),
-                                                  ),
-                                                  Text(
-                                                    metodo,
-                                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            Text(fechaFmt, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    await AnimalFichaSheet.show(
+      context,
+      animal: animal,
+      onChanged: _loadAnimales,
     );
   }
 
@@ -2030,8 +1808,8 @@ class _GanadoScreenState extends State<GanadoScreen> {
                 icon: const Icon(CupertinoIcons.clear_circled, size: 16),
                 label: const Text('Limpiar búsqueda'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF16A34A),
-                  side: const BorderSide(color: Color(0xFF16A34A)),
+                  foregroundColor: IosTheme.primaryEmerald,
+                  side: const BorderSide(color: IosTheme.primaryEmerald),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
@@ -2047,7 +1825,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(CupertinoIcons.paw_solid, size: 64, color: Color(0xFF94A3B8)),
+            const Icon(Icons.agriculture_outlined, size: 64, color: Color(0xFF94A3B8)),
             const SizedBox(height: 16),
             Text(
               _filtroSexo == 'hembras'
@@ -2072,7 +1850,7 @@ class _GanadoScreenState extends State<GanadoScreen> {
               icon: const Icon(CupertinoIcons.plus_circle_fill, size: 18),
               label: const Text('Registrar Nuevo Animal', style: TextStyle(fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF16A34A),
+                backgroundColor: IosTheme.primaryEmerald,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),

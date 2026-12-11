@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../theme/ios_theme.dart';
 
 /// Tipos de notificación con colores y iconos propios.
 enum AppNotificationType { success, error, warning, info, sync }
@@ -33,6 +35,7 @@ class _AppNotificationOverlayState extends State<AppNotificationOverlay>
   late Animation<Offset> _slideAnimation;
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
+  Timer? _dismissTimer;
 
   @override
   void initState() {
@@ -61,19 +64,22 @@ class _AppNotificationOverlayState extends State<AppNotificationOverlay>
     // Entrar
     _controller.forward();
 
-    // Auto-dismiss
-    Future.delayed(widget.duration, () {
+    // Auto-dismiss cancelable
+    _dismissTimer = Timer(widget.duration, () {
       if (mounted) _dismiss();
     });
   }
 
   Future<void> _dismiss() async {
+    _dismissTimer?.cancel();
+    if (!mounted) return;
     await _controller.reverse();
     if (mounted) widget.onDismiss?.call();
   }
 
   @override
   void dispose() {
+    _dismissTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -82,13 +88,13 @@ class _AppNotificationOverlayState extends State<AppNotificationOverlay>
   _NotificationStyle get _style => switch (widget.type) {
         AppNotificationType.success => _NotificationStyle(
             gradient: const LinearGradient(
-              colors: [Color(0xFF1B4332), Color(0xFF2D6A4F)],
+              colors: [IosTheme.primaryEmerald, IosTheme.systemGreen],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             icon: Icons.check_circle_rounded,
-            iconBg: const Color(0xFF52B788),
-            accentColor: const Color(0xFFB7E4C7),
+            iconBg: IosTheme.systemGreen,
+            accentColor: const Color(0xFFEFF6F2),
           ),
         AppNotificationType.error => _NotificationStyle(
             gradient: const LinearGradient(
@@ -112,23 +118,23 @@ class _AppNotificationOverlayState extends State<AppNotificationOverlay>
           ),
         AppNotificationType.sync => _NotificationStyle(
             gradient: const LinearGradient(
-              colors: [Color(0xFF1E3A5F), Color(0xFF0284C7)],
+              colors: [IosTheme.darkEmerald, IosTheme.systemBlue],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             icon: Icons.cloud_sync_rounded,
-            iconBg: const Color(0xFF38BDF8),
-            accentColor: const Color(0xFFBAE6FD),
+            iconBg: IosTheme.systemBlue,
+            accentColor: const Color(0xFFEEF4F9),
           ),
         AppNotificationType.info => _NotificationStyle(
             gradient: const LinearGradient(
-              colors: [Color(0xFF1E1B4B), Color(0xFF4338CA)],
+              colors: [Color(0xFF334155), IosTheme.systemIndigo],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             icon: Icons.info_rounded,
-            iconBg: const Color(0xFF818CF8),
-            accentColor: const Color(0xFFC7D2FE),
+            iconBg: IosTheme.systemIndigo,
+            accentColor: const Color(0xFFE2E8F0),
           ),
       };
 

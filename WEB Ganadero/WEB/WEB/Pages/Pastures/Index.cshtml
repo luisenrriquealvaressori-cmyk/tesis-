@@ -1,0 +1,678 @@
+@page
+@model WEB.Pages.Pastures.IndexModel
+@{
+    ViewData["Title"] = "Gestión de Potreros, Pasturas & Carga Animal";
+}
+
+<div class="space-y-6">
+    <!-- Header -->
+    <div class="page-header-exec space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+                <div class="flex items-center gap-2 mb-1">
+                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-sm">grass</span>
+                        Agroclimatología &amp; Forrajes
+                    </span>
+                    <span class="text-xs text-slate-500 num-mono">Rotación Racional Voisin</span>
+                </div>
+                <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">Gestión de Potreros &amp; Pasturas</h1>
+                <p class="text-xs text-slate-500 mt-0.5">Control de aforos forrajeros, capacidad de carga en UGM y semáforos de descanso para evitar sobrepastoreo.</p>
+            </div>
+
+            @if (User.IsInRole("Administrador"))
+            {
+                <button type="button" onclick="openModal('modal-create-potrero')" class="btn-exec-primary shrink-0">
+                    <span class="material-symbols-outlined text-base">add_location_alt</span>
+                    <span>Nuevo Potrero</span>
+                </button>
+            }
+        </div>
+
+        <form method="get" class="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+            <select asp-for="FincaFilter" aria-label="Filtrar por finca" onchange="this.form.submit()" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30">
+                <option value="">Todas las Fincas</option>
+                @foreach (var f in Model.FincasDisponibles)
+                {
+                    <option value="@f.Id">@f.Nombre</option>
+                }
+            </select>
+            <select asp-for="EstadoFilter" aria-label="Filtrar por estado de rotación" onchange="this.form.submit()" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30">
+                <option value="Todos">Todos los Estados</option>
+                <option value="Listo">Listo para Pastoreo</option>
+                <option value="Ocupado">Ocupado</option>
+                <option value="En Descanso">En Descanso</option>
+            </select>
+            <div class="relative">
+                <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">search</span>
+                <input type="text" asp-for="Q" aria-label="Buscar potrero o pasto" placeholder="Potrero o pasto..."
+                       class="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 w-44 sm:w-52" />
+            </div>
+            <button type="submit" class="btn-exec-ghost !py-1.5">Filtrar</button>
+        </form>
+    </div>
+
+    <!-- 4 KPI Cards for Pastures -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Superficie Forrajera</span>
+                    <span class="text-[10px] font-semibold text-emerald-700">Pasturas Establecidas</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">landscape</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 class="text-3xl font-extrabold text-blue-950 num-mono">@Model.AreaTotalManzanas <span class="text-xs font-bold text-slate-500">Mz</span></h3>
+                <p class="text-xs text-slate-500 mt-1 num-mono">@Model.Potreros.Count potreros (@Model.PotrerosOcupados ocupados)</p>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Capacidad Admisible</span>
+                    <span class="text-[10px] font-semibold text-blue-700">Carga Forrajera Máxima</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">scale</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 class="text-3xl font-extrabold text-blue-900 num-mono">@Model.CapacidadTotalUgm <span class="text-xs font-bold text-slate-500">UGM</span></h3>
+                <p class="text-xs text-slate-500 mt-1 num-mono">@Model.PromedioUgmPorMz UGM / Manzana promedio</p>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Listos para Pastoreo</span>
+                    <span class="text-[10px] font-semibold text-emerald-700">Punto Óptimo de Corte</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">done_all</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 class="text-3xl font-extrabold text-emerald-700 num-mono">@Model.PotrerosListosPastoreo <span class="text-xs font-bold text-slate-500">Potreros</span></h3>
+                <p class="text-xs text-slate-500 mt-1">Disponibilidad de forraje verde</p>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">En Período de Descanso</span>
+                    <span class="text-[10px] font-semibold text-amber-700">Regeneración de Biomasa</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">hourglass_top</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 class="text-3xl font-extrabold text-amber-700 num-mono">@Model.PotrerosEnDescanso <span class="text-xs font-bold text-slate-500">Potreros</span></h3>
+                <p class="text-xs text-slate-500 mt-1">Descanso fisiológico (21–35 días)</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pastures Analytics Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="glass-card p-5 lg:col-span-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-emerald-700 text-lg">bar_chart</span>
+                        Capacidad Forrajera &amp; Recuperación Voisin
+                    </h3>
+                    <p class="text-[11px] text-slate-500">Comparativo por división de potrero (top 12 filtrados).</p>
+                </div>
+                <div class="seg-control" role="group" aria-label="Métrica forrajera">
+                    <button type="button" class="seg-btn active" data-pasture-metric="ugm" onclick="setPastureMetric('ugm')">Carga UGM</button>
+                    <button type="button" class="seg-btn" data-pasture-metric="area" onclick="setPastureMetric('area')">Área (Mz)</button>
+                    <button type="button" class="seg-btn" data-pasture-metric="recup" onclick="setPastureMetric('recup')">Recuperación %</button>
+                </div>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="pasturesBarChart" role="img" aria-label="Comparativo forrajero de potreros"></canvas>
+            </div>
+        </div>
+
+        <div class="glass-card p-5 flex flex-col justify-between">
+            <div>
+                <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700 text-lg">donut_large</span>
+                    Estado de Rotación Voisin
+                </h3>
+                <p class="text-[11px] text-slate-500 mb-2">Haz clic en un segmento para filtrar tarjetas o tabla.</p>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="pasturesStatusChart" role="img" aria-label="Distribución de estados de rotación Voisin"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- View Mode Switcher Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+            <span class="text-xs font-extrabold text-blue-950 uppercase tracking-wider">Divisiones Activas (@Model.Potreros.Count)</span>
+            <button type="button" id="pasture-clear-status" onclick="filterPasturesByStatus('')" class="hidden filter-chip active">
+                <span class="material-symbols-outlined text-xs">close</span>
+                <span id="pasture-status-label">Estado</span>
+            </button>
+        </div>
+        <div class="seg-control" role="group" aria-label="Modo de visualización de potreros">
+            <button type="button" class="seg-btn active inline-flex items-center gap-1" data-pasture-view="cards" onclick="setPasturesView('cards')">
+                <span class="material-symbols-outlined text-sm">grid_view</span>
+                <span>Tarjetas</span>
+            </button>
+            <button type="button" class="seg-btn inline-flex items-center gap-1" data-pasture-view="table" onclick="setPasturesView('table')">
+                <span class="material-symbols-outlined text-sm">table_rows</span>
+                <span>Tabla Técnica</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Pastures Grid Cards -->
+    <div id="pastures-cards-view" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        @if (!Model.Potreros.Any())
+        {
+            <div class="col-span-full glass-card p-10 text-center space-y-3">
+                <span class="material-symbols-outlined text-4xl text-emerald-500">grass</span>
+                <h3 class="text-sm font-black text-slate-800">Sin potreros coincidentes</h3>
+                <p class="text-xs text-slate-500 max-w-md mx-auto">No se encontraron potreros con el filtro actual o aún no se han registrado divisiones de pastura para tus fincas.</p>
+                <div class="flex items-center justify-center gap-2">
+                    @if (Model.FincaFilter.HasValue || (!string.IsNullOrWhiteSpace(Model.EstadoFilter) && Model.EstadoFilter != "Todos") || !string.IsNullOrWhiteSpace(Model.Q))
+                    {
+                        <a asp-page="/Pastures/Index" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">Limpiar filtros</a>
+                    }
+                    @if (User.IsInRole("Administrador"))
+                    {
+                        <button type="button" onclick="openModal('modal-create-potrero')"
+                                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl transition inline-flex items-center gap-1.5">
+                            <span class="material-symbols-outlined text-sm">add</span>
+                            <span>Crear Potrero</span>
+                        </button>
+                    }
+                </div>
+            </div>
+        }
+        @foreach (var p in Model.Potreros)
+        {
+            <div data-pasture-item data-estado-codigo="@p.EstadoRotacion" class="glass-card glass-card-interactive p-5 flex flex-col justify-between group">
+                <div>
+                    <!-- Header -->
+                    <div class="flex items-start justify-between mb-3 gap-2">
+                        <div>
+                            <span class="text-[10px] font-bold text-slate-500 uppercase">@p.Finca</span>
+                            <h3 class="text-sm font-extrabold text-blue-950 leading-tight mt-0.5">@p.Nombre</h3>
+                        </div>
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 @(p.EstadoRotacion == "Listo para Pastoreo" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : (p.EstadoRotacion == "Ocupado" ? "bg-blue-50 text-blue-800 border border-blue-200" : "bg-amber-50 text-amber-800 border border-amber-200"))">
+                            @p.EstadoRotacion
+                        </span>
+                    </div>
+
+                    <!-- Grass details -->
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs mb-3">
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">Variedad de Pasto:</span>
+                            <strong class="text-slate-800 font-bold">@p.VariedadPasto</strong>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">Área del Potrero:</span>
+                            <strong class="text-slate-800 num-mono">@p.AreaManzanas Mz</strong>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-500">Capacidad Máxima:</span>
+                            <strong class="text-blue-800 font-extrabold num-mono">@p.CapacidadMaximaUGM UGM <span class="text-[10px] text-slate-500 font-semibold">(@p.CapacidadUgmPorMz/Mz)</span></strong>
+                        </div>
+                    </div>
+
+                    <!-- Progress / Grazing State Bar -->
+                    @if (p.EstadoRotacion == "Ocupado")
+                    {
+                        var pctOcup = Math.Min(100, Math.Max(15, (int)Math.Round(p.DiasOcupacionActual * 100.0 / 7.0)));
+                        <div class="space-y-1">
+                            <div class="flex justify-between text-[11px] font-bold text-slate-600">
+                                <span>En Pastoreo Activo</span>
+                                <span class="text-blue-700">@p.DiasOcupacionActual d. ocupación</span>
+                            </div>
+                            <div class="progress-bar-container">
+                                <div class="progress-bar-fill @(p.DiasOcupacionActual > 5 ? "bg-amber-500" : "bg-blue-500")" style="width: @pctOcup%"></div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="space-y-1">
+                            <div class="flex justify-between text-[11px] font-bold text-slate-600">
+                                <span>Recuperación de Forraje</span>
+                                <span class="@(p.PorcentajeRecuperacion >= 90 ? "text-emerald-700" : "text-amber-700")">@p.PorcentajeRecuperacion%</span>
+                            </div>
+                            <div class="progress-bar-container">
+                                <div class="progress-bar-fill @(p.PorcentajeRecuperacion >= 90 ? "bg-emerald-500" : (p.PorcentajeRecuperacion >= 50 ? "bg-amber-500" : "bg-blue-500"))" style="width: @p.PorcentajeRecuperacion.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <!-- Footer Status & Real Actions -->
+                <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                    @if (p.EstadoRotacion == "Ocupado")
+                    {
+                        <span class="text-blue-700 font-bold inline-flex items-center gap-1">
+                            <span class="material-symbols-outlined text-xs">timer</span>
+                            En pastoreo: @p.DiasOcupacionActual días
+                        </span>
+                    }
+                    else if (p.EstadoRotacion == "En Descanso")
+                    {
+                        <span class="text-amber-700 font-bold inline-flex items-center gap-1">
+                            <span class="material-symbols-outlined text-xs">hourglass_top</span>
+                            Restan: @p.DiasDescansoRestantes días de reposo
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="text-emerald-700 font-bold inline-flex items-center gap-1">
+                            <span class="material-symbols-outlined text-xs">check_circle</span>
+                            Disponible para rotación hoy
+                        </span>
+                    }
+
+                    @if (User.IsInRole("Administrador"))
+                    {
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <form method="post" asp-page-handler="Rotate" asp-route-FincaFilter="@Model.FincaFilter" asp-route-EstadoFilter="@Model.EstadoFilter" asp-route-Q="@Model.Q" class="inline">
+                                <input type="hidden" name="id" value="@p.Id" />
+                                @if (p.EstadoRotacion == "Ocupado")
+                                {
+                                    <input type="hidden" name="nuevoEstado" value="En Descanso" />
+                                    <button type="submit" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold rounded-lg text-xs transition border border-amber-200">
+                                        A Descanso
+                                    </button>
+                                }
+                                else if (p.EstadoRotacion == "En Descanso")
+                                {
+                                    <input type="hidden" name="nuevoEstado" value="Listo" />
+                                    <button type="submit" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-lg text-xs transition border border-emerald-200">
+                                        Habilitar
+                                    </button>
+                                }
+                                else
+                                {
+                                    <input type="hidden" name="nuevoEstado" value="Ocupado" />
+                                    <button type="submit" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold rounded-lg text-xs transition border border-blue-200">
+                                        Ingresar Hato
+                                    </button>
+                                }
+                            </form>
+
+                            <button type="button"
+                                    data-id="@p.Id"
+                                    data-nombre="@p.Nombre"
+                                    data-pasto="@p.VariedadPasto"
+                                    data-area="@p.AreaManzanas.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                    data-ugm="@p.CapacidadUgmPorMz.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                    data-descanso="@p.DiasDescansoObjetivo"
+                                    onclick="openEditPotreroModalFromBtn(this)"
+                                    title="Editar potrero"
+                                    aria-label="Editar potrero @p.Nombre"
+                                    class="p-1 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-800 rounded-lg border border-slate-200 transition inline-flex items-center">
+                                <span class="material-symbols-outlined text-sm">edit</span>
+                            </button>
+
+                            <form method="post" asp-page-handler="Delete" asp-route-FincaFilter="@Model.FincaFilter" asp-route-EstadoFilter="@Model.EstadoFilter" asp-route-Q="@Model.Q" class="inline"
+                                  onsubmit="return confirm('¿Eliminar este potrero del inventario activo?');">
+                                <input type="hidden" name="id" value="@p.Id" />
+                                <button type="submit" title="Eliminar potrero" aria-label="Eliminar potrero @p.Nombre" class="p-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg border border-rose-200 transition inline-flex items-center">
+                                    <span class="material-symbols-outlined text-sm">delete</span>
+                                </button>
+                            </form>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- Pastures Technical Table View -->
+    <div id="pastures-table-view" class="hidden glass-card overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Finca</th>
+                        <th>Potrero</th>
+                        <th>Variedad Pasto</th>
+                        <th class="num">Área (Mz)</th>
+                        <th class="num">Capacidad (UGM)</th>
+                        <th class="num">Recuperación / Uso</th>
+                        <th>Estado</th>
+                        @if (User.IsInRole("Administrador"))
+                        {
+                            <th class="text-right">Acciones</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Potreros.Any())
+                    {
+                        <tr>
+                            <td colspan="@(User.IsInRole("Administrador") ? 8 : 7)" class="text-center py-8 text-xs text-slate-500">
+                                Sin potreros coincidentes con el filtro actual.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var p in Model.Potreros)
+                    {
+                        <tr data-pasture-item data-estado-codigo="@p.EstadoRotacion">
+                            <td class="text-slate-600 font-semibold">@p.Finca</td>
+                            <td class="font-extrabold text-blue-950">@p.Nombre</td>
+                            <td>@p.VariedadPasto</td>
+                            <td class="num">@p.AreaManzanas.ToString("N1") Mz</td>
+                            <td class="num font-bold text-blue-800">@p.CapacidadMaximaUGM.ToString("N1") UGM</td>
+                            <td class="num">
+                                @if (p.EstadoRotacion == "Ocupado")
+                                {
+                                    <span class="text-blue-700 font-bold">@p.DiasOcupacionActual d. ocupación</span>
+                                }
+                                else
+                                {
+                                    <span class="@(p.PorcentajeRecuperacion >= 90 ? "text-emerald-700" : "text-amber-700") font-bold">@p.PorcentajeRecuperacion.ToString("0.#")%</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold @(p.EstadoRotacion == "Listo para Pastoreo" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : (p.EstadoRotacion == "Ocupado" ? "bg-blue-50 text-blue-800 border border-blue-200" : "bg-amber-50 text-amber-800 border border-amber-200"))">
+                                    @p.EstadoRotacion
+                                </span>
+                            </td>
+                            @if (User.IsInRole("Administrador"))
+                            {
+                                <td class="text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <form method="post" asp-page-handler="Rotate" asp-route-FincaFilter="@Model.FincaFilter" asp-route-EstadoFilter="@Model.EstadoFilter" asp-route-Q="@Model.Q" class="inline">
+                                            <input type="hidden" name="id" value="@p.Id" />
+                                            @if (p.EstadoRotacion == "Ocupado")
+                                            {
+                                                <input type="hidden" name="nuevoEstado" value="En Descanso" />
+                                                <button type="submit" class="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold rounded-lg text-[11px] border border-amber-200">A Descanso</button>
+                                            }
+                                            else if (p.EstadoRotacion == "En Descanso")
+                                            {
+                                                <input type="hidden" name="nuevoEstado" value="Listo" />
+                                                <button type="submit" class="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-lg text-[11px] border border-emerald-200">Habilitar</button>
+                                            }
+                                            else
+                                            {
+                                                <input type="hidden" name="nuevoEstado" value="Ocupado" />
+                                                <button type="submit" class="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold rounded-lg text-[11px] border border-blue-200">Ingresar</button>
+                                            }
+                                        </form>
+                                        <button type="button"
+                                                data-id="@p.Id"
+                                                data-nombre="@p.Nombre"
+                                                data-pasto="@p.VariedadPasto"
+                                                data-area="@p.AreaManzanas.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                data-ugm="@p.CapacidadUgmPorMz.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                data-descanso="@p.DiasDescansoObjetivo"
+                                                onclick="openEditPotreroModalFromBtn(this)"
+                                                title="Editar potrero"
+                                                aria-label="Editar potrero @p.Nombre"
+                                                class="p-1 bg-slate-100 hover:bg-blue-50 text-slate-700 rounded-lg border border-slate-200 inline-flex items-center">
+                                            <span class="material-symbols-outlined text-sm">edit</span>
+                                        </button>
+                                    </div>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@if (User.IsInRole("Administrador"))
+{
+    <!-- Modal Crear Potrero -->
+    <div id="modal-create-potrero" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-create-potrero-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+                <h3 id="modal-create-potrero-title" class="text-base font-extrabold text-slate-800 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-emerald-600">add_location_alt</span>
+                    Registrar Nuevo Potrero
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-create-potrero')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-2xl">close</span>
+                </button>
+            </div>
+
+            <form method="post" asp-page-handler="Create" class="space-y-3 text-xs">
+                <div>
+                    <label for="potrero-finca" class="block font-bold text-slate-600 uppercase mb-1">Finca</label>
+                    <select id="potrero-finca" name="FincaId" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                        @foreach (var f in Model.FincasDisponibles)
+                        {
+                            <option value="@f.Id" selected="@(Model.FincaFilter == f.Id)">@f.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="potrero-nombre" class="block font-bold text-slate-600 uppercase mb-1">Nombre del Potrero</label>
+                    <input id="potrero-nombre" name="Nombre" required maxlength="120" placeholder="Ej: Potrero Norte #1" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                </div>
+                <div>
+                    <label for="potrero-pasto" class="block font-bold text-slate-600 uppercase mb-1">Variedad de Pasto</label>
+                    <input id="potrero-pasto" name="VariedadPasto" required maxlength="120" placeholder="Ej: Brachiaria Brizantha Marandú" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                        <label for="potrero-area" class="block font-bold text-slate-600 uppercase mb-1">Área (Mz)</label>
+                        <input id="potrero-area" name="AreaManzanas" type="number" step="0.1" min="0.1" value="4.0" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    </div>
+                    <div>
+                        <label for="potrero-ugm" class="block font-bold text-slate-600 uppercase mb-1">UGM / Mz</label>
+                        <input id="potrero-ugm" name="CapacidadUgmPorMz" type="number" step="0.1" min="0.1" value="1.6" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    </div>
+                    <div>
+                        <label for="potrero-descanso" class="block font-bold text-slate-600 uppercase mb-1">Descanso (d)</label>
+                        <input id="potrero-descanso" name="DiasDescansoObjetivo" type="number" min="1" max="180" value="30" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    </div>
+                </div>
+                <div>
+                    <label for="potrero-estado" class="block font-bold text-slate-600 uppercase mb-1">Estado Inicial</label>
+                    <select id="potrero-estado" name="EstadoInicial" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                        <option value="Listo">Listo para Pastoreo</option>
+                        <option value="Ocupado">Ocupado (Con Hato)</option>
+                        <option value="En Descanso">En Descanso / Recuperación</option>
+                    </select>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('modal-create-potrero')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold rounded-xl transition shadow-md">Guardar Potrero</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Editar Potrero -->
+    <div id="modal-edit-potrero" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-edit-potrero-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+                <h3 id="modal-edit-potrero-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">edit_location_alt</span>
+                    Editar Potrero
+                </h3>
+                <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-edit-potrero')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                    <span class="material-symbols-outlined text-2xl">close</span>
+                </button>
+            </div>
+
+            <form method="post" asp-page-handler="Update" asp-route-FincaFilter="@Model.FincaFilter" asp-route-EstadoFilter="@Model.EstadoFilter" asp-route-Q="@Model.Q" class="space-y-3 text-xs">
+                <input type="hidden" id="edit-potrero-id" name="Id" />
+                <div>
+                    <label for="edit-potrero-nombre" class="block font-bold text-slate-600 uppercase mb-1">Nombre del Potrero</label>
+                    <input id="edit-potrero-nombre" name="Nombre" required maxlength="120" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                </div>
+                <div>
+                    <label for="edit-potrero-pasto" class="block font-bold text-slate-600 uppercase mb-1">Variedad de Pasto</label>
+                    <input id="edit-potrero-pasto" name="VariedadPasto" required maxlength="120" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                        <label for="edit-potrero-area" class="block font-bold text-slate-600 uppercase mb-1">Área (Mz)</label>
+                        <input id="edit-potrero-area" name="AreaManzanas" type="number" step="0.1" min="0.1" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl num-mono focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                    <div>
+                        <label for="edit-potrero-ugm" class="block font-bold text-slate-600 uppercase mb-1">UGM / Mz</label>
+                        <input id="edit-potrero-ugm" name="CapacidadUgmPorMz" type="number" step="0.1" min="0.1" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl num-mono focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                    <div>
+                        <label for="edit-potrero-descanso" class="block font-bold text-slate-600 uppercase mb-1">Descanso (d)</label>
+                        <input id="edit-potrero-descanso" name="DiasDescansoObjetivo" type="number" min="1" max="180" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl num-mono focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeModal('modal-edit-potrero')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                    <button type="submit" class="btn-exec-primary">Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+    <script src="~/js/charts-theme.js" asp-append-version="true"></script>
+    <script>
+        function openEditPotreroModalFromBtn(btn) {
+            document.getElementById('edit-potrero-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('edit-potrero-nombre').value = btn.getAttribute('data-nombre') || '';
+            document.getElementById('edit-potrero-pasto').value = btn.getAttribute('data-pasto') || '';
+            document.getElementById('edit-potrero-area').value = btn.getAttribute('data-area') || '1';
+            document.getElementById('edit-potrero-ugm').value = btn.getAttribute('data-ugm') || '1.6';
+            document.getElementById('edit-potrero-descanso').value = btn.getAttribute('data-descanso') || '30';
+            openModal('modal-edit-potrero');
+        }
+
+        (function () {
+            const GC = window.GanaderiaCharts;
+            const P = GC ? GC.PALETTE : { blue: '#294e70', green: '#3c7359', amber: '#996b2b' };
+            const potreros = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Potreros.Select(p => new {
+                p.Nombre,
+                p.Finca,
+                p.AreaManzanas,
+                p.CapacidadMaximaUGM,
+                p.PorcentajeRecuperacion,
+                p.EstadoRotacion
+            })));
+
+            let currentMetric = 'ugm';
+            let activeStatusFilter = '';
+
+            window.setPastureMetric = function (metric) {
+                currentMetric = metric;
+                document.querySelectorAll('[data-pasture-metric]').forEach(b => {
+                    b.classList.toggle('active', b.dataset.pastureMetric === metric);
+                });
+                renderPasturesCharts();
+            };
+
+            window.setPasturesView = function (view) {
+                const isTable = view === 'table';
+                document.getElementById('pastures-cards-view')?.classList.toggle('hidden', isTable);
+                document.getElementById('pastures-table-view')?.classList.toggle('hidden', !isTable);
+                document.querySelectorAll('[data-pasture-view]').forEach(b => {
+                    b.classList.toggle('active', b.dataset.pastureView === view);
+                });
+                try { localStorage.setItem('gnic_pastures_view', view); } catch (_) { }
+            };
+
+            window.filterPasturesByStatus = function (status) {
+                activeStatusFilter = activeStatusFilter === status && status !== '' ? '' : status;
+                const clearBtn = document.getElementById('pasture-clear-status');
+                const lblEl = document.getElementById('pasture-status-label');
+                if (clearBtn && lblEl) {
+                    clearBtn.classList.toggle('hidden', !activeStatusFilter);
+                    lblEl.textContent = activeStatusFilter;
+                }
+                document.querySelectorAll('[data-pasture-item]').forEach(el => {
+                    const match = !activeStatusFilter || el.getAttribute('data-estado-codigo') === activeStatusFilter;
+                    el.classList.toggle('hidden', !match);
+                });
+            };
+
+            function renderPasturesCharts() {
+                if (typeof Chart === 'undefined' || !GC) return;
+                const top = potreros.slice(0, 12);
+                const metricMeta = {
+                    ugm: { label: 'Capacidad Máxima (UGM)', vals: top.map(x => Number(x.CapacidadMaximaUGM || 0)), color: 'rgba(41, 78, 112, 0.85)' },
+                    area: { label: 'Área (Mz)', vals: top.map(x => Number(x.AreaManzanas || 0)), color: 'rgba(60, 115, 89, 0.85)' },
+                    recup: { label: 'Recuperación (%)', vals: top.map(x => Number(x.PorcentajeRecuperacion || 0)), color: 'rgba(153, 107, 43, 0.85)' }
+                }[currentMetric];
+
+                GC.render('pasturesBarChart', {
+                    type: 'bar',
+                    data: {
+                        labels: top.map(x => `${x.Nombre} (${x.Finca})`),
+                        datasets: [{
+                            label: metricMeta.label,
+                            data: metricMeta.vals,
+                            backgroundColor: metricMeta.color,
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            emptyText: 'Sin potreros registrados para graficar'
+                        },
+                        scales: {
+                            y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+                            x: { grid: { display: false }, ticks: { maxRotation: 25, font: { size: 10 } } }
+                        }
+                    }
+                });
+
+                const statusLabels = ['Listo para Pastoreo', 'Ocupado', 'En Descanso'];
+                const statusCounts = statusLabels.map(s => potreros.filter(p => p.EstadoRotacion === s).length);
+
+                GC.render('pasturesStatusChart', {
+                    type: 'doughnut',
+                    data: {
+                        labels: statusLabels,
+                        datasets: [{
+                            data: statusCounts,
+                            backgroundColor: [P.green, P.blue, P.amber],
+                            borderColor: '#ffffff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '62%',
+                        onClick: (_, elements) => {
+                            if (elements && elements.length > 0) {
+                                filterPasturesByStatus(statusLabels[elements[0].index]);
+                            }
+                        },
+                        plugins: { emptyText: 'Sin potreros activos' }
+                    }
+                });
+            }
+
+            try {
+                const savedView = localStorage.getItem('gnic_pastures_view');
+                if (savedView === 'table') setPasturesView('table');
+            } catch (_) { }
+            renderPasturesCharts();
+        })();
+    </script>
+}

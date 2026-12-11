@@ -1,0 +1,590 @@
+@page
+@using API.Services
+@model WEB.Pages.Finance.IndexModel
+@{
+    ViewData["Title"] = "Finanzas Pecuarias & Rentabilidad Económica";
+}
+
+<div class="space-y-6">
+    <!-- Header & Price Configurator -->
+    <div class="page-header-exec flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div>
+            <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">payments</span>
+                    Módulo de Rentabilidad &amp; Liquidación
+                </span>
+                <span class="text-xs text-slate-500 num-mono">Modelo Paramétrico 30d</span>
+            </div>
+            <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">Finanzas Pecuarias &amp; Margen Neto</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Control de ingresos por acopio lechero apto, costeo por UGM, tratamientos y utilidad estimada.</p>
+        </div>
+
+        <!-- Quick Price Parameters & Farm Filter Bar -->
+        <form method="get" class="flex flex-wrap items-center gap-2.5 bg-[#f5f7f9] p-3 rounded-xl border border-[#dfe6ed] text-xs print:hidden">
+            <div>
+                <label for="FincaFilter" class="block text-[10px] font-bold text-slate-500 uppercase">Unidad Productiva</label>
+                <select asp-for="FincaFilter" class="p-1.5 font-bold text-slate-800 bg-white border border-slate-200 rounded-lg text-xs">
+                    <option value="">Todas las Fincas</option>
+                    @foreach (var f in Model.FincasDisponibles)
+                    {
+                        <option value="@f.Id">@f.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label for="PrecioLitroLecheUsd" class="block text-[10px] font-bold text-slate-500 uppercase">Precio ($/L)</label>
+                <input id="PrecioLitroLecheUsd" name="PrecioLitroLecheUsd" type="number" step="0.01" min="0" value="@Model.PrecioLitroLecheUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" class="w-20 p-1.5 font-bold num-mono text-slate-800 bg-white border border-slate-200 rounded-lg text-xs" />
+            </div>
+            <div>
+                <label for="CostoAlimentacionDiarioPorUgm" class="block text-[10px] font-bold text-slate-500 uppercase">Costo/UGM/d ($)</label>
+                <input id="CostoAlimentacionDiarioPorUgm" name="CostoAlimentacionDiarioPorUgm" type="number" step="0.01" min="0" value="@Model.CostoAlimentacionDiarioPorUgm.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" class="w-20 p-1.5 font-bold num-mono text-slate-800 bg-white border border-slate-200 rounded-lg text-xs" />
+            </div>
+            <div>
+                <span class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Moneda Vista</span>
+                <div class="seg-control" role="group" aria-label="Selector de moneda">
+                    <button type="button" class="seg-btn active" data-curr-btn="USD" onclick="setFinanceCurrency('USD')">$ USD</button>
+                    <button type="button" class="seg-btn" data-curr-btn="NIO" onclick="setFinanceCurrency('NIO')">C$ NIO</button>
+                </div>
+            </div>
+            <button type="submit" class="self-end btn-exec-primary">Recalcular</button>
+            <a asp-page-handler="ExportCsv"
+               asp-route-FincaFilter="@Model.FincaFilter"
+               asp-route-PrecioLitroLecheUsd="@Model.PrecioLitroLecheUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+               asp-route-CostoAlimentacionDiarioPorUgm="@Model.CostoAlimentacionDiarioPorUgm.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+               class="self-end btn-exec-ghost"
+               title="Exportar balance por finca en CSV">
+                <span class="material-symbols-outlined text-sm text-emerald-700">table_view</span>
+                <span>CSV</span>
+            </a>
+            <button type="button" onclick="window.print()" class="self-end btn-exec-ghost" title="Imprimir balance">
+                <span class="material-symbols-outlined text-sm">print</span>
+            </button>
+        </form>
+    </div>
+
+    <!-- 4 Main Financial KPI Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Ingreso Bruto Mensual</span>
+                    <span class="text-[10px] font-semibold text-emerald-700 num-mono">@Model.ProduccionTotalMesLitros.ToString("N1") L acopiados</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">attach_money</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 id="kpi-fin-ingreso" class="text-2xl sm:text-3xl font-extrabold text-blue-950 num-mono">$@Model.IngresosLecheMesUsd.ToString("N2") <span class="text-xs font-bold text-slate-500">USD</span></h3>
+                <p id="kpi-fin-ingreso-sub" class="text-xs text-slate-500 mt-1 num-mono">C$ @((Model.IngresosLecheMesUsd * ZootecniaHelper.TipoCambioNioPorUsd).ToString("N2")) NIO</p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between num-mono">
+                <span>Liquidación:</span>
+                <strong id="kpi-fin-precio-label" class="text-slate-700">$@Model.PrecioLitroLecheUsd.ToString("0.00") / L</strong>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Costos Operativos</span>
+                    <span class="text-[10px] font-semibold text-rose-700">Alimentación + Fármacos</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">trending_down</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 id="kpi-fin-costos" class="text-2xl sm:text-3xl font-extrabold text-rose-700 num-mono">$@Model.CostosOperativosMesUsd.ToString("N2") <span class="text-xs font-bold text-slate-500">USD</span></h3>
+                <p id="kpi-fin-costos-sub" class="text-xs text-slate-500 mt-1 num-mono">Tratamientos: $@Model.CostosTratamientosMesUsd.ToString("N2")</p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between num-mono">
+                <span>Carga alimentada:</span>
+                <strong class="text-slate-700">@Model.TotalUGM.ToString("N1") UGM</strong>
+            </div>
+        </div>
+
+        <div id="kpi-fin-margen-card" class="kpi-card border-t-[3px] @(Model.MargenNetoMesUsd >= 0 ? "border-t-emerald-600" : "border-t-rose-600")">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold @(Model.MargenNetoMesUsd >= 0 ? "text-emerald-700" : "text-rose-700") uppercase tracking-wider block">Margen Neto Mensual</span>
+                    <span id="kpi-fin-margen-status" class="text-[10px] font-semibold @(Model.MargenNetoMesUsd >= 0 ? "text-emerald-700" : "text-rose-700")">@(Model.MargenNetoMesUsd >= 0 ? "Utilidad Libre del Hato" : "Déficit Operativo")</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl @(Model.MargenNetoMesUsd >= 0 ? "bg-emerald-600" : "bg-rose-600") text-white flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">account_balance_wallet</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 id="kpi-fin-margen" class="text-2xl sm:text-3xl font-extrabold @(Model.MargenNetoMesUsd >= 0 ? "text-emerald-700" : "text-rose-700") num-mono">@(Model.MargenNetoMesUsd >= 0 ? "$" : "-$")@Math.Abs(Model.MargenNetoMesUsd).ToString("N2") <span class="text-xs font-bold text-slate-500">USD</span></h3>
+                <p id="kpi-fin-margen-sub" class="text-xs @(Model.MargenNetoMesUsd >= 0 ? "text-emerald-800" : "text-rose-700") font-bold mt-1 num-mono">@(Model.MargenNetoMesNio >= 0 ? "C$ " : "-C$ ")@Math.Abs(Model.MargenNetoMesNio).ToString("N2") NIO</p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between num-mono">
+                <span>Rentabilidad / Vaca:</span>
+                <strong id="kpi-fin-por-vaca" class="@(Model.RentabilidadPorVacaMesUsd >= 0 ? "text-emerald-700" : "text-rose-700") font-bold">@(Model.RentabilidadPorVacaMesUsd >= 0 ? "+$" : "-$")@Math.Abs(Model.RentabilidadPorVacaMesUsd).ToString("N2")</strong>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Pérdida por Retiro</span>
+                    <span class="text-[10px] font-semibold text-amber-700">Inocuidad / Descarte</span>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-lg">money_off</span>
+                </div>
+            </div>
+            <div class="mt-3">
+                <h3 id="kpi-fin-retiro" class="text-2xl sm:text-3xl font-extrabold text-amber-700 num-mono">$@Model.PerdidaRetiroSanitarioUsd.ToString("N2") <span class="text-xs font-bold text-slate-500">USD</span></h3>
+                <p id="kpi-fin-retiro-sub" class="text-xs text-slate-500 mt-1">Leche no apta para acopio</p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between num-mono">
+                <span>Impacto en bruto:</span>
+                <strong id="kpi-fin-impacto" class="text-amber-700">-@(((Model.PerdidaRetiroSanitarioUsd / Math.Max(1, Model.IngresosLecheMesUsd)) * 100).ToString("F1"))%</strong>
+            </div>
+        </div>
+    </div>
+
+    <!-- Financial Chart & Top Cows Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- 6-Month Income vs Expenses Chart -->
+        <div class="glass-card p-6 lg:col-span-2 flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-emerald-600">stacked_line_chart</span>
+                        Evolución Financiera Semestral (Ingresos, Costos y Margen)
+                    </h3>
+                    <p class="text-xs text-slate-500">Histórico combinado de facturación láctea, balance operativo y utilidad neta.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="window.GanaderiaCharts && window.GanaderiaCharts.downloadPng('financialChart', 'finanzas_evolucion.png')" class="btn-exec-ghost !py-1 !px-2 text-[11px]" title="Exportar gráfico PNG">
+                        <span class="material-symbols-outlined text-sm">download</span>
+                    </button>
+                    <span class="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">
+                        6 Meses
+                    </span>
+                </div>
+            </div>
+
+            <div class="chart-box-md">
+                <canvas id="financialChart" role="img" aria-label="Evolución financiera semestral de ingresos, costos y margen neto"></canvas>
+            </div>
+        </div>
+
+        <!-- Top Cows Net Profit -->
+        <div class="glass-card p-6">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-amber-500">military_tech</span>
+                        Top Vientres Rentables
+                    </h3>
+                    <p class="text-xs text-slate-500">Mayor retorno de inversión neta ($/mes).</p>
+                </div>
+            </div>
+
+            <div class="space-y-3">
+                @if (!Model.TopVacasRentables.Any())
+                {
+                    <div class="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-slate-100">
+                        Sin registros de ordeño comercializable en los últimos 30 días para clasificar rentabilidad individual.
+                    </div>
+                }
+                @foreach (var v in Model.TopVacasRentables)
+                {
+                    <a asp-page="/Traceability/Details" asp-route-id="@v.AnimalId" class="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between hover:border-emerald-300 transition">
+                        <div class="flex items-center gap-3">
+                            <div class="w-8 h-8 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-black text-xs">
+                                <span class="material-symbols-outlined text-base">workspace_premium</span>
+                            </div>
+                            <div>
+                                <h4 class="text-xs font-black text-slate-900">Arete @v.Identificacion</h4>
+                                <span class="text-[10px] text-slate-500">@v.Raza • @v.Finca</span>
+                            </div>
+                        </div>
+
+                        <div class="text-right">
+                            <span class="text-xs font-black @(v.MargenNetoUsd >= 0 ? "text-emerald-700" : "text-rose-600")">@(v.MargenNetoUsd >= 0 ? "+$" : "-$")@Math.Abs(v.MargenNetoUsd).ToString("N2") USD</span>
+                            <span class="block text-[10px] text-slate-500">@v.LitrosMes L/mes</span>
+                        </div>
+                    </a>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- Comparative Farm Profitability & Cost Structure -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="glass-card p-6 lg:col-span-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                    <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-blue-700">bar_chart</span>
+                        Rentabilidad Comparativa por Finca
+                    </h3>
+                    <p class="text-xs text-slate-500">Haz clic en cualquier unidad para abrir su ficha técnica y detalle productivo.</p>
+                </div>
+                <div class="seg-control" role="group" aria-label="Métrica del comparativo por finca">
+                    <button type="button" class="seg-btn active" data-farm-mode="margen" onclick="setFarmChartMode('margen')">Margen Neto</button>
+                    <button type="button" class="seg-btn" data-farm-mode="ingresos" onclick="setFarmChartMode('ingresos')">Ingresos vs Costos</button>
+                </div>
+            </div>
+            <div class="chart-box-md">
+                <canvas id="financeFarmsChart" role="img" aria-label="Rentabilidad comparativa por unidad productiva"></canvas>
+            </div>
+        </div>
+
+        <div class="glass-card p-6 flex flex-col justify-between">
+            <div>
+                <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-amber-600">donut_large</span>
+                    Estructura de Costos y Descarte (30d)
+                </h3>
+                <p class="text-xs text-slate-500 mb-3">Proporción entre alimentación, tratamientos médicos y leche no apta.</p>
+            </div>
+            <div class="chart-box-sm">
+                <canvas id="financeCostsChart" role="img" aria-label="Distribución porcentual de costos operativos y pérdidas por retiro"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Farms Financial Breakdown Table -->
+    <div class="glass-card overflow-hidden">
+        <div class="p-6 border-b border-slate-100 flex items-center justify-between">
+            <div>
+                <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-600">cottage</span>
+                    Balance Financiero Consolidado por Finca
+                </h3>
+                <p class="text-xs text-slate-500">Rentabilidad, volumen de acopio y costos por unidad productiva.</p>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="data-table-pro">
+                <thead>
+                    <tr>
+                        <th>Finca / Unidad</th>
+                        <th>Propietario</th>
+                        <th class="num">Censo / UGM</th>
+                        <th class="num">Leche Mes (L)</th>
+                        <th class="num">Ingreso Bruto</th>
+                        <th class="num">Costos Oper.</th>
+                        <th class="num">Margen Neto ($)</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.DesgloseFincas.Any())
+                    {
+                        <tr>
+                            <td colspan="8" class="text-center py-8 text-slate-500 text-xs">
+                                No hay fincas activas para mostrar en el balance financiero.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var f in Model.DesgloseFincas)
+                    {
+                        <tr>
+                            <td class="font-bold text-blue-950">
+                                <a asp-page="/Farms/Details" asp-route-id="@f.Id" class="flex items-center gap-2 hover:text-emerald-700 hover:underline">
+                                    <span class="material-symbols-outlined text-emerald-700 text-base">cottage</span>
+                                    <span>@f.Nombre</span>
+                                </a>
+                            </td>
+                            <td class="text-slate-600">@f.Propietario</td>
+                            <td class="num">
+                                <span class="font-bold text-blue-950">@f.TotalAnimales</span>
+                                <span class="text-[10px] text-slate-500 block">@f.TotalUGM.ToString("N1") UGM</span>
+                            </td>
+                            <td class="num font-bold text-blue-950">@f.LitrosMes.ToString("N1")</td>
+                            <td class="num font-bold text-emerald-700">$@f.IngresoTotalUsd.ToString("N2")</td>
+                            <td class="num font-bold text-rose-700">$@f.CostoTotalUsd.ToString("N2")</td>
+                            <td class="num font-extrabold">
+                                <span class="@(f.MargenNetoUsd >= 0 ? "text-emerald-700" : "text-rose-700")">
+                                    @(f.MargenNetoUsd >= 0 ? "$" : "-$")@Math.Abs(f.MargenNetoUsd).ToString("N2")
+                                </span>
+                            </td>
+                            <td>
+                                <span class="metric-delta @(f.MargenNetoUsd >= 0 ? "delta-up" : "delta-danger")">
+                                    @(f.MargenNetoUsd >= 0 ? "Rentable" : "Déficit")
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                @if (Model.DesgloseFincas.Any())
+                {
+                    <tfoot>
+                        <tr>
+                            <td colspan="2">TOTAL CONSOLIDADO (@Model.DesgloseFincas.Count fincas)</td>
+                            <td class="num">@Model.DesgloseFincas.Sum(x => x.TotalAnimales) cab. / @Model.DesgloseFincas.Sum(x => x.TotalUGM).ToString("N1") UGM</td>
+                            <td class="num">@Model.DesgloseFincas.Sum(x => x.LitrosMes).ToString("N1") L</td>
+                            <td class="num text-emerald-700">$@Model.DesgloseFincas.Sum(x => x.IngresoTotalUsd).ToString("N2")</td>
+                            <td class="num text-rose-700">$@Model.DesgloseFincas.Sum(x => x.CostoTotalUsd).ToString("N2")</td>
+                            <td class="num @(Model.MargenNetoMesUsd >= 0 ? "text-emerald-700" : "text-rose-700")">@(Model.MargenNetoMesUsd >= 0 ? "$" : "-$")@Math.Abs(Model.DesgloseFincas.Sum(x => x.MargenNetoUsd)).ToString("N2")</td>
+                            <td>—</td>
+                        </tr>
+                    </tfoot>
+                }
+            </table>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+    <script src="~/js/charts-theme.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            const GC = window.GanaderiaCharts;
+            const P = GC ? GC.PALETTE : { blue: '#294e70', green: '#3c7359', amber: '#996b2b', crimson: '#9e414d', teal: '#3d6974' };
+
+            const baseModel = {
+                tc: @ZootecniaHelper.TipoCambioNioPorUsd.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                litrosMes: @Model.ProduccionTotalMesLitros.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                litrosDescarteUsd: @Model.PerdidaRetiroSanitarioUsd.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                basePrecio: @Model.PrecioLitroLecheUsd.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                totalUgm: @Model.TotalUGM.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                vacasProd: @Model.TotalVacasEnProduccion,
+                tratCostUsd: @Model.CostosTratamientosMesUsd.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            };
+            const litrosDescarte = baseModel.basePrecio > 0 ? (baseModel.litrosDescarteUsd / baseModel.basePrecio) : 0;
+
+            const months = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.MesesHistorico));
+            const incomes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.IngresosHistorico));
+            const expenses = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.CostosHistorico));
+            const margins = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.MargenHistorico));
+            const farmsData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.DesgloseFincas.Take(10)));
+
+            let currentCurrency = 'USD';
+            let farmChartMode = 'margen';
+
+            const fmtMoney = (usdVal, withSign) => {
+                const factor = currentCurrency === 'NIO' ? baseModel.tc : 1;
+                const val = usdVal * factor;
+                const prefix = currentCurrency === 'NIO' ? 'C$ ' : '$';
+                const abs = Math.abs(val).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                if (withSign) return (val >= 0 ? '+' : '-') + prefix + abs;
+                return (val < 0 ? '-' : '') + prefix + abs;
+            };
+
+            function renderAllFinanceCharts() {
+                if (typeof Chart === 'undefined' || !GC) return;
+                const factor = currentCurrency === 'NIO' ? baseModel.tc : 1;
+                const currLabel = currentCurrency;
+                const currPrefix = currentCurrency === 'NIO' ? 'C$' : '$';
+
+                GC.render('financialChart', {
+                    type: 'bar',
+                    data: {
+                        labels: months,
+                        datasets: [
+                            {
+                                label: `Ingresos (${currLabel})`,
+                                data: incomes.map(v => Number((v * factor).toFixed(2))),
+                                backgroundColor: 'rgba(60, 115, 89, 0.82)',
+                                borderColor: P.green,
+                                borderWidth: 1,
+                                borderRadius: 6,
+                                order: 2
+                            },
+                            {
+                                label: `Costos Operativos (${currLabel})`,
+                                data: expenses.map(v => Number((v * factor).toFixed(2))),
+                                backgroundColor: 'rgba(41, 78, 112, 0.72)',
+                                borderColor: P.blue,
+                                borderWidth: 1,
+                                borderRadius: 6,
+                                order: 2
+                            },
+                            {
+                                type: 'line',
+                                label: `Margen Neto (${currLabel})`,
+                                data: margins.map(v => Number((v * factor).toFixed(2))),
+                                borderColor: P.amber,
+                                backgroundColor: P.amber,
+                                borderWidth: 2.5,
+                                pointRadius: 4,
+                                tension: 0.3,
+                                order: 1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            emptyText: 'Sin histórico financiero disponible',
+                            tooltip: {
+                                callbacks: {
+                                    label: c => `${c.dataset.label}: ${currPrefix}${Number(c.raw).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                ticks: {
+                                    callback: v => currPrefix + Number(v).toLocaleString(),
+                                    font: { family: 'JetBrains Mono', size: 10 }
+                                },
+                                grid: { color: '#f1f5f9' }
+                            },
+                            x: { grid: { display: false } }
+                        }
+                    }
+                });
+
+                const farmLabels = farmsData.map(f => f.Nombre);
+                const farmDatasets = farmChartMode === 'margen'
+                    ? [{
+                        label: `Margen Neto (${currLabel})`,
+                        data: farmsData.map(f => Number((f.MargenNetoUsd * factor).toFixed(2))),
+                        backgroundColor: farmsData.map(f => f.MargenNetoUsd >= 0 ? 'rgba(60, 115, 89, 0.85)' : 'rgba(158, 65, 77, 0.82)'),
+                        borderRadius: 6
+                    }]
+                    : [
+                        {
+                            label: `Ingreso Bruto (${currLabel})`,
+                            data: farmsData.map(f => Number((f.IngresoTotalUsd * factor).toFixed(2))),
+                            backgroundColor: 'rgba(60, 115, 89, 0.82)',
+                            borderRadius: 6
+                        },
+                        {
+                            label: `Costo Total (${currLabel})`,
+                            data: farmsData.map(f => Number((f.CostoTotalUsd * factor).toFixed(2))),
+                            backgroundColor: 'rgba(41, 78, 112, 0.72)',
+                            borderRadius: 6
+                        }
+                    ];
+
+                GC.render('financeFarmsChart', {
+                    type: 'bar',
+                    data: { labels: farmLabels, datasets: farmDatasets },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        onClick: (_, elements) => {
+                            if (elements && elements.length > 0) {
+                                const farm = farmsData[elements[0].index];
+                                if (farm && farm.Id) window.location.href = '/Farms/Details?id=' + encodeURIComponent(farm.Id);
+                            }
+                        },
+                        plugins: {
+                            emptyText: 'Sin fincas evaluadas en el periodo',
+                            tooltip: {
+                                callbacks: {
+                                    label: c => `${c.dataset.label}: ${currPrefix}${Number(c.raw).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                ticks: { callback: v => currPrefix + Number(v).toLocaleString(), font: { family: 'JetBrains Mono', size: 10 } },
+                                grid: { color: '#f1f5f9' }
+                            },
+                            y: { grid: { display: false } }
+                        }
+                    }
+                });
+
+                const precioInput = parseFloat(document.getElementById('PrecioLitroLecheUsd')?.value || baseModel.basePrecio) || 0;
+                const alimInput = parseFloat(document.getElementById('CostoAlimentacionDiarioPorUgm')?.value || 0.8) || 0;
+                const alimCost = Number((baseModel.totalUgm * alimInput * 30 * factor).toFixed(2));
+                const tratCost = Number((baseModel.tratCostUsd * factor).toFixed(2));
+                const retCost = Number((litrosDescarte * precioInput * factor).toFixed(2));
+
+                GC.render('financeCostsChart', {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Alimentación (UGM)', 'Tratamientos', 'Pérdida por Retiro'],
+                        datasets: [{
+                            data: [alimCost, tratCost, retCost],
+                            backgroundColor: [P.blue, P.teal, P.amber],
+                            borderColor: '#ffffff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '62%',
+                        plugins: {
+                            emptyText: 'Sin costos registrados en 30 días',
+                            tooltip: {
+                                callbacks: {
+                                    label: c => `${c.label}: ${currPrefix}${Number(c.raw).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            function refreshLiveFinanceSimulation() {
+                const precio = Math.max(0, parseFloat(document.getElementById('PrecioLitroLecheUsd')?.value || baseModel.basePrecio) || 0);
+                const costUgm = Math.max(0, parseFloat(document.getElementById('CostoAlimentacionDiarioPorUgm')?.value || 0) || 0);
+                const ingUsd = baseModel.litrosMes * precio;
+                const costAlimUsd = baseModel.totalUgm * costUgm * 30;
+                const costTotUsd = costAlimUsd + baseModel.tratCostUsd;
+                const margenUsd = ingUsd - costTotUsd;
+                const retUsd = litrosDescarte * precio;
+                const porVacaUsd = baseModel.vacasProd > 0 ? margenUsd / baseModel.vacasProd : 0;
+                const impactoPct = ingUsd > 0 ? (retUsd / ingUsd) * 100 : 0;
+
+                const unit = `<span class="text-xs font-bold text-slate-500">${currentCurrency}</span>`;
+                const elIng = document.getElementById('kpi-fin-ingreso');
+                const elIngSub = document.getElementById('kpi-fin-ingreso-sub');
+                const elPrecioLbl = document.getElementById('kpi-fin-precio-label');
+                const elCost = document.getElementById('kpi-fin-costos');
+                const elCostSub = document.getElementById('kpi-fin-costos-sub');
+                const elMargen = document.getElementById('kpi-fin-margen');
+                const elMargenSub = document.getElementById('kpi-fin-margen-sub');
+                const elPorVaca = document.getElementById('kpi-fin-por-vaca');
+                const elRetiro = document.getElementById('kpi-fin-retiro');
+                const elImpacto = document.getElementById('kpi-fin-impacto');
+
+                if (elIng) elIng.innerHTML = `${fmtMoney(ingUsd, false)} ${unit}`;
+                if (elIngSub) elIngSub.textContent = currentCurrency === 'USD'
+                    ? `C$ ${(ingUsd * baseModel.tc).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} NIO`
+                    : `$${ingUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+                if (elPrecioLbl) elPrecioLbl.textContent = `${fmtMoney(precio, false)} / L`;
+                if (elCost) elCost.innerHTML = `${fmtMoney(costTotUsd, false)} ${unit}`;
+                if (elCostSub) elCostSub.textContent = `Tratamientos: ${fmtMoney(baseModel.tratCostUsd, false)}`;
+                if (elMargen) elMargen.innerHTML = `${fmtMoney(margenUsd, false)} ${unit}`;
+                if (elMargenSub) elMargenSub.textContent = currentCurrency === 'USD'
+                    ? `${margenUsd >= 0 ? 'C$ ' : '-C$ '}${Math.abs(margenUsd * baseModel.tc).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} NIO`
+                    : `${margenUsd >= 0 ? '$' : '-$'}${Math.abs(margenUsd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+                if (elPorVaca) elPorVaca.textContent = fmtMoney(porVacaUsd, true);
+                if (elRetiro) elRetiro.innerHTML = `${fmtMoney(retUsd, false)} ${unit}`;
+                if (elImpacto) elImpacto.textContent = `-${impactoPct.toFixed(1)}%`;
+
+                renderAllFinanceCharts();
+            }
+
+            window.setFinanceCurrency = function (curr) {
+                currentCurrency = curr;
+                document.querySelectorAll('[data-curr-btn]').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.currBtn === curr);
+                });
+                refreshLiveFinanceSimulation();
+            };
+
+            window.setFarmChartMode = function (mode) {
+                farmChartMode = mode;
+                document.querySelectorAll('[data-farm-mode]').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.farmMode === mode);
+                });
+                renderAllFinanceCharts();
+            };
+
+            document.getElementById('PrecioLitroLecheUsd')?.addEventListener('input', refreshLiveFinanceSimulation);
+            document.getElementById('CostoAlimentacionDiarioPorUgm')?.addEventListener('input', refreshLiveFinanceSimulation);
+            renderAllFinanceCharts();
+        })();
+    </script>
+}

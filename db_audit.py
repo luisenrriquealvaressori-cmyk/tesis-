@@ -2,7 +2,7 @@
 db_audit.py — Consultar tablas, columnas y conteos de registros en NeonDB (PostgreSQL).
 """
 
-import subprocess, sys
+import os, subprocess, sys
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -14,15 +14,10 @@ except ImportError:
     subprocess.check_call([sys.executable, "-m", "pip", "install", "psycopg2-binary", "-q"])
     import psycopg2
 
-# Cadena de conexión NeonDB
-CONN = {
-    "host": "ep-fancy-unit-axb2z72v.c-4.us-east-2.aws.neon.tech",
-    "dbname": "neondb",
-    "user": "neondb_owner",
-    "password": "npg_dM8UfQ0kTbWw",
-    "sslmode": "require",
-    "connect_timeout": 15
-}
+# Cadena de conexión desde variable de entorno (nunca hardcodear credenciales)
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    raise SystemExit("Error: define la variable de entorno DATABASE_URL (formato postgres://... o keyword=value).")
 
 def bold(text): return f"\033[1m{text}\033[0m"
 def green(text): return f"\033[92m{text}\033[0m"
@@ -30,8 +25,8 @@ def yellow(text): return f"\033[93m{text}\033[0m"
 def red(text): return f"\033[91m{text}\033[0m"
 
 try:
-    print(f"\nConectando a NeonDB ({CONN['host']})...")
-    conn = psycopg2.connect(**CONN)
+    print("\nConectando a PostgreSQL...")
+    conn = psycopg2.connect(DATABASE_URL, connect_timeout=15)
     cur = conn.cursor()
     print(green("✔ Conectado exitosamente.\n"))
 
@@ -47,7 +42,7 @@ try:
     tablas = [row[0] for row in cur.fetchall()]
 
     print(bold(f"{'='*55}"))
-    print(bold(f"  BASE DE DATOS: {CONN['dbname']} @ NeonDB"))
+    print(bold("  BASE DE DATOS: PostgreSQL (DATABASE_URL)"))
     print(bold(f"  TOTAL DE TABLAS: {len(tablas)}"))
     print(bold(f"{'='*55}"))
     print()

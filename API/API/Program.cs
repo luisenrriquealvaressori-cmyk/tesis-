@@ -17,10 +17,18 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
     ?? throw new InvalidOperationException(
         "ConnectionStrings:DefaultConnection no configurada. Use 'dotnet user-secrets' o la variable de entorno ConnectionStrings__DefaultConnection.");
 
-builder.Services.AddDbContext<AgroDbContext>(options =>
-    options.UseNpgsql(connectionString)
+builder.Services.AddDbContextPool<AgroDbContext>(options =>
+    options.UseNpgsql(connectionString, npgsql =>
+               npgsql.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null)
+                     .CommandTimeout(30))
            .UseSnakeCaseNamingConvention()
-           .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning)));
+           .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning)),
+    poolSize: 32);
+
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+});
 
 // CORS: si se define Cors:AllowedOrigins (variable Cors__AllowedOrigins, separada por comas)
 // solo esos orígenes pueden llamar a la API desde un navegador. Si no se define, se mantiene abierto.
@@ -128,6 +136,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+app.UseResponseCompression();
 app.MapControllers();
 
 app.Run();

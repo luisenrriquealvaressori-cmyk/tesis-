@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import '../providers/auth_provider.dart';
 import '../providers/sync_provider.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/ios_widgets.dart';
+import '../widgets/notification_service.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:fl_chart/fl_chart.dart';
 
@@ -29,6 +31,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   
   // Métricas KPI Ganaderas
   double _litrosHoy = 0.0;
+  double _litrosComercializablesHoy = 0.0;
+  double _litrosRetiroHoy = 0.0;
   double _kgLecheHoy = 0.0;
   int _vacasOrdenadasHoy = 0;
   double _promedioVacaDia = 0.0;
@@ -43,10 +47,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _machosCount = 0;
 
   List<Map<String, dynamic>> _produccion7Dias = [];
+  int _ordenoAmCount = 0;
+  double _ordenoAmLitros = 0.0;
+  int _ordenoPmCount = 0;
+  double _ordenoPmLitros = 0.0;
+  StreamSubscription<void>? _dbChangesSub;
 
   @override
   void initState() {
     super.initState();
+    _dbChangesSub = LocalDatabase.instance.onDataChanged.listen((_) {
+      if (mounted) _loadDashboardData();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = Provider.of<AuthProvider>(context, listen: false);
       if (auth.nombre != null && auth.nombre!.isNotEmpty) {
@@ -57,20 +69,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _loadDashboardData();
   }
 
+  @override
+  void dispose() {
+    _dbChangesSub?.cancel();
+    super.dispose();
+  }
+
   Future<void> _loadDashboardData() async {
     final finca = await LocalDatabase.instance.getFinca();
     if (finca != null) {
       final fincaId = finca['id'] as String;
+      final now = DateTime.now();
+      final todayYmd =
+          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
       final totalAnimales = await LocalDatabase.instance.getTotalAnimales(fincaId);
       final kpis = await LocalDatabase.instance.getKPIsProduccion(fincaId);
       final produccion7Dias = await LocalDatabase.instance.getProduccionUltimos7Dias(fincaId);
-      final desglose = await LocalDatabase.instance.getResumenDesgloseInformativo(fincaId);
+      final amInfo = await LocalDatabase.instance.getProduccionJornadaFecha(fincaId, todayYmd, 1);
+      final pmInfo = await LocalDatabase.instance.getProduccionJornadaFecha(fincaId, todayYmd, 2);
+      final desglose = await LocalDatabase.instance.getResumenDesgloseInformativo(
+        fincaId,
+        vacasOrdenadasHoyPrecalculadas: kpis['vacasOrdenadasHoy'] as int?,
+      );
       
       if (mounted) {
         setState(() {
           _fincaNombre = finca['nombre'] as String;
           _totalAnimales = totalAnimales;
+          _ordenoAmCount = (amInfo['count'] as int?) ?? 0;
+          _ordenoAmLitros = (amInfo['totalLitros'] as num?)?.toDouble() ?? 0.0;
+          _ordenoPmCount = (pmInfo['count'] as int?) ?? 0;
+          _ordenoPmLitros = (pmInfo['totalLitros'] as num?)?.toDouble() ?? 0.0;
           _litrosHoy = (kpis['litrosHoy'] as num).toDouble();
+          _litrosComercializablesHoy = (kpis['litrosComercializablesHoy'] as num? ?? _litrosHoy).toDouble();
+          _litrosRetiroHoy = (kpis['litrosRetiroHoy'] as num? ?? 0.0).toDouble();
           _kgLecheHoy = (kpis['kgLecheHoy'] as num).toDouble();
           _vacasOrdenadasHoy = kpis['vacasOrdenadasHoy'] as int;
           _promedioVacaDia = (kpis['promedioVacaDia'] as num).toDouble();
@@ -112,21 +144,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     return '''
 *REPORTE DIARIO GANADERO - GANADERÍA NIC*
-📍 *Finca:* $_fincaNombre
-👤 *Responsable:* $_nombreGanadero
-📅 *Fecha:* $fechaStr
+*Finca:* $_fincaNombre
+*Responsable:* $_nombreGanadero
+*Fecha:* $fechaStr
 
-🥛 *PRODUCCIÓN LÁCTEA DEL DÍA:*
-• Total recolectado: ${_litrosHoy.toStringAsFixed(1)} L (${_kgLecheHoy.toStringAsFixed(1)} kg)
+*PRODUCCIÓN LÁCTEA DEL DÍA:*
+• Apto para tanque: ${_litrosComercializablesHoy.toStringAsFixed(1)} L (${_kgLecheHoy.toStringAsFixed(1)} kg tot. balde)${_litrosRetiroHoy > 0 ? '\n• Leche en retiro (descarte): ${_litrosRetiroHoy.toStringAsFixed(1)} L' : ''}
 • Vacas ordeñadas: $_vacasOrdenadasHoy cabezas
-• Promedio: ${_promedioVacaDia.toStringAsFixed(1)} L / vaca / día
-• Vacas en descanso/secas: $vacasSecas hembras
+• Promedio: ${_promedioVacaDia.toStringAsFixed(1)} L / vaca ordeñada
+• Hembras sin ordeño hoy: $vacasSecas cabezas
 
-🩺 *BIOSEGURIDAD & SANIDAD:*
-• Vacas bajo retiro de leche: $_vacasEnRetiroCount ${_vacasEnRetiroCount > 0 ? "⚠️ (Leche de descarte)" : "✅ (Sin retiros)"}
+*BIOSEGURIDAD & SANIDAD:*
+• Vacas bajo retiro de leche: $_vacasEnRetiroCount ${_vacasEnRetiroCount > 0 ? "(Leche de descarte)" : "(Sin retiros)"}
 • Casos clínicos activos: $_animalesEnfermosCount
 
-🧬 *COMPOSICIÓN DEL HATO:*
+*COMPOSICIÓN DEL HATO:*
 • Censo Total: $_totalAnimales cabezas
 • Carga Zootécnica: $_totalUGM UGM
 • Vacas Preñadas: $_vacasGestantesCount
@@ -160,7 +192,7 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
               ),
               child: Text(
                 reporte,
-                style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: Colors.black87),
+                style: const TextStyle(fontSize: 13, fontFamily: 'monospace', color: Colors.black87),
                 maxLines: 10,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -172,12 +204,10 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
             onPressed: () {
               Clipboard.setData(ClipboardData(text: reporte));
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('📋 Reporte copiado al portapapeles. Pégalo en tu chat de WhatsApp.'),
-                  backgroundColor: Color(0xFF25D366), // WhatsApp Green
-                  duration: Duration(seconds: 4),
-                ),
+              AppNotificationService.success(
+                context,
+                'Reporte copiado al portapapeles',
+                subtitle: 'Pégalo en tu chat de WhatsApp.',
               );
             },
             child: const Row(
@@ -280,6 +310,11 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
 
                 const SizedBox(height: 16),
 
+                // ── Agenda operativa de hoy ─────────────────────────────────
+                _buildAgendaHoy(),
+
+                const SizedBox(height: 16),
+
                 // ── Estado vacío: aún no hay animales ───────────────────────────
                 if (_totalAnimales == 0 &&
                     _fincaNombre != 'Finca no configurada') ...[
@@ -353,18 +388,7 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
       ),
       bottomNavigationBar: BottomNavBar(
         currentIndex: _currentIndex,
-        onTap: (index) async {
-          if (index == 1) {
-            await context.push('/ganado');
-            if (!context.mounted) return;
-            _loadDashboardData();
-          }
-          if (index == 2) {
-            await context.push('/health_record');
-            if (!context.mounted) return;
-            _loadDashboardData();
-          }
-        },
+        onTap: (index) => BottomNavBar.handleTabTap(context, index, _currentIndex),
       ),
     );
   }
@@ -415,7 +439,7 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
                         child: Row(
                           children: [
                             const Icon(CupertinoIcons.location_solid,
-                                color: Color(0xFFA7F3D0), size: 16),
+                                color: Color(0xFFC3DFD0), size: 16),
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
@@ -447,7 +471,7 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
                             icon = CupertinoIcons.arrow_up_circle;
                           } else {
                             label = 'Sincronizado';
-                            color = const Color(0xFFA7F3D0);
+                            color = const Color(0xFFC3DFD0);
                             icon = CupertinoIcons.checkmark_circle_fill;
                           }
                           return IosBadge(label: label, color: color, icon: icon);
@@ -529,9 +553,127 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
         action('Registrar ordeño', CupertinoIcons.drop_fill,
             IosTheme.primaryEmerald, '/milking'),
         const SizedBox(width: 12),
-        action('Registrar animal', CupertinoIcons.paw_solid,
+        action('Registrar animal', Icons.agriculture_rounded,
             const Color(0xFF0F766E), '/register_animal'),
       ],
+    );
+  }
+
+  Widget _buildAgendaHoy() {
+    final pendingSync = context.watch<SyncProvider>().pendingCount;
+
+    Widget itemRow({
+      required IconData icon,
+      required Color iconColor,
+      required String title,
+      String? actionLabel,
+      Color? actionColor,
+      required VoidCallback onTap,
+    }) {
+      return InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Row(
+            children: [
+              Icon(icon, color: iconColor, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: IosTheme.labelPrimary,
+                  ),
+                ),
+              ),
+              if (actionLabel != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: (actionColor ?? IosTheme.primaryEmerald)
+                        .withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    actionLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: actionColor ?? IosTheme.primaryEmerald,
+                    ),
+                  ),
+                )
+              else
+                const Icon(
+                  CupertinoIcons.chevron_right,
+                  size: 14,
+                  color: IosTheme.labelTertiary,
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return IosGlassContainer(
+      blur: false,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('AGENDA DE HOY', style: IosTheme.captionUpper),
+          const SizedBox(height: 6),
+          itemRow(
+            icon: _ordenoAmCount > 0
+                ? CupertinoIcons.checkmark_circle_fill
+                : CupertinoIcons.sun_max_fill,
+            iconColor: _ordenoAmCount > 0
+                ? IosTheme.systemGreen
+                : IosTheme.labelSecondary,
+            title: _ordenoAmCount > 0
+                ? 'Ordeño AM: ${_ordenoAmLitros.toStringAsFixed(1)} L ($_ordenoAmCount vacas)'
+                : 'Ordeño AM pendiente',
+            actionLabel: _ordenoAmCount > 0 ? null : 'Registrar',
+            onTap: () => _abrir('/milking'),
+          ),
+          const Divider(height: 4),
+          itemRow(
+            icon: _ordenoPmCount > 0
+                ? CupertinoIcons.checkmark_circle_fill
+                : CupertinoIcons.moon_fill,
+            iconColor: _ordenoPmCount > 0
+                ? IosTheme.systemGreen
+                : IosTheme.labelSecondary,
+            title: _ordenoPmCount > 0
+                ? 'Ordeño PM: ${_ordenoPmLitros.toStringAsFixed(1)} L ($_ordenoPmCount vacas)'
+                : 'Ordeño PM pendiente',
+            actionLabel: _ordenoPmCount > 0 ? null : 'Registrar',
+            onTap: () => _abrir('/milking'),
+          ),
+          const Divider(height: 4),
+          itemRow(
+            icon: pendingSync > 0
+                ? CupertinoIcons.cloud_upload_fill
+                : CupertinoIcons.checkmark_seal_fill,
+            iconColor:
+                pendingSync > 0 ? IosTheme.systemOrange : IosTheme.systemGreen,
+            title: pendingSync > 0
+                ? '$pendingSync registro(s) pendientes por sincronizar'
+                : 'Respaldo en la nube al día',
+            actionLabel: pendingSync > 0 ? 'Sincronizar' : null,
+            actionColor: IosTheme.systemOrange,
+            onTap: () => _abrir('/sync'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -547,7 +689,7 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
               color: IosTheme.primaryEmerald.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: const Icon(CupertinoIcons.paw_solid,
+            child: const Icon(Icons.agriculture_rounded,
                 color: IosTheme.primaryEmerald, size: 24),
           ),
           const SizedBox(width: 14),
@@ -631,17 +773,19 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
                 unit: 'cabezas',
                 subtext: '${_totalUGM.toStringAsFixed(1)} UGM de carga',
                 onTap: () => _abrir('/ganado'),
-                icon: CupertinoIcons.paw_solid,
+                icon: Icons.agriculture_rounded,
                 accentColor: IosTheme.systemGreen,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _buildIosKpiTile(
-                title: 'Leche hoy',
-                value: _litrosHoy.toStringAsFixed(1),
+                title: 'Leche apta hoy',
+                value: _litrosComercializablesHoy.toStringAsFixed(1),
                 unit: 'Litros',
-                subtext: '${_kgLecheHoy.toStringAsFixed(1)} kg pesados',
+                subtext: _litrosRetiroHoy > 0
+                    ? '${_litrosRetiroHoy.toStringAsFixed(1)} L en descarte'
+                    : '${_kgLecheHoy.toStringAsFixed(1)} kg pesados',
                 onTap: () => _abrir('/milking'),
                 icon: CupertinoIcons.drop_fill,
                 accentColor: IosTheme.systemTeal,
@@ -826,21 +970,30 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: IosTheme.systemGreen.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: IosTheme.systemGreen.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(CupertinoIcons.chart_bar_square_fill,
+                          color: IosTheme.systemGreen, size: 18),
                     ),
-                    child: const Icon(CupertinoIcons.chart_bar_square_fill,
-                        color: IosTheme.systemGreen, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Text('Tendencia Láctea (7 Días)', style: IosTheme.title3),
-                ],
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        'Tendencia Láctea (7 Días)',
+                        overflow: TextOverflow.ellipsis,
+                        style: IosTheme.title3,
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Text('Litros', style: IosTheme.captionUpper),
             ],
           ),
@@ -932,6 +1085,7 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
     return IosGlassContainer(
       blur: false,
       padding: const EdgeInsets.all(16),
+      onTap: () => context.push('/logistics'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -958,6 +1112,8 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
                   ],
                 ),
               ),
+              const Icon(CupertinoIcons.chevron_right,
+                  size: 16, color: IosTheme.labelSecondary),
             ],
           ),
           const SizedBox(height: 16),
@@ -1000,7 +1156,7 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
                   label: 'Terneros/Crías',
                   val: '$_ternerosCriasCount cabezas',
                   color: IosTheme.systemIndigo,
-                  icon: CupertinoIcons.sparkles,
+                  icon: Icons.trending_up_rounded,
                 ),
               ),
             ],
@@ -1019,47 +1175,55 @@ _Generado automáticamente desde Ganadería NIC (Offline-First)_''';
                   'Por Sexo:',
                   style: IosTheme.footnote.copyWith(fontWeight: FontWeight.w600),
                 ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.pink.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
-                      const Icon(Icons.female, size: 14, color: Colors.pink),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$_hembrasCount Hembras',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.pink.shade800,
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.pink.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.female, size: 14, color: Colors.pink),
+                            const SizedBox(width: 4),
+                            Text(
+                              '$_hembrasCount Hembras',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.pink.shade800,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.male, size: 14, color: Colors.blue),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$_machosCount Machos',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.blue.shade800,
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.male, size: 14, color: Colors.blue),
+                            const SizedBox(width: 4),
+                            Text(
+                              '$_machosCount Machos',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.blue.shade800,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],

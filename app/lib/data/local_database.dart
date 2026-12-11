@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
+import '../utils/zootecnia_helper.dart';
 
 /// Base de datos SQLite local para uso offline-first.
 /// Espejo del esquema PostgreSQL del servidor (Bloque B operativo).
@@ -25,15 +26,38 @@ class LocalDatabase {
 
     return await openDatabase(
       path,
-      version: 6,
+      version: 9,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
       // CRÍTICO: Habilitar integridad referencial en SQLite
       onOpen: (db) async {
         await db.execute('PRAGMA foreign_keys = ON;');
-        await _ensureCriticalTablesExist(db);
       },
     );
+  }
+
+  final StreamController<void> _changesController = StreamController<void>.broadcast();
+
+  /// Stream reactivo emitido cada vez que cambian datos locales o estado de sync.
+  Stream<void> get onDataChanged => _changesController.stream;
+
+  void notifyDataChanged() {
+    if (!_changesController.isClosed) {
+      _changesController.add(null);
+    }
+  }
+
+  Future<void> _addColumnIfMissing(
+    DatabaseExecutor db,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    final exists = cols.any((c) => c['name'] == column);
+    if (!exists) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $definition;');
+    }
   }
 
   // =========================================================================
@@ -152,6 +176,10 @@ CREATE TABLE IF NOT EXISTS animales (
   sexo             INTEGER NOT NULL,
   fecha_nacimiento TEXT NOT NULL,
   estado           INTEGER NOT NULL DEFAULT 1,
+  madre_id         TEXT,
+  padre_id         TEXT,
+  motivo_baja      TEXT,
+  fecha_baja       TEXT,
   created_at       TEXT NOT NULL,
   is_deleted       INTEGER NOT NULL DEFAULT 0,
   is_synced        INTEGER NOT NULL DEFAULT 0,
@@ -235,6 +263,8 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   fecha_evento   TEXT NOT NULL,
   toro_id        TEXT,
   observaciones  TEXT,
+  created_at     TEXT,
+  is_deleted     INTEGER NOT NULL DEFAULT 0,
   is_synced      INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (animal_id) REFERENCES animales(id)
     ON DELETE CASCADE ON UPDATE NO ACTION
@@ -258,22 +288,47 @@ CREATE TABLE IF NOT EXISTS pesajes (
 )
 ''');
 
-    // Índices para acelerar consultas frecuentes
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_id ON animales(finca_id)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_is_synced ON animales(is_synced)');
+    /// Control de potreros y división de pastoreo
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS potreros (
+  id              TEXT PRIMARY KEY,
+  finca_id        TEXT NOT NULL,
+  nombre          TEXT NOT NULL,
+  area_manzanas   REAL NOT NULL DEFAULT 0.0,
+  tipo_pasto      TEXT,
+  estado          INTEGER NOT NULL DEFAULT 1,
+  created_at      TEXT NOT NULL,
+  is_deleted      INTEGER NOT NULL DEFAULT 0,
+  is_synced       INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (finca_id) REFERENCES fincas(id)
+    ON DELETE CASCADE ON UPDATE NO ACTION
+)
+''');
+
+    // Índices optimizados (sin redundancia de prefijo izquierdo + índices genealógicos y parciales)
     await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_deleted ON animales(finca_id, is_deleted)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_animal_id ON produccion_leche(animal_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_arete ON animales(finca_id, identificacion)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_madre_id ON animales(madre_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_padre_id ON animales(padre_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_unsynced ON animales(id) WHERE is_synced = 0');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_animal_fecha ON produccion_leche(animal_id, fecha DESC)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_fecha ON produccion_leche(fecha)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_registros_salud_animal_id ON registros_salud(animal_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_fecha_animal ON produccion_leche(fecha, animal_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_tratamientos_registro_id ON tratamientos(registro_salud_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_tratamientos_medicamento_id ON tratamientos(medicamento_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_sintomas_enfermedad_id ON sintomas(enfermedad_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_municipios_depto_id ON municipios(departamento_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_comarcas_municipio_id ON comarcas(municipio_id)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_id ON registros_reproductivos(animal_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_evento ON registros_reproductivos(animal_id, tipo_evento, fecha_evento DESC)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_id ON pesajes(animal_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_toro_id ON registros_reproductivos(toro_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_fecha ON pesajes(animal_id, fecha_pesaje DESC)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_fincas_unsynced ON fincas(id) WHERE is_synced = 0');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_prod_unsynced ON produccion_leche(id) WHERE is_synced = 0');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_salud_unsynced ON registros_salud(id) WHERE is_synced = 0');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_repro_unsynced ON registros_reproductivos(id) WHERE is_synced = 0');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_unsynced ON pesajes(id) WHERE is_synced = 0');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_salud_animal_deleted_fecha ON registros_salud(animal_id, is_deleted, fecha_deteccion DESC)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_potreros_finca_deleted ON potreros(finca_id, is_deleted)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_potreros_unsynced ON potreros(id) WHERE is_synced = 0');
   }
 
   // =========================================================================
@@ -331,6 +386,8 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   fecha_evento   TEXT NOT NULL,
   toro_id        TEXT,
   observaciones  TEXT,
+  created_at     TEXT,
+  is_deleted     INTEGER NOT NULL DEFAULT 0,
   is_synced      INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (animal_id) REFERENCES animales(id)
     ON DELETE CASCADE ON UPDATE NO ACTION
@@ -357,11 +414,34 @@ CREATE TABLE IF NOT EXISTS pesajes (
 ''');
       await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_id ON pesajes(animal_id)');
     }
-  }
 
-  /// Verifica defensivamente que todas las tablas operativas existan
-  Future<void> _ensureCriticalTablesExist(Database db) async {
-    await db.execute('''
+    if (oldVersion < 7) {
+      await _addColumnIfMissing(db, 'animales', 'madre_id', 'TEXT');
+      await _addColumnIfMissing(db, 'animales', 'padre_id', 'TEXT');
+      await _addColumnIfMissing(db, 'animales', 'motivo_baja', 'TEXT');
+      await _addColumnIfMissing(db, 'animales', 'fecha_baja', 'TEXT');
+      await _addColumnIfMissing(
+          db, 'registros_reproductivos', 'is_deleted', 'INTEGER NOT NULL DEFAULT 0');
+      await _addColumnIfMissing(db, 'registros_reproductivos', 'created_at', 'TEXT');
+
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_fincas_unsynced ON fincas(id) WHERE is_synced = 0');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_prod_unsynced ON produccion_leche(id) WHERE is_synced = 0');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_salud_unsynced ON registros_salud(id) WHERE is_synced = 0');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_repro_unsynced ON registros_reproductivos(id) WHERE is_synced = 0');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_pesajes_unsynced ON pesajes(id) WHERE is_synced = 0');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_produccion_fecha_animal ON produccion_leche(fecha, animal_id)');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_salud_animal_deleted_fecha ON registros_salud(animal_id, is_deleted, fecha_deteccion DESC)');
+    }
+
+    if (oldVersion < 8) {
+      await db.execute('''
 CREATE TABLE IF NOT EXISTS pesajes (
   id             TEXT PRIMARY KEY,
   animal_id      TEXT NOT NULL,
@@ -376,9 +456,7 @@ CREATE TABLE IF NOT EXISTS pesajes (
     ON DELETE CASCADE ON UPDATE NO ACTION
 )
 ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_id ON pesajes(animal_id)');
-
-    await db.execute('''
+      await db.execute('''
 CREATE TABLE IF NOT EXISTS registros_reproductivos (
   id             TEXT PRIMARY KEY,
   animal_id      TEXT NOT NULL,
@@ -386,17 +464,71 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   fecha_evento   TEXT NOT NULL,
   toro_id        TEXT,
   observaciones  TEXT,
+  created_at     TEXT,
+  is_deleted     INTEGER NOT NULL DEFAULT 0,
   is_synced      INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (animal_id) REFERENCES animales(id)
     ON DELETE CASCADE ON UPDATE NO ACTION
 )
 ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_id ON registros_reproductivos(animal_id)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_evento ON registros_reproductivos(animal_id, tipo_evento, fecha_evento DESC)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_fecha ON pesajes(animal_id, fecha_pesaje DESC)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_animal_fecha ON produccion_leche(animal_id, fecha DESC)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_deleted ON animales(finca_id, is_deleted)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_arete ON animales(finca_id, identificacion)');
+      await db.execute('''
+CREATE TABLE IF NOT EXISTS potreros (
+  id              TEXT PRIMARY KEY,
+  finca_id        TEXT NOT NULL,
+  nombre          TEXT NOT NULL,
+  area_manzanas   REAL NOT NULL DEFAULT 0.0,
+  tipo_pasto      TEXT,
+  estado          INTEGER NOT NULL DEFAULT 1,
+  created_at      TEXT NOT NULL,
+  is_deleted      INTEGER NOT NULL DEFAULT 0,
+  is_synced       INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (finca_id) REFERENCES fincas(id)
+    ON DELETE CASCADE ON UPDATE NO ACTION
+)
+''');
+      await _addColumnIfMissing(db, 'animales', 'madre_id', 'TEXT');
+      await _addColumnIfMissing(db, 'animales', 'padre_id', 'TEXT');
+      await _addColumnIfMissing(db, 'animales', 'motivo_baja', 'TEXT');
+      await _addColumnIfMissing(db, 'animales', 'fecha_baja', 'TEXT');
+      await _addColumnIfMissing(
+          db, 'registros_reproductivos', 'is_deleted', 'INTEGER NOT NULL DEFAULT 0');
+      await _addColumnIfMissing(db, 'registros_reproductivos', 'created_at', 'TEXT');
+
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_id ON pesajes(animal_id)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_id ON registros_reproductivos(animal_id)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_animal_evento ON registros_reproductivos(animal_id, tipo_evento, fecha_evento DESC)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_animal_fecha ON pesajes(animal_id, fecha_pesaje DESC)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_animal_fecha ON produccion_leche(animal_id, fecha DESC)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_deleted ON animales(finca_id, is_deleted)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_finca_arete ON animales(finca_id, identificacion)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_fincas_unsynced ON fincas(id) WHERE is_synced = 0');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_prod_unsynced ON produccion_leche(id) WHERE is_synced = 0');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_salud_unsynced ON registros_salud(id) WHERE is_synced = 0');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_repro_unsynced ON registros_reproductivos(id) WHERE is_synced = 0');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_pesajes_unsynced ON pesajes(id) WHERE is_synced = 0');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_produccion_fecha_animal ON produccion_leche(fecha, animal_id)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_salud_animal_deleted_fecha ON registros_salud(animal_id, is_deleted, fecha_deteccion DESC)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_potreros_finca_deleted ON potreros(finca_id, is_deleted)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_potreros_unsynced ON potreros(id) WHERE is_synced = 0');
+    }
+
+    if (oldVersion < 9) {
+      // Retirar 6 índices redundantes por prefijo izquierdo + índice completo de is_synced
+      await db.execute('DROP INDEX IF EXISTS idx_animales_finca_id');
+      await db.execute('DROP INDEX IF EXISTS idx_animales_is_synced');
+      await db.execute('DROP INDEX IF EXISTS idx_produccion_animal_id');
+      await db.execute('DROP INDEX IF EXISTS idx_produccion_fecha');
+      await db.execute('DROP INDEX IF EXISTS idx_registros_salud_animal_id');
+      await db.execute('DROP INDEX IF EXISTS idx_reproductivos_animal_id');
+      await db.execute('DROP INDEX IF EXISTS idx_pesajes_animal_id');
+
+      // Crear índices faltantes para genealogía, tratamientos y sync parcial
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_unsynced ON animales(id) WHERE is_synced = 0');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_madre_id ON animales(madre_id)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_animales_padre_id ON animales(padre_id)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_reproductivos_toro_id ON registros_reproductivos(toro_id)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_tratamientos_medicamento_id ON tratamientos(medicamento_id)');
+    }
   }
 
   // =========================================================================
@@ -430,37 +562,37 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
       }
 
       for (final d in departamentos) {
-        await txn.insert('departamentos', d, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await _upsert(txn, 'departamentos', d);
       }
       for (final m in municipios) {
         final item = Map<String, dynamic>.from(m);
         if (item['departamento_id'] is String && (item['departamento_id'] as String).trim().isEmpty) {
           item['departamento_id'] = null;
         }
-        await txn.insert('municipios', item, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await _upsert(txn, 'municipios', item);
       }
       for (final c in comarcas) {
         final item = Map<String, dynamic>.from(c);
         if (item['municipio_id'] is String && (item['municipio_id'] as String).trim().isEmpty) {
           item['municipio_id'] = null;
         }
-        await txn.insert('comarcas', item, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await _upsert(txn, 'comarcas', item);
       }
       for (final r in razas) {
-        await txn.insert('razas', r, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await _upsert(txn, 'razas', r);
       }
       for (final e in enfermedades) {
-        await txn.insert('enfermedades', e, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await _upsert(txn, 'enfermedades', e);
       }
       for (final s in sintomas) {
         final item = Map<String, dynamic>.from(s);
         if (item['enfermedad_id'] is String && (item['enfermedad_id'] as String).trim().isEmpty) {
           item['enfermedad_id'] = null;
         }
-        await txn.insert('sintomas', item, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await _upsert(txn, 'sintomas', item);
       }
       for (final m in medicamentos) {
-        await txn.insert('medicamentos', m, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await _upsert(txn, 'medicamentos', m);
       }
     });
   }
@@ -520,6 +652,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     await db.transaction((txn) async {
       await _upsert(txn, 'fincas', data);
     });
+    notifyDataChanged();
   }
 
   Future<Map<String, dynamic>?> getFinca() async {
@@ -537,6 +670,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     await db.transaction((txn) async {
       await _upsert(txn, 'animales', data);
     });
+    notifyDataChanged();
   }
 
   Future<List<Map<String, dynamic>>> getAnimalesByFinca(String fincaId) async {
@@ -551,9 +685,14 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     return await db.rawQuery('''
       SELECT
         a.id,
+        a.finca_id,
+        a.raza_id,
         a.identificacion,
         a.sexo,
         a.fecha_nacimiento,
+        a.estado,
+        a.madre_id,
+        a.padre_id,
         a.is_synced,
         r.nombre      AS raza_nombre,
         r.proposito   AS raza_proposito
@@ -578,16 +717,18 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   Future<double> getLitrosHoy(String fincaId) async {
     final db = await instance.database;
     final hoy = DateTime.now();
-    final fechaStr =
-        '${hoy.year}-${hoy.month.toString().padLeft(2, '0')}-${hoy.day.toString().padLeft(2, '0')}';
+    final fechaStr = ZootecniaHelper.formatYmd(hoy);
+    final nextStr = ZootecniaHelper.nextYmd(hoy);
     final result = await db.rawQuery('''
       SELECT COALESCE(SUM(pl.volumen_litros), 0.0) AS total
       FROM produccion_leche pl
       INNER JOIN animales a ON pl.animal_id = a.id
       WHERE a.finca_id = ?
+        AND a.is_deleted = 0
         AND pl.is_deleted = 0
-        AND pl.fecha LIKE ?
-    ''', [fincaId, '$fechaStr%']);
+        AND pl.fecha >= ?
+        AND pl.fecha < ?
+    ''', [fincaId, fechaStr, nextStr]);
     return (result.first['total'] as num?)?.toDouble() ?? 0.0;
   }
 
@@ -641,42 +782,43 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   // =========================================================================
 
   /// 1. Cálculo de Unidades de Ganado Mayor (UGM) de la finca.
-  /// Factores de conversión:
-  /// - Toro reproductor (Macho > 24 meses): 1.2 UGM
-  /// - Vaca adulta (Hembra > 24 meses): 1.0 UGM
+  /// Si el animal tiene pesaje registrado, usa PesoKg / 450.0 (estándar FAO/IICA 1 UGM = 450 kg PV).
+  /// Si no tiene pesaje, usa factores de conversión por edad y sexo:
+  /// - Toro reproductor (Macho >= 24 meses): 1.2 UGM
+  /// - Vaca adulta (Hembra >= 24 meses): 1.0 UGM
   /// - Novillo / Vaquilla (12 - 24 meses): 0.7 UGM
   /// - Ternero / Ternera (< 12 meses): 0.4 UGM
   Future<double> getUnidadesGanadoMayor(String fincaId) async {
     final animales = await getAnimalesByFinca(fincaId);
     if (animales.isEmpty) return 0.0;
 
+    final ultimoPesoMap = await getUltimosPesajesFinca(fincaId);
     final ahora = DateTime.now();
     double totalUGM = 0.0;
 
     for (final animal in animales) {
-      final fechaNac = DateTime.tryParse(animal['fecha_nacimiento'] as String? ?? '') ?? ahora;
-      final edadMeses = (ahora.difference(fechaNac).inDays / 30.44).floor();
-      final sexo = animal['sexo'] as int? ?? 1;
-
-      if (edadMeses >= 24) {
-        totalUGM += (sexo == 2) ? 1.2 : 1.0; // Toro=1.2, Vaca=1.0
-      } else if (edadMeses >= 12) {
-        totalUGM += 0.7; // Vaquilla / Novillo
-      } else {
-        totalUGM += 0.4; // Ternero / Ternera
-      }
+      final id = animal['id'] as String? ?? '';
+      totalUGM += ZootecniaHelper.calcularUgm(
+        fechaNacimiento: animal['fecha_nacimiento'],
+        sexo: animal['sexo'],
+        ultimoPesoKg: ultimoPesoMap[id],
+        referencia: ahora,
+      );
     }
     return double.parse(totalUGM.toStringAsFixed(1));
   }
 
   /// 2. Animales actualmente en período de retiro sanitario de leche (Tiempo de Carencia).
-  /// Si (fecha_deteccion + dias_retiro_leche) >= hoy, la leche debe descartarse.
+  /// Si un animal tiene múltiples tratamientos activos, conserva siempre el que vence MÁS TARDE
+  /// (mayor días restantes) para evitar liberar leche contaminada antes de tiempo.
   Future<List<Map<String, dynamic>>> getAnimalesEnRetiroLeche(String fincaId) async {
     final db = await instance.database;
-    final ahoraStr = DateTime.now().toIso8601String().substring(0, 10);
+    final hoy = DateTime.now();
+    final hoySoloFecha = DateTime(hoy.year, hoy.month, hoy.day);
+    final ahoraStr = ZootecniaHelper.formatYmd(hoy);
 
-    return await db.rawQuery('''
-      SELECT DISTINCT
+    final rows = await db.rawQuery('''
+      SELECT
         a.id AS animal_id,
         a.identificacion,
         e.nombre AS enfermedad_nombre,
@@ -689,50 +831,93 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
       INNER JOIN tratamientos t ON t.registro_salud_id = rs.id
       INNER JOIN medicamentos m ON t.medicamento_id = m.id
       WHERE a.finca_id = ?
+        AND a.is_deleted = 0
         AND rs.is_deleted = 0
         AND m.dias_retiro_leche > 0
-        AND date(rs.fecha_deteccion, '+' || m.dias_retiro_leche || ' days') >= date(?)
+        AND date(substr(rs.fecha_deteccion, 1, 10), '+' || m.dias_retiro_leche || ' days') >= date(?)
       ORDER BY rs.fecha_deteccion DESC
     ''', [fincaId, ahoraStr]);
+
+    // Deduplicar por animal_id conservando el tratamiento con mayor fecha de fin de retiro
+    final Map<String, Map<String, dynamic>> porAnimal = {};
+    for (final r in rows) {
+      final animalId = r['animal_id'] as String?;
+      if (animalId == null) continue;
+      final fechaDetParsed = DateTime.tryParse(r['fecha_deteccion'] as String? ?? '');
+      if (fechaDetParsed == null) continue;
+      final diasRetiro = (r['dias_retiro_leche'] as num?)?.toInt() ?? 0;
+      final retiro = ZootecniaHelper.calcularRetiroActivo(
+        fechaDetParsed,
+        diasRetiro,
+        hoy: hoySoloFecha,
+      );
+      if (retiro == null) continue;
+
+      final existente = porAnimal[animalId];
+      final diasExistentes = existente != null ? (existente['dias_restantes'] as int? ?? -1) : -1;
+      if (existente == null || retiro.diasRestantes > diasExistentes) {
+        porAnimal[animalId] = {
+          ...r,
+          'dias_restantes': retiro.diasRestantes,
+          'fecha_fin_retiro': ZootecniaHelper.formatYmd(retiro.fechaFinRetiro),
+        };
+      }
+    }
+
+    return porAnimal.values.toList();
   }
 
   /// 3. Resumen completo de KPIs Ganaderos y Producción (Leche, UGM, Retiro, Promedios).
   Future<Map<String, dynamic>> getKPIsProduccion(String fincaId) async {
     final db = await instance.database;
     final hoy = DateTime.now();
-    final fechaStr = '${hoy.year}-${hoy.month.toString().padLeft(2, '0')}-${hoy.day.toString().padLeft(2, '0')}';
+    final fechaStr = ZootecniaHelper.formatYmd(hoy);
+    final nextStr = ZootecniaHelper.nextYmd(hoy);
 
-    // Total litros hoy
-    final litrosHoy = await getLitrosHoy(fincaId);
-    
-    // Masa en Kg (1 L = 1.032 Kg)
-    final kgLecheHoy = double.parse((litrosHoy * 1.032).toStringAsFixed(1));
-
-    // Conteo vacas distintas ordeñadas hoy
-    final resultVacas = await db.rawQuery('''
-      SELECT COUNT(DISTINCT pl.animal_id) AS total_vacas
+    // Consulta única indexada por rango [hoy, mañana) agrupada por animal
+    final prodHoyRows = await db.rawQuery('''
+      SELECT pl.animal_id, SUM(pl.volumen_litros) AS litros
       FROM produccion_leche pl
       INNER JOIN animales a ON pl.animal_id = a.id
       WHERE a.finca_id = ?
+        AND a.is_deleted = 0
         AND pl.is_deleted = 0
-        AND pl.fecha LIKE ?
-    ''', [fincaId, '$fechaStr%']);
-    
-    final vacasOrdenadasHoy = Sqflite.firstIntValue(resultVacas) ?? 0;
-    
-    // Promedio por vaca en ordeño hoy (L/vaca/día)
-    final promedioVaca = vacasOrdenadasHoy > 0 
+        AND pl.fecha >= ?
+        AND pl.fecha < ?
+      GROUP BY pl.animal_id
+    ''', [fincaId, fechaStr, nextStr]);
+
+    // Total UGM y vacas en retiro por tratamiento médico
+    final totalUGM = await getUnidadesGanadoMayor(fincaId);
+    final vacasEnRetiro = await getAnimalesEnRetiroLeche(fincaId);
+    final idsRetiro = vacasEnRetiro.map((r) => r['animal_id'] as String).toSet();
+
+    double litrosHoy = 0.0;
+    double litrosRetiroHoy = 0.0;
+    for (final row in prodHoyRows) {
+      final aId = row['animal_id'] as String?;
+      final litros = (row['litros'] as num?)?.toDouble() ?? 0.0;
+      litrosHoy += litros;
+      if (aId != null && idsRetiro.contains(aId)) {
+        litrosRetiroHoy += litros;
+      }
+    }
+
+    final vacasOrdenadasHoy = prodHoyRows.length;
+    final kgLecheHoy = double.parse(
+      (litrosHoy * ZootecniaHelper.factorDensidadLecheKgPorL).toStringAsFixed(1),
+    );
+    final promedioVaca = vacasOrdenadasHoy > 0
         ? double.parse((litrosHoy / vacasOrdenadasHoy).toStringAsFixed(1))
         : 0.0;
-
-    // Total UGM
-    final totalUGM = await getUnidadesGanadoMayor(fincaId);
-
-    // Vacas en retiro por tratamiento médico
-    final vacasEnRetiro = await getAnimalesEnRetiroLeche(fincaId);
+    final litrosComercializablesHoy = double.parse(
+      (litrosHoy - litrosRetiroHoy).clamp(0.0, double.infinity).toStringAsFixed(1),
+    );
 
     return {
-      'litrosHoy': litrosHoy,
+      'litrosHoy': double.parse(litrosHoy.toStringAsFixed(1)),
+      'litrosComercializablesHoy': litrosComercializablesHoy,
+      'litrosRetiroHoy': double.parse(litrosRetiroHoy.toStringAsFixed(1)),
       'kgLecheHoy': kgLecheHoy,
       'vacasOrdenadasHoy': vacasOrdenadasHoy,
       'promedioVacaDia': promedioVaca,
@@ -742,9 +927,92 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     };
   }
 
-  /// Obtiene el desglose informativo completo del hato por estados (Producción, Gestación, Enfermas, Terneros)
-  Future<Map<String, dynamic>> getResumenDesgloseInformativo(String fincaId) async {
+  /// Evalúa el estado reproductivo real por vaca (máquina de estados unificada):
+  /// Una vaca está en gestación/servicio activo SOLO si su último evento reproductivo
+  /// es 'Preñez', 'Inseminación' o 'Monta' (no 'Parto', 'Aborto' ni 'Celo').
+  /// Si el último evento es 'Preñez', busca el último servicio ('Inseminación' o 'Monta')
+  /// posterior a cualquier 'Parto'/'Aborto' previo para calcular los 283 días desde el servicio.
+  Future<Map<String, Map<String, dynamic>>> getEstadoReproductivoFinca(String fincaId) async {
     final db = await instance.database;
+    final rows = await db.rawQuery('''
+      SELECT rr.*
+      FROM registros_reproductivos rr
+      INNER JOIN animales a ON rr.animal_id = a.id
+      WHERE a.finca_id = ? AND a.is_deleted = 0 AND a.sexo = 1 AND rr.is_deleted = 0
+      ORDER BY rr.fecha_evento DESC, rr.rowid DESC
+    ''', [fincaId]);
+
+    final Map<String, List<Map<String, dynamic>>> porAnimal = {};
+    for (final r in rows) {
+      final id = r['animal_id'] as String?;
+      if (id == null) continue;
+      porAnimal.putIfAbsent(id, () => []).add(r);
+    }
+
+    final hoy = DateTime.now();
+    final hoySoloFecha = DateTime(hoy.year, hoy.month, hoy.day);
+    final Map<String, Map<String, dynamic>> resultado = {};
+
+    for (final entry in porAnimal.entries) {
+      final animalId = entry.key;
+      final historial = entry.value;
+      final ultimo = historial.first;
+      final tipo = (ultimo['tipo_evento'] as String? ?? '').trim();
+      final tipoLower = tipo.toLowerCase();
+
+      if (!ZootecniaHelper.esServicioOGestacion(tipo)) {
+        resultado[animalId] = {
+          'en_gestacion': false,
+          'ultimo_evento': tipo,
+          'fecha_ultimo_evento': ultimo['fecha_evento'],
+        };
+        continue;
+      }
+
+      DateTime fechaBase = DateTime.tryParse(ultimo['fecha_evento'] as String? ?? '') ?? hoy;
+      if (tipoLower.contains('preñ') || tipoLower.contains('pren')) {
+        for (final prev in historial.skip(1)) {
+          final prevTipo = (prev['tipo_evento'] as String? ?? '').toLowerCase().trim();
+          if (prevTipo.contains('parto') || prevTipo.contains('aborto')) {
+            break;
+          }
+          if (prevTipo.contains('insemin') || prevTipo.contains('monta')) {
+            final prevFecha = DateTime.tryParse(prev['fecha_evento'] as String? ?? '');
+            if (prevFecha != null) {
+              final diff = fechaBase.difference(prevFecha).inDays;
+              if (diff >= 0 && diff <= 280) {
+                fechaBase = prevFecha;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      final fechaBaseDia = DateTime(fechaBase.year, fechaBase.month, fechaBase.day);
+      final diasGestacion = hoySoloFecha.difference(fechaBaseDia).inDays;
+      final fechaParto = fechaBaseDia.add(const Duration(days: 283));
+      final diasRestantesParto = fechaParto.difference(hoySoloFecha).inDays;
+
+      resultado[animalId] = {
+        'en_gestacion': diasGestacion >= 0 && diasGestacion <= 330,
+        'confirmada_prenez': tipoLower.contains('preñ') || tipoLower.contains('pren'),
+        'ultimo_evento': tipo,
+        'fecha_servicio_base': fechaBaseDia.toIso8601String(),
+        'dias_gestacion': diasGestacion,
+        'dias_restantes_parto': diasRestantesParto,
+        'fecha_estimada_parto': fechaParto.toIso8601String(),
+      };
+    }
+
+    return resultado;
+  }
+
+  /// Obtiene el desglose informativo completo del hato por estados (Producción, Gestación, Enfermas, Terneros)
+  Future<Map<String, dynamic>> getResumenDesgloseInformativo(
+    String fincaId, {
+    int? vacasOrdenadasHoyPrecalculadas,
+  }) async {
     final animales = await getAnimalesByFinca(fincaId);
     
     int vacasProduccion = 0;
@@ -776,17 +1044,17 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
       }
     }
 
-    // Gestantes confirmadas
-    final gestantesResult = await db.rawQuery('''
-      SELECT COUNT(DISTINCT animal_id) AS total
-      FROM registros_reproductivos
-      WHERE tipo_evento = 'Preñez'
-    ''');
-    vacasGestantes = Sqflite.firstIntValue(gestantesResult) ?? 0;
+    // Gestantes activas de esta finca (excluye vacas que ya parieron o abortaron)
+    final estadoRepro = await getEstadoReproductivoFinca(fincaId);
+    vacasGestantes = estadoRepro.values.where((e) => e['en_gestacion'] == true).length;
 
-    // Producción activa hoy
-    final kpis = await getKPIsProduccion(fincaId);
-    vacasProduccion = kpis['vacasOrdenadasHoy'] as int? ?? 0;
+    // Producción activa hoy (reutiliza el cálculo del KPI si ya está disponible)
+    if (vacasOrdenadasHoyPrecalculadas != null) {
+      vacasProduccion = vacasOrdenadasHoyPrecalculadas;
+    } else {
+      final kpis = await getKPIsProduccion(fincaId);
+      vacasProduccion = kpis['vacasOrdenadasHoy'] as int? ?? 0;
+    }
 
     return {
       'vacasProduccion': vacasProduccion,
@@ -803,20 +1071,64 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     final db = await instance.database;
     final hoy = DateTime.now();
     final hace7Dias = hoy.subtract(const Duration(days: 6));
-    final fechaInicioStr = '${hace7Dias.year}-${hace7Dias.month.toString().padLeft(2, '0')}-${hace7Dias.day.toString().padLeft(2, '0')}';
-    
+    final fechaInicioStr = ZootecniaHelper.formatYmd(hace7Dias);
+    final nextStr = ZootecniaHelper.nextYmd(hoy);
+
     return await db.rawQuery('''
       SELECT 
-        substr(pl.fecha, 1, 10) as fecha_corta,
-        SUM(pl.volumen_litros) as total_litros
+        substr(pl.fecha, 1, 10) AS fecha_corta,
+        SUM(pl.volumen_litros) AS total_litros
       FROM produccion_leche pl
       INNER JOIN animales a ON pl.animal_id = a.id
       WHERE a.finca_id = ?
+        AND a.is_deleted = 0
         AND pl.is_deleted = 0
         AND pl.fecha >= ?
+        AND pl.fecha < ?
       GROUP BY substr(pl.fecha, 1, 10)
       ORDER BY substr(pl.fecha, 1, 10) ASC
-    ''', [fincaId, fechaInicioStr]);
+    ''', [fincaId, fechaInicioStr, nextStr]);
+  }
+
+  /// Promedio diario real (sumando AM + PM por día) de leche en los últimos [dias] días por animal.
+  Future<Map<String, double>> getPromedioLecheDiarioPorFinca(
+    String fincaId, {
+    int dias = 14,
+  }) async {
+    final db = await instance.database;
+    final hoy = DateTime.now();
+    final inicio = hoy.subtract(Duration(days: dias));
+    final inicioStr = ZootecniaHelper.formatYmd(inicio);
+    final nextStr = ZootecniaHelper.nextYmd(hoy);
+
+    final rows = await db.rawQuery('''
+      SELECT animal_id, AVG(litros_dia) AS prom_litros_dia
+      FROM (
+        SELECT
+          pl.animal_id AS animal_id,
+          substr(pl.fecha, 1, 10) AS fecha_dia,
+          SUM(pl.volumen_litros) AS litros_dia
+        FROM produccion_leche pl
+        INNER JOIN animales a ON pl.animal_id = a.id
+        WHERE a.finca_id = ?
+          AND a.is_deleted = 0
+          AND pl.is_deleted = 0
+          AND pl.fecha >= ?
+          AND pl.fecha < ?
+        GROUP BY pl.animal_id, substr(pl.fecha, 1, 10)
+      )
+      GROUP BY animal_id
+    ''', [fincaId, inicioStr, nextStr]);
+
+    final Map<String, double> mapa = {};
+    for (final r in rows) {
+      final aId = r['animal_id'] as String?;
+      final prom = (r['prom_litros_dia'] as num?)?.toDouble() ?? 0.0;
+      if (aId != null && prom > 0) {
+        mapa[aId] = prom;
+      }
+    }
+    return mapa;
   }
 
   /// Medicamentos sugeridos para una enfermedad (basado en historial de la finca).
@@ -859,6 +1171,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     await db.transaction((txn) async {
       await txn.insert('produccion_leche', data, conflictAlgorithm: ConflictAlgorithm.replace);
     });
+    notifyDataChanged();
   }
 
   /// Inserta varios registros de producción en una sola transacción (todo o nada).
@@ -870,6 +1183,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
         await txn.insert('produccion_leche', data, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
+    notifyDataChanged();
   }
 
   Future<List<Map<String, dynamic>>> getProduccionByAnimal(String animalId) async {
@@ -898,9 +1212,15 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     await db.transaction((txn) async {
       await _upsert(txn, 'registros_salud', registro);
 
+      final regId = registro['id'] as String;
+      await txn.delete('registro_salud_sintomas',
+          where: 'registro_salud_id = ?', whereArgs: [regId]);
+      await txn.delete('tratamientos',
+          where: 'registro_salud_id = ?', whereArgs: [regId]);
+
       for (final sintomaId in sintomaIds) {
         await txn.insert('registro_salud_sintomas', {
-          'registro_salud_id': registro['id'],
+          'registro_salud_id': regId,
           'sintoma_id': sintomaId,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
@@ -910,6 +1230,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
             conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
+    notifyDataChanged();
   }
 
   Future<List<Map<String, dynamic>>> getRegistrosSaludByAnimal(String animalId) async {
@@ -923,23 +1244,48 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   Future<List<Map<String, dynamic>>> getUnsyncedRegistrosSalud() async {
     final db = await instance.database;
     final registros = await db.query('registros_salud', where: 'is_synced = ?', whereArgs: [0]);
-    
-    List<Map<String, dynamic>> completos = [];
-    for (var rs in registros) {
-      final registroModificable = Map<String, dynamic>.from(rs);
-      
-      final sintomas = await db.query('registro_salud_sintomas', 
-          where: 'registro_salud_id = ?', whereArgs: [rs['id']]);
-      registroModificable['sintomasIdsMarcados'] = sintomas.map((s) => s['sintoma_id']).toList();
-      
-      final tratamientos = await db.query('tratamientos',
-          where: 'registro_salud_id = ?', whereArgs: [rs['id']]);
-      registroModificable['tratamientosNuevos'] = tratamientos;
-      
-      completos.add(registroModificable);
+    if (registros.isEmpty) return [];
+
+    final ids = registros.map((r) => r['id'] as String).toList();
+    final Map<String, List<dynamic>> sintomasByReg = {};
+    final Map<String, List<Map<String, dynamic>>> tratByReg = {};
+
+    const chunkSize = 400;
+    for (int i = 0; i < ids.length; i += chunkSize) {
+      final end = (i + chunkSize) > ids.length ? ids.length : i + chunkSize;
+      final chunk = ids.sublist(i, end);
+      final placeholders = List.filled(chunk.length, '?').join(',');
+
+      final sintomasRows = await db.rawQuery(
+        'SELECT registro_salud_id, sintoma_id FROM registro_salud_sintomas WHERE registro_salud_id IN ($placeholders)',
+        chunk,
+      );
+      for (final s in sintomasRows) {
+        final rId = s['registro_salud_id'] as String?;
+        if (rId != null) {
+          sintomasByReg.putIfAbsent(rId, () => []).add(s['sintoma_id']);
+        }
+      }
+
+      final tratRows = await db.rawQuery(
+        'SELECT * FROM tratamientos WHERE registro_salud_id IN ($placeholders)',
+        chunk,
+      );
+      for (final t in tratRows) {
+        final rId = t['registro_salud_id'] as String?;
+        if (rId != null) {
+          tratByReg.putIfAbsent(rId, () => []).add(t);
+        }
+      }
     }
-    
-    return completos;
+
+    return registros.map((rs) {
+      final rId = rs['id'] as String;
+      final registroModificable = Map<String, dynamic>.from(rs);
+      registroModificable['sintomasIdsMarcados'] = sintomasByReg[rId] ?? <dynamic>[];
+      registroModificable['tratamientosNuevos'] = tratByReg[rId] ?? <Map<String, dynamic>>[];
+      return registroModificable;
+    }).toList();
   }
 
   // =========================================================================
@@ -948,18 +1294,15 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   Future<void> insertRegistroReproductivo(Map<String, dynamic> registro) async {
     final db = await instance.database;
     await db.transaction((txn) async {
-      await txn.insert(
-        'registros_reproductivos',
-        registro,
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await _upsert(txn, 'registros_reproductivos', registro);
     });
+    notifyDataChanged();
   }
 
   Future<List<Map<String, dynamic>>> getRegistrosReproductivosByAnimal(String animalId) async {
     final db = await instance.database;
     return await db.query('registros_reproductivos',
-        where: 'animal_id = ?',
+        where: 'animal_id = ? AND is_deleted = 0',
         whereArgs: [animalId],
         orderBy: 'fecha_evento DESC');
   }
@@ -980,7 +1323,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
       FROM registros_reproductivos rr
       INNER JOIN animales a ON rr.animal_id = a.id
       LEFT JOIN animales t ON rr.toro_id = t.id
-      WHERE a.finca_id = ?
+      WHERE a.finca_id = ? AND rr.is_deleted = 0
       ORDER BY rr.fecha_evento DESC
     ''', [fincaId]);
   }
@@ -998,6 +1341,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     await db.transaction((txn) async {
       await txn.insert('pesajes', pesaje, conflictAlgorithm: ConflictAlgorithm.replace);
     });
+    notifyDataChanged();
   }
 
   Future<List<Map<String, dynamic>>> getPesajesByAnimal(String animalId) async {
@@ -1025,27 +1369,20 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
 
   Future<int> getPendingSyncCount() async {
     final db = await instance.database;
-    int count = 0;
-
-    final tables = [
-      'fincas',
-      'animales',
-      'produccion_leche',
-      'registros_salud',
-      'tratamientos',
-      'registros_reproductivos',
-      'pesajes'
-    ];
-    for (final table in tables) {
-      try {
-        final result = await db.rawQuery('SELECT COUNT(*) FROM $table WHERE is_synced = 0');
-        count += Sqflite.firstIntValue(result) ?? 0;
-      } catch (_) {
-        // Tabla aún no disponible o en proceso de migración
-      }
+    try {
+      final result = await db.rawQuery('''
+        SELECT
+          (SELECT COUNT(*) FROM fincas WHERE is_synced = 0) +
+          (SELECT COUNT(*) FROM animales WHERE is_synced = 0) +
+          (SELECT COUNT(*) FROM produccion_leche WHERE is_synced = 0) +
+          (SELECT COUNT(*) FROM registros_salud WHERE is_synced = 0) +
+          (SELECT COUNT(*) FROM registros_reproductivos WHERE is_synced = 0) +
+          (SELECT COUNT(*) FROM pesajes WHERE is_synced = 0) AS total
+      ''');
+      return Sqflite.firstIntValue(result) ?? 0;
+    } catch (_) {
+      return 0;
     }
-
-    return count;
   }
 
   /// Verifica si una identificación/arete ya existe en la misma finca (evitar duplicados locales)
@@ -1063,12 +1400,432 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   Future<void> markAsSynced(String table, String id) async {
     final db = await instance.database;
     await db.update(table, {'is_synced': 1}, where: 'id = ?', whereArgs: [id]);
+    notifyDataChanged();
   }
 
   /// Marca los tratamientos de un registro de salud como sincronizados
   Future<void> markTratamientosAsSyncedByRegistro(String registroSaludId) async {
     final db = await instance.database;
-    await db.update('tratamientos', {'is_synced': 1}, where: 'registro_salud_id = ?', whereArgs: [registroSaludId]);
+    await db.update('tratamientos', {'is_synced': 1},
+        where: 'registro_salud_id = ?', whereArgs: [registroSaludId]);
+    notifyDataChanged();
+  }
+
+  /// Marca todos los lotes subidos en un Push en una sola transacción.
+  Future<void> markBatchAsSynced({
+    List<String> fincaIds = const [],
+    List<String> animalIds = const [],
+    List<String> produccionIds = const [],
+    List<String> saludIds = const [],
+    List<String> reproIds = const [],
+    List<String> pesajeIds = const [],
+  }) async {
+    final db = await instance.database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final id in fincaIds) {
+        batch.update('fincas', {'is_synced': 1}, where: 'id = ?', whereArgs: [id]);
+      }
+      for (final id in animalIds) {
+        batch.update('animales', {'is_synced': 1}, where: 'id = ?', whereArgs: [id]);
+      }
+      for (final id in produccionIds) {
+        batch.update('produccion_leche', {'is_synced': 1}, where: 'id = ?', whereArgs: [id]);
+      }
+      for (final id in saludIds) {
+        batch.update('registros_salud', {'is_synced': 1}, where: 'id = ?', whereArgs: [id]);
+        batch.update('tratamientos', {'is_synced': 1},
+            where: 'registro_salud_id = ?', whereArgs: [id]);
+      }
+      for (final id in reproIds) {
+        batch.update('registros_reproductivos', {'is_synced': 1},
+            where: 'id = ?', whereArgs: [id]);
+      }
+      for (final id in pesajeIds) {
+        batch.update('pesajes', {'is_synced': 1}, where: 'id = ?', whereArgs: [id]);
+      }
+      await batch.commit(noResult: true);
+    });
+    notifyDataChanged();
+  }
+
+  Future<({Set<String> existing, Set<String> unsynced})> _loadSyncIds(
+    Transaction txn,
+    String table,
+  ) async {
+    final rows = await txn.rawQuery('SELECT id, is_synced FROM $table');
+    final existing = <String>{};
+    final unsynced = <String>{};
+    for (final r in rows) {
+      final id = r['id'] as String?;
+      if (id == null) continue;
+      existing.add(id);
+      if ((r['is_synced'] as int? ?? 1) == 0) {
+        unsynced.add(id);
+      }
+    }
+    return (existing: existing, unsynced: unsynced);
+  }
+
+  /// Aplica los datos descargados del Pull en una única transacción Batch,
+  /// protegiendo registros locales con `is_synced = 0` para no sobrescribir cambios pendientes.
+  Future<void> applyServerPullBatch(Map<String, dynamic> data) async {
+    final db = await instance.database;
+    final nowIso = DateTime.now().toIso8601String();
+
+    await db.transaction((txn) async {
+      final fincaIds = await _loadSyncIds(txn, 'fincas');
+      final animalIds = await _loadSyncIds(txn, 'animales');
+      final prodIds = await _loadSyncIds(txn, 'produccion_leche');
+      final reproIds = await _loadSyncIds(txn, 'registros_reproductivos');
+      final pesajeIds = await _loadSyncIds(txn, 'pesajes');
+      final saludIds = await _loadSyncIds(txn, 'registros_salud');
+
+      final batch = txn.batch();
+
+      final fincas = (data['fincas'] as List<dynamic>?) ?? const [];
+      for (final f in fincas) {
+        final id = f['id'] as String?;
+        if (id == null || fincaIds.unsynced.contains(id)) continue;
+        final row = <String, dynamic>{
+          'id': id,
+          'nombre': f['nombre'],
+          'municipio_id': f['municipioId'],
+          'comarca': f['comarca'] ?? '',
+          'latitud': (f['latitud'] as num?)?.toDouble() ?? 0.0,
+          'longitud': (f['longitud'] as num?)?.toDouble() ?? 0.0,
+          'created_at': f['createdAt'] ?? nowIso,
+          'is_deleted': (f['isDeleted'] == true) ? 1 : 0,
+          'is_synced': 1,
+        };
+        if (fincaIds.existing.contains(id)) {
+          batch.update('fincas', row, where: 'id = ?', whereArgs: [id]);
+        } else {
+          batch.insert('fincas', row);
+        }
+      }
+
+      final animales = (data['animales'] as List<dynamic>?) ?? const [];
+      for (final a in animales) {
+        final id = a['id'] as String?;
+        if (id == null || animalIds.unsynced.contains(id)) continue;
+        final row = <String, dynamic>{
+          'id': id,
+          'finca_id': a['fincaId'],
+          'raza_id': a['razaId'],
+          'identificacion': a['identificacion'],
+          'sexo': a['sexo'],
+          'fecha_nacimiento': a['fechaNacimiento'],
+          'estado': a['estado'] ?? 1,
+          'madre_id': a['madreId'],
+          'padre_id': a['padreId'],
+          'motivo_baja': a['motivoBaja'],
+          'fecha_baja': a['fechaBaja'],
+          'created_at': a['createdAt'] ?? nowIso,
+          'is_deleted': (a['isDeleted'] == true) ? 1 : 0,
+          'is_synced': 1,
+        };
+
+        if (animalIds.existing.contains(id)) {
+          batch.update('animales', row, where: 'id = ?', whereArgs: [id]);
+        } else {
+          batch.insert('animales', row);
+        }
+      }
+
+      final produccion = (data['produccion'] as List<dynamic>?) ?? const [];
+      for (final p in produccion) {
+        final id = p['id'] as String?;
+        if (id == null || prodIds.unsynced.contains(id)) continue;
+        final row = <String, dynamic>{
+          'id': id,
+          'animal_id': p['animalId'],
+          'fecha': p['fecha'],
+          'jornada': p['jornada'],
+          'volumen_litros': (p['volumenLitros'] as num?)?.toDouble() ?? 0.0,
+          'created_at': p['createdAt'] ?? nowIso,
+          'is_deleted': (p['isDeleted'] == true) ? 1 : 0,
+          'is_synced': 1,
+        };
+        if (prodIds.existing.contains(id)) {
+          batch.update('produccion_leche', row, where: 'id = ?', whereArgs: [id]);
+        } else {
+          batch.insert('produccion_leche', row);
+        }
+      }
+
+      final reproduccion = (data['reproduccion'] as List<dynamic>?) ?? const [];
+      for (final r in reproduccion) {
+        final id = r['id'] as String?;
+        if (id == null || reproIds.unsynced.contains(id)) continue;
+        final row = <String, dynamic>{
+          'id': id,
+          'animal_id': r['animalId'],
+          'tipo_evento': r['tipoEvento'],
+          'fecha_evento': r['fechaEvento'],
+          'toro_id': r['toroId'],
+          'observaciones': r['observaciones'],
+          'created_at': r['createdAt'] ?? nowIso,
+          'is_deleted': (r['isDeleted'] == true) ? 1 : 0,
+          'is_synced': 1,
+        };
+        if (reproIds.existing.contains(id)) {
+          batch.update('registros_reproductivos', row, where: 'id = ?', whereArgs: [id]);
+        } else {
+          batch.insert('registros_reproductivos', row);
+        }
+      }
+
+      final pesajes = (data['pesajes'] as List<dynamic>?) ?? const [];
+      for (final ps in pesajes) {
+        final id = ps['id'] as String?;
+        if (id == null || pesajeIds.unsynced.contains(id)) continue;
+        final row = <String, dynamic>{
+          'id': id,
+          'animal_id': ps['animalId'],
+          'fecha_pesaje': ps['fechaPesaje'],
+          'peso_kg': (ps['pesoKg'] as num?)?.toDouble() ?? 0.0,
+          'metodo_pesaje': ps['metodoPesaje'] ?? 'Báscula Digital',
+          'observaciones': ps['observaciones'],
+          'created_at': ps['createdAt'] ?? nowIso,
+          'is_deleted': (ps['isDeleted'] == true) ? 1 : 0,
+          'is_synced': 1,
+        };
+        if (pesajeIds.existing.contains(id)) {
+          batch.update('pesajes', row, where: 'id = ?', whereArgs: [id]);
+        } else {
+          batch.insert('pesajes', row);
+        }
+      }
+
+      final salud = (data['salud'] as List<dynamic>?) ?? const [];
+      for (final s in salud) {
+        final id = s['id'] as String?;
+        if (id == null || saludIds.unsynced.contains(id)) continue;
+        final row = <String, dynamic>{
+          'id': id,
+          'animal_id': s['animalId'],
+          'enfermedad_id': s['enfermedadId'],
+          'fecha_deteccion': s['fechaDeteccion'],
+          'observaciones': s['observaciones'],
+          'created_at': s['createdAt'] ?? nowIso,
+          'is_deleted': (s['isDeleted'] == true) ? 1 : 0,
+          'is_synced': 1,
+        };
+        if (saludIds.existing.contains(id)) {
+          batch.update('registros_salud', row, where: 'id = ?', whereArgs: [id]);
+        } else {
+          batch.insert('registros_salud', row);
+        }
+
+        batch.delete('registro_salud_sintomas',
+            where: 'registro_salud_id = ?', whereArgs: [id]);
+        final sintomasIds = (s['sintomasIds'] as List<dynamic>?) ?? const [];
+        for (final sintomaId in sintomasIds) {
+          batch.insert(
+            'registro_salud_sintomas',
+            {'registro_salud_id': id, 'sintoma_id': sintomaId.toString()},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+
+        batch.delete('tratamientos',
+            where: 'registro_salud_id = ?', whereArgs: [id]);
+        final tratamientos = (s['tratamientos'] as List<dynamic>?) ?? const [];
+        for (final t in tratamientos) {
+          batch.insert(
+            'tratamientos',
+            {
+              'id': t['id'],
+              'registro_salud_id': id,
+              'medicamento_id': t['medicamentoId'],
+              'dosis_aplicada': (t['dosisAplicada'] as num?)?.toDouble() ?? 0.0,
+              'created_at': nowIso,
+              'is_synced': 1,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      }
+
+      await batch.commit(noResult: true);
+    });
+    notifyDataChanged();
+  }
+
+  // =========================================================================
+  // ANULACIÓN / BAJA Y EDICIÓN DE ESTADO (CORRECCIÓN DE CAPTURAS EN CAMPO)
+  // =========================================================================
+
+  /// Da de baja lógica un animal con motivo y fecha explícita, marcado para sync.
+  Future<void> darBajaAnimal(String animalId, String motivo, String fechaBaja) async {
+    final db = await instance.database;
+    await db.update(
+      'animales',
+      {
+        'is_deleted': 1,
+        'motivo_baja': motivo,
+        'fecha_baja': fechaBaja,
+        'is_synced': 0,
+      },
+      where: 'id = ?',
+      whereArgs: [animalId],
+    );
+    notifyDataChanged();
+  }
+
+  /// Actualiza el estado de salud del animal (1=Sano, 2=Enfermo, 3=En Tratamiento).
+  Future<void> actualizarEstadoSaludAnimal(String animalId, int nuevoEstado) async {
+    final db = await instance.database;
+    await db.update(
+      'animales',
+      {'estado': nuevoEstado, 'is_synced': 0},
+      where: 'id = ?',
+      whereArgs: [animalId],
+    );
+    notifyDataChanged();
+  }
+
+  /// Anula lógicamente un registro de producción de leche.
+  Future<void> anularProduccionLeche(String id) async {
+    final db = await instance.database;
+    await db.update(
+      'produccion_leche',
+      {'is_deleted': 1, 'is_synced': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    notifyDataChanged();
+  }
+
+  /// Anula lógicamente un pesaje.
+  Future<void> anularPesaje(String id) async {
+    final db = await instance.database;
+    await db.update(
+      'pesajes',
+      {'is_deleted': 1, 'is_synced': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    notifyDataChanged();
+  }
+
+  /// Anula lógicamente un registro de salud.
+  Future<void> anularRegistroSalud(String id) async {
+    final db = await instance.database;
+    await db.update(
+      'registros_salud',
+      {'is_deleted': 1, 'is_synced': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    notifyDataChanged();
+  }
+
+  /// Anula lógicamente un evento reproductivo.
+  Future<void> anularRegistroReproductivo(String id) async {
+    final db = await instance.database;
+    await db.update(
+      'registros_reproductivos',
+      {'is_deleted': 1, 'is_synced': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    notifyDataChanged();
+  }
+
+  /// Obtiene la producción ya registrada para una fecha (yyyy-MM-dd) y jornada (1=AM, 2=PM).
+  Future<Map<String, dynamic>> getProduccionJornadaFecha(
+    String fincaId,
+    String fechaYmd,
+    int jornada,
+  ) async {
+    final db = await instance.database;
+    final nextYmd = ZootecniaHelper.nextYmdFromStr(fechaYmd);
+    final rows = await db.rawQuery('''
+      SELECT pl.animal_id, SUM(pl.volumen_litros) AS litros, COUNT(*) AS cnt
+      FROM produccion_leche pl
+      INNER JOIN animales a ON pl.animal_id = a.id
+      WHERE a.finca_id = ?
+        AND a.is_deleted = 0
+        AND pl.is_deleted = 0
+        AND pl.jornada = ?
+        AND pl.fecha >= ?
+        AND pl.fecha < ?
+      GROUP BY pl.animal_id
+    ''', [fincaId, jornada, fechaYmd, nextYmd]);
+
+    double totalLitros = 0.0;
+    int totalRegistros = 0;
+    final Map<String, double> porAnimal = {};
+    for (final row in rows) {
+      final animalId = row['animal_id'] as String?;
+      final litros = (row['volumen_litros'] as num?)?.toDouble() ??
+          (row['litros'] as num?)?.toDouble() ??
+          0.0;
+      final cnt = (row['cnt'] as num?)?.toInt() ?? 0;
+      totalLitros += litros;
+      totalRegistros += cnt;
+      if (animalId != null) {
+        porAnimal[animalId] = litros;
+      }
+    }
+    return {
+      'totalLitros': totalLitros,
+      'count': totalRegistros,
+      'porAnimal': porAnimal,
+    };
+  }
+
+  /// Consulta madre, padre e hijos activos de un animal.
+  Future<Map<String, dynamic>> getGenealogiaAnimal(String animalId) async {
+    final db = await instance.database;
+    final currentRows = await db.rawQuery('''
+      SELECT a.*, r.nombre AS raza_nombre
+      FROM animales a
+      LEFT JOIN razas r ON a.raza_id = r.id
+      WHERE a.id = ?
+      LIMIT 1
+    ''', [animalId]);
+    final animal = currentRows.isNotEmpty ? currentRows.first : null;
+    if (animal == null) {
+      return {
+        'animal': null,
+        'madre': null,
+        'padre': null,
+        'hijos': <Map<String, dynamic>>[],
+      };
+    }
+
+    Map<String, dynamic>? madre;
+    final madreId = animal['madre_id'] as String?;
+    if (madreId != null && madreId.isNotEmpty) {
+      final mRows = await db.query('animales', where: 'id = ?', whereArgs: [madreId], limit: 1);
+      if (mRows.isNotEmpty) madre = mRows.first;
+    }
+
+    Map<String, dynamic>? padre;
+    final padreId = animal['padre_id'] as String?;
+    if (padreId != null && padreId.isNotEmpty) {
+      final pRows = await db.query('animales', where: 'id = ?', whereArgs: [padreId], limit: 1);
+      if (pRows.isNotEmpty) padre = pRows.first;
+    }
+
+    final hijos = await db.rawQuery('''
+      SELECT a.id, a.identificacion, a.sexo, a.fecha_nacimiento, a.madre_id, a.padre_id,
+             r.nombre AS raza_nombre
+      FROM animales a
+      LEFT JOIN razas r ON a.raza_id = r.id
+      WHERE (a.madre_id = ? OR a.padre_id = ?) AND a.is_deleted = 0
+      ORDER BY a.fecha_nacimiento DESC
+    ''', [animalId, animalId]);
+
+    return {
+      'animal': animal,
+      'madre': madre,
+      'padre': padre,
+      'hijos': hijos,
+    };
   }
 
   // =========================================================================
@@ -1093,6 +1850,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
       await txn.delete('animales');
       await txn.delete('fincas');
     });
+    notifyDataChanged();
   }
 
   /// Obtiene todos los registros de una tabla catálogo sin filtros.
@@ -1139,18 +1897,41 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   /// Obtiene un mapa con la última producción de leche para cada hembra de la finca
   Future<Map<String, Map<String, dynamic>>> getUltimasProduccionesFinca(String fincaId) async {
     final db = await instance.database;
-    final results = await db.rawQuery('''
-      SELECT p1.animal_id, p1.volumen_litros, p1.jornada, p1.fecha, p1.created_at
-      FROM produccion_leche p1
-      INNER JOIN animales a ON p1.animal_id = a.id
-      WHERE a.finca_id = ? AND p1.is_deleted = 0
-      ORDER BY p1.fecha DESC, p1.created_at DESC
-    ''', [fincaId]);
+    List<Map<String, dynamic>> results;
+    try {
+      results = await db.rawQuery('''
+        SELECT animal_id, volumen_litros, jornada, fecha, created_at
+        FROM (
+          SELECT pl.animal_id, pl.volumen_litros, pl.jornada, pl.fecha, pl.created_at,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY pl.animal_id
+                   ORDER BY pl.fecha DESC, pl.created_at DESC, pl.rowid DESC
+                 ) AS rn
+          FROM produccion_leche pl
+          INNER JOIN animales a ON pl.animal_id = a.id
+          WHERE a.finca_id = ? AND pl.is_deleted = 0
+        )
+        WHERE rn = 1
+      ''', [fincaId]);
+    } catch (_) {
+      results = await db.rawQuery('''
+        SELECT p1.animal_id, p1.volumen_litros, p1.jornada, p1.fecha, p1.created_at
+        FROM produccion_leche p1
+        INNER JOIN animales a ON p1.animal_id = a.id
+        WHERE a.finca_id = ? AND p1.is_deleted = 0
+          AND p1.id = (
+            SELECT p2.id FROM produccion_leche p2
+            WHERE p2.animal_id = p1.animal_id AND p2.is_deleted = 0
+            ORDER BY p2.fecha DESC, p2.created_at DESC, p2.rowid DESC
+            LIMIT 1
+          )
+      ''', [fincaId]);
+    }
 
     final Map<String, Map<String, dynamic>> map = {};
     for (final row in results) {
-      final animalId = row['animal_id'] as String;
-      if (!map.containsKey(animalId)) {
+      final animalId = row['animal_id'] as String?;
+      if (animalId != null && !map.containsKey(animalId)) {
         map[animalId] = row;
       }
     }
@@ -1162,7 +1943,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     final db = await instance.database;
     final results = await db.query(
       'registros_reproductivos',
-      where: 'animal_id = ? AND LOWER(tipo_evento) = ?',
+      where: 'animal_id = ? AND LOWER(tipo_evento) = ? AND is_deleted = 0',
       whereArgs: [animalId, 'parto'],
       orderBy: 'fecha_evento DESC',
       limit: 1,
@@ -1175,7 +1956,7 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
     final db = await instance.database;
     final results = await db.query(
       'registros_reproductivos',
-      where: 'animal_id = ?',
+      where: 'animal_id = ? AND is_deleted = 0',
       whereArgs: [animalId],
       orderBy: 'fecha_evento DESC',
       limit: 1,
@@ -1186,19 +1967,43 @@ CREATE TABLE IF NOT EXISTS registros_reproductivos (
   /// Obtiene un mapa con el último peso registrado para cada animal de la finca
   Future<Map<String, double>> getUltimosPesajesFinca(String fincaId) async {
     final db = await instance.database;
-    final results = await db.rawQuery('''
-      SELECT p.animal_id, p.peso_kg
-      FROM pesajes p
-      INNER JOIN animales a ON p.animal_id = a.id
-      WHERE a.finca_id = ? AND p.is_deleted = 0
-      ORDER BY p.fecha_pesaje DESC, p.created_at DESC
-    ''', [fincaId]);
+    List<Map<String, dynamic>> results;
+    try {
+      results = await db.rawQuery('''
+        SELECT animal_id, peso_kg
+        FROM (
+          SELECT p.animal_id, p.peso_kg,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY p.animal_id
+                   ORDER BY p.fecha_pesaje DESC, p.created_at DESC, p.rowid DESC
+                 ) AS rn
+          FROM pesajes p
+          INNER JOIN animales a ON p.animal_id = a.id
+          WHERE a.finca_id = ? AND p.is_deleted = 0
+        )
+        WHERE rn = 1
+      ''', [fincaId]);
+    } catch (_) {
+      results = await db.rawQuery('''
+        SELECT p1.animal_id, p1.peso_kg
+        FROM pesajes p1
+        INNER JOIN animales a ON p1.animal_id = a.id
+        WHERE a.finca_id = ? AND p1.is_deleted = 0
+          AND p1.id = (
+            SELECT p2.id FROM pesajes p2
+            WHERE p2.animal_id = p1.animal_id AND p2.is_deleted = 0
+            ORDER BY p2.fecha_pesaje DESC, p2.created_at DESC, p2.rowid DESC
+            LIMIT 1
+          )
+      ''', [fincaId]);
+    }
 
     final Map<String, double> map = {};
     for (final row in results) {
-      final aId = row['animal_id'] as String;
-      if (!map.containsKey(aId)) {
-        map[aId] = (row['peso_kg'] as num).toDouble();
+      final aId = row['animal_id'] as String?;
+      final peso = (row['peso_kg'] as num?)?.toDouble();
+      if (aId != null && peso != null && !map.containsKey(aId)) {
+        map[aId] = peso;
       }
     }
     return map;

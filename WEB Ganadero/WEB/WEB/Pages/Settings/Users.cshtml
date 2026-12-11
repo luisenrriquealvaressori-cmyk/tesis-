@@ -1,0 +1,299 @@
+@page
+@model WEB.Pages.Settings.UsersModel
+@{
+    ViewData["Title"] = "Gestión de Usuarios Web & Seguridad";
+}
+
+<div class="space-y-6">
+    <!-- Header -->
+    <div class="page-header-exec flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">admin_panel_settings</span>
+                    Seguridad &amp; Accesos
+                </span>
+                <span class="text-xs text-slate-500 num-mono">Control de Credenciales</span>
+            </div>
+            <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">Usuarios Web &amp; Roles de Acceso</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Administración de supervisores de campo, auditores y directores con control de privilegios.</p>
+        </div>
+
+        <button type="button" onclick="openModal('modal-create-user')" class="btn-exec-primary shrink-0">
+            <span class="material-symbols-outlined text-base">person_add</span>
+            <span>Nuevo Usuario Web</span>
+        </button>
+    </div>
+
+    <!-- Users Grid Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        @foreach (var u in Model.Usuarios)
+        {
+            <div class="glass-card glass-card-interactive p-5 flex flex-col justify-between">
+                <div>
+                    <!-- Header -->
+                    <div class="flex items-start justify-between mb-3 gap-2">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-11 h-11 rounded-xl @(u.Rol == RolUsuario.Administrador ? "bg-[#294e70]" : "bg-[#3c7359]") text-white flex items-center justify-center font-extrabold text-base shrink-0">
+                                @(string.IsNullOrWhiteSpace(u.Nombre) ? "U" : u.Nombre.Trim()[..1].ToUpper())
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-extrabold text-blue-950 leading-tight truncate">@u.Nombre</h3>
+                                <p class="text-[11px] text-slate-500 mt-0.5 font-medium truncate">@u.Email</p>
+                            </div>
+                        </div>
+
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 @(u.Rol == RolUsuario.Administrador ? "bg-blue-50 text-blue-800 border border-blue-200" : "bg-emerald-50 text-emerald-800 border border-emerald-200")">
+                            @u.Rol
+                        </span>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1 text-xs mt-3">
+                        <div class="flex justify-between gap-2">
+                            <span class="text-slate-500">Cargo / Puesto:</span>
+                            <strong class="text-slate-800 font-bold truncate">@(u.Cargo ?? "Supervisor Pecuario")</strong>
+                        </div>
+                        <div class="flex justify-between gap-2">
+                            <span class="text-slate-500">Fecha de Alta:</span>
+                            <span class="text-slate-600 font-medium num-mono">@API.Services.ZootecniaHelper.ConvertirANicaragua(u.CreatedAt).ToString("dd/MM/yyyy")</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer Action -->
+                <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <span class="text-[11px] text-emerald-700 font-bold">Activo</span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button"
+                                data-id="@u.Id"
+                                data-name="@u.Nombre"
+                                data-email="@u.Email"
+                                data-rol="@u.Rol"
+                                data-cargo="@(u.Cargo ?? "")"
+                                onclick="openEditUserModalFromBtn(this)"
+                                title="Editar usuario"
+                                aria-label="Editar usuario @u.Nombre"
+                                class="p-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-800 rounded-lg transition border border-slate-200 inline-flex items-center justify-center">
+                            <span class="material-symbols-outlined text-sm">edit</span>
+                        </button>
+                        <button type="button"
+                                data-id="@u.Id"
+                                data-name="@u.Nombre"
+                                onclick="openResetUserModalFromBtn(this)"
+                                class="px-2.5 py-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-800 font-bold rounded-lg text-xs transition border border-slate-200 inline-flex items-center gap-1">
+                            <span class="material-symbols-outlined text-sm">key</span>
+                            <span>Clave</span>
+                        </button>
+                        @if (!string.Equals(u.Email, User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value, StringComparison.OrdinalIgnoreCase))
+                        {
+                            <form method="post" asp-page-handler="DeleteUser" class="inline"
+                                  onsubmit="return confirm('¿Deseas desactivar el acceso web de este usuario?');">
+                                <input type="hidden" name="userId" value="@u.Id" />
+                                <button type="submit"
+                                        title="Desactivar usuario"
+                                        aria-label="Desactivar usuario @u.Nombre"
+                                        class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl transition border border-rose-200 inline-flex items-center justify-center">
+                                    <span class="material-symbols-outlined text-sm">person_off</span>
+                                </button>
+                            </form>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (Model.UsuariosInactivos.Any())
+    {
+        <details class="glass-card p-5">
+            <summary class="cursor-pointer list-none flex items-center justify-between text-xs font-extrabold text-slate-700">
+                <span class="inline-flex items-center gap-2">
+                    <span class="material-symbols-outlined text-base text-slate-500">person_off</span>
+                    <span>Cuentas Desactivadas (@Model.UsuariosInactivos.Count)</span>
+                </span>
+                <span class="text-[11px] font-semibold text-slate-500">Clic para ver / reactivar</span>
+            </summary>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4 pt-4 border-t border-slate-100">
+                @foreach (var u in Model.UsuariosInactivos)
+                {
+                    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <h4 class="text-xs font-extrabold text-slate-700 truncate">@u.Nombre</h4>
+                            <p class="text-[11px] text-slate-500 truncate">@u.Email · @u.Rol</p>
+                        </div>
+                        <form method="post" asp-page-handler="ReactivateUser" class="shrink-0"
+                              onsubmit="return confirm('¿Deseas reactivar el acceso web de este usuario?');">
+                            <input type="hidden" name="userId" value="@u.Id" />
+                            <button type="submit"
+                                    class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs transition border border-emerald-200 inline-flex items-center gap-1">
+                                <span class="material-symbols-outlined text-sm">how_to_reg</span>
+                                <span>Reactivar</span>
+                            </button>
+                        </form>
+                    </div>
+                }
+            </div>
+        </details>
+    }
+</div>
+
+<!-- Modal Crear Usuario -->
+<div id="modal-create-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-create-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+            <h3 id="modal-create-user-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                <span class="material-symbols-outlined text-blue-700">person_add</span>
+                Registrar Usuario Web
+            </h3>
+            <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-create-user')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                <span class="material-symbols-outlined text-2xl">close</span>
+            </button>
+        </div>
+
+        <form method="post" asp-page-handler="CreateUser" class="space-y-3.5 text-xs">
+            <div asp-validation-summary="ModelOnly" class="text-xs text-rose-600 font-semibold"></div>
+            <div>
+                <label for="Input_Nombre" class="block font-bold text-slate-600 uppercase mb-1">Nombre Completo</label>
+                <input type="text" asp-for="Input.Nombre" required placeholder="Ej: Dr. Carlos Mendoza" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                <span asp-validation-for="Input.Nombre" class="text-[11px] text-rose-600"></span>
+            </div>
+            <div>
+                <label for="Input_Email" class="block font-bold text-slate-600 uppercase mb-1">Correo Electrónico</label>
+                <input type="email" asp-for="Input.Email" required placeholder="carlos@ganaderianic.com" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                <span asp-validation-for="Input.Email" class="text-[11px] text-rose-600"></span>
+            </div>
+            <div>
+                <label for="Input_Clave" class="block font-bold text-slate-600 uppercase mb-1">Contraseña Inicial</label>
+                <div class="relative">
+                    <input type="password" asp-for="Input.Clave" minlength="6" required placeholder="••••••••" class="w-full p-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    <button type="button" aria-label="Mostrar u ocultar contraseña" aria-pressed="false" onclick="togglePasswordField('Input_Clave', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                        <span class="material-symbols-outlined text-base">visibility</span>
+                    </button>
+                </div>
+                <span asp-validation-for="Input.Clave" class="text-[11px] text-rose-600"></span>
+            </div>
+            <div>
+                <label for="Input_Rol" class="block font-bold text-slate-600 uppercase mb-1">Rol de Acceso</label>
+                <select asp-for="Input.Rol" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                    <option value="Supervisor">Supervisor Pecuario (Lectura / Reportes)</option>
+                    <option value="Administrador">Administrador Total del Sistema</option>
+                </select>
+            </div>
+            <div>
+                <label for="Input_Cargo" class="block font-bold text-slate-600 uppercase mb-1">Cargo / Puesto</label>
+                <input type="text" asp-for="Input.Cargo" placeholder="Ej: Médico Veterinario Zootecnista" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+            </div>
+            <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
+                <button type="button" onclick="closeModal('modal-create-user')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                <button type="submit" class="btn-exec-primary">Guardar Usuario</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Editar Usuario -->
+<div id="modal-edit-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-edit-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+            <h3 id="modal-edit-user-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                <span class="material-symbols-outlined text-blue-700">manage_accounts</span>
+                Editar Usuario Web
+            </h3>
+            <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-edit-user')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                <span class="material-symbols-outlined text-2xl">close</span>
+            </button>
+        </div>
+
+        <form method="post" asp-page-handler="EditUser" class="space-y-3.5 text-xs">
+            <input type="hidden" id="edit-web-id" asp-for="EditInput.UserId" />
+            <div>
+                <label for="EditInput_Nombre" class="block font-bold text-slate-600 uppercase mb-1">Nombre Completo</label>
+                <input type="text" asp-for="EditInput.Nombre" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                <span asp-validation-for="EditInput.Nombre" class="text-[11px] text-rose-600"></span>
+            </div>
+            <div>
+                <label for="EditInput_Email" class="block font-bold text-slate-600 uppercase mb-1">Correo Electrónico</label>
+                <input type="email" asp-for="EditInput.Email" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                <span asp-validation-for="EditInput.Email" class="text-[11px] text-rose-600"></span>
+            </div>
+            <div>
+                <label for="EditInput_Rol" class="block font-bold text-slate-600 uppercase mb-1">Rol de Acceso</label>
+                <select asp-for="EditInput.Rol" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
+                    <option value="Supervisor">Supervisor Pecuario (Lectura / Reportes)</option>
+                    <option value="Administrador">Administrador Total del Sistema</option>
+                </select>
+            </div>
+            <div>
+                <label for="EditInput_Cargo" class="block font-bold text-slate-600 uppercase mb-1">Cargo / Puesto</label>
+                <input type="text" asp-for="EditInput.Cargo" placeholder="Ej: Médico Veterinario Zootecnista" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+            </div>
+            <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
+                <button type="button" onclick="closeModal('modal-edit-user')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                <button type="submit" class="btn-exec-primary">Guardar Cambios</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Reset Clave Usuario Web -->
+<div id="modal-reset-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-reset-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+            <h3 id="modal-reset-user-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                <span class="material-symbols-outlined text-blue-700">key</span>
+                Cambiar Contraseña
+            </h3>
+            <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-reset-user')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                <span class="material-symbols-outlined text-2xl">close</span>
+            </button>
+        </div>
+
+        <p class="text-xs text-slate-500 mb-4">Nueva contraseña para: <strong id="reset-web-name" class="text-slate-800">Usuario</strong>.</p>
+
+        <form method="post" asp-page-handler="ResetPassword" class="space-y-4 text-xs">
+            <input type="hidden" id="reset-web-id" asp-for="ResetInput.UserId" />
+            <div>
+                <label for="ResetInput_NuevaClave" class="block font-bold text-slate-600 uppercase mb-1">Nueva Contraseña</label>
+                <div class="relative">
+                    <input type="password" asp-for="ResetInput.NuevaClave" minlength="6" placeholder="Mínimo 6 caracteres" required class="w-full p-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
+                    <button type="button" aria-label="Mostrar u ocultar contraseña" aria-pressed="false" onclick="togglePasswordField('ResetInput_NuevaClave', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 p-1 rounded-lg">
+                        <span class="material-symbols-outlined text-base">visibility</span>
+                    </button>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
+                <button type="button" onclick="closeModal('modal-reset-user')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
+                <button type="submit" class="btn-exec-primary">Actualizar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function openEditUserModalFromBtn(btn) {
+            document.getElementById('edit-web-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('EditInput_Nombre').value = btn.getAttribute('data-name') || '';
+            document.getElementById('EditInput_Email').value = btn.getAttribute('data-email') || '';
+            document.getElementById('EditInput_Rol').value = btn.getAttribute('data-rol') || 'Supervisor';
+            document.getElementById('EditInput_Cargo').value = btn.getAttribute('data-cargo') || '';
+            openModal('modal-edit-user');
+        }
+
+        function openResetUserModalFromBtn(btn) {
+            document.getElementById('reset-web-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('reset-web-name').textContent = btn.getAttribute('data-name') || 'Usuario';
+            openModal('modal-reset-user');
+        }
+
+        @if (!string.IsNullOrEmpty(Model.ReopenModalId))
+        {
+            <text>
+            document.addEventListener('DOMContentLoaded', function () {
+                openModal(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ReopenModalId)));
+            });
+            </text>
+        }
+    </script>
+}

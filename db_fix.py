@@ -8,7 +8,7 @@ Correcciones que aplica:
   4. Registrar las 3 migraciones pendientes en __EFMigrationsHistory
 """
 
-import subprocess, sys
+import os, subprocess, sys
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -20,14 +20,9 @@ except ImportError:
     subprocess.check_call([sys.executable, "-m", "pip", "install", "psycopg2-binary", "-q"])
     import psycopg2
 
-CONN = {
-    "host": "ep-fancy-unit-axb2z72v.c-4.us-east-2.aws.neon.tech",
-    "dbname": "neondb",
-    "user": "neondb_owner",
-    "password": "npg_dM8UfQ0kTbWw",
-    "sslmode": "require",
-    "connect_timeout": 15
-}
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    raise SystemExit("Error: define la variable de entorno DATABASE_URL (formato postgres://... o keyword=value).")
 
 def ok(msg):  print(f"  \033[92m✔\033[0m {msg}")
 def warn(msg): print(f"  \033[93m⚠\033[0m {msg}")
@@ -35,8 +30,8 @@ def err(msg):  print(f"  \033[91m✘\033[0m {msg}")
 def step(msg): print(f"\n\033[1m{msg}\033[0m")
 
 try:
-    print("\nConectando a NeonDB...")
-    conn = psycopg2.connect(**CONN)
+    print("\nConectando a PostgreSQL...")
+    conn = psycopg2.connect(DATABASE_URL, connect_timeout=15)
     conn.autocommit = False
     cur = conn.cursor()
     ok("Conectado.")

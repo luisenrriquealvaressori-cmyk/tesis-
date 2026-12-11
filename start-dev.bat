@@ -23,9 +23,9 @@ echo Para ejecutar el Backend (.NET 9):
 echo    cd API\API
 echo    dotnet run
 echo.
-echo Para ejecutar la Web (React + Vite):
-echo    cd WEB\web
-echo    npm run dev
+echo Para ejecutar la Web (ASP.NET Core C#):
+echo    cd "WEB Ganadero\WEB\WEB"
+echo    dotnet run
 echo.
 echo Para ejecutar la App Movil (Flutter):
 echo    cd app

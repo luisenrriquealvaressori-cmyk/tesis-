@@ -99,6 +99,10 @@ namespace API.DTOs
         public SexoAnimal Sexo { get; set; }
         public DateTime FechaNacimiento { get; set; }
         public EstadoSalud Estado { get; set; }
+        public Guid? MadreId { get; set; }
+        public Guid? PadreId { get; set; }
+        public string? MotivoBaja { get; set; }
+        public DateTime? FechaBaja { get; set; }
         public bool IsDeleted { get; set; } = false;
     }
 
@@ -189,6 +193,10 @@ namespace API.DTOs
         public int Sexo { get; set; }
         public DateTime FechaNacimiento { get; set; }
         public int Estado { get; set; }
+        public Guid? MadreId { get; set; }
+        public Guid? PadreId { get; set; }
+        public string? MotivoBaja { get; set; }
+        public DateTime? FechaBaja { get; set; }
         public DateTime CreatedAt { get; set; }
         public bool IsDeleted { get; set; }
     }

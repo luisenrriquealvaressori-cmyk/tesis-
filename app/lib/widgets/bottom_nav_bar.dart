@@ -14,6 +14,24 @@ class BottomNavBar extends StatelessWidget {
     required this.onTap,
   });
 
+  static void handleTabTap(BuildContext context, int index, int currentIndex) {
+    if (index == currentIndex) return;
+    switch (index) {
+      case 0:
+        context.go('/dashboard');
+        break;
+      case 1:
+        context.go('/ganado');
+        break;
+      case 2:
+        context.go('/milking');
+        break;
+      case 3:
+        context.go('/health_record');
+        break;
+    }
+  }
+
   void _showQuickActionsSheet(BuildContext context) {
     HapticFeedback.mediumImpact();
     showModalBottomSheet<void>(
@@ -54,10 +72,10 @@ class BottomNavBar extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFDCFCE7),
+                    color: const Color(0xFFEFF6F2),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(CupertinoIcons.plus_circle_fill, color: Color(0xFF16A34A), size: 22),
+                  child: const Icon(CupertinoIcons.plus_circle_fill, color: IosTheme.primaryEmerald, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -114,9 +132,17 @@ class BottomNavBar extends StatelessWidget {
               ctx,
               title: 'Registrar animal',
               subtitle: 'Ficha individual, raza y propósito',
-              icon: CupertinoIcons.paw_solid,
+              icon: Icons.agriculture_rounded,
               accentColor: IosTheme.primaryEmerald,
               route: '/register_animal',
+            ),
+            _buildActionItem(
+              ctx,
+              title: 'Lotes y Logística',
+              subtitle: 'Desglose productivo, gestantes, enfermos y terneros',
+              icon: CupertinoIcons.square_stack_3d_up_fill,
+              accentColor: IosTheme.systemBlue,
+              route: '/logistics',
             ),
             const SizedBox(height: 8),
             TextButton(
@@ -211,9 +237,9 @@ class BottomNavBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           height: 72,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.98),
             borderRadius: BorderRadius.circular(36),
@@ -224,61 +250,77 @@ class BottomNavBar extends StatelessWidget {
             boxShadow: IosTheme.floatingShadow,
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _buildNavItem(
-                index: 0,
-                label: 'Inicio',
-                icon: CupertinoIcons.square_grid_2x2,
-                selectedIcon: CupertinoIcons.square_grid_2x2_fill,
+              Expanded(
+                child: _buildNavItem(
+                  index: 0,
+                  label: 'Inicio',
+                  icon: CupertinoIcons.square_grid_2x2,
+                  selectedIcon: CupertinoIcons.square_grid_2x2_fill,
+                ),
               ),
-              _buildNavItem(
-                index: 1,
-                label: 'Mi Hato',
-                icon: CupertinoIcons.paw,
-                selectedIcon: CupertinoIcons.paw_solid,
+              Expanded(
+                child: _buildNavItem(
+                  index: 1,
+                  label: 'Mi Hato',
+                  icon: Icons.agriculture_outlined,
+                  selectedIcon: Icons.agriculture_rounded,
+                ),
               ),
 
               // ── Botón Central de Registro Rápido (Action Center) ──
-              Semantics(
-                button: true,
-                label: 'Registro rápido',
-                excludeSemantics: true,
-                child: GestureDetector(
-                  onTap: () => _showQuickActionsSheet(context),
-                  behavior: HitTestBehavior.opaque,
-                  child: Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [IosTheme.primaryEmerald, IosTheme.systemGreen],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: IosTheme.systemGreen.withValues(alpha: 0.35),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Semantics(
+                  button: true,
+                  label: 'Registro rápido',
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    onTap: () => _showQuickActionsSheet(context),
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
+                      width: 50,
+                      height: 50,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [IosTheme.primaryEmerald, IosTheme.systemGreen],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                      ],
-                    ),
-                    child: const Icon(
-                      CupertinoIcons.plus,
-                      color: Colors.white,
-                      size: 28,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: IosTheme.systemGreen.withValues(alpha: 0.35),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        CupertinoIcons.plus,
+                        color: Colors.white,
+                        size: 26,
+                      ),
                     ),
                   ),
                 ),
               ),
 
-              _buildNavItem(
-                index: 2,
-                label: 'Salud',
-                icon: CupertinoIcons.bandage,
-                selectedIcon: CupertinoIcons.bandage_fill,
+              Expanded(
+                child: _buildNavItem(
+                  index: 2,
+                  label: 'Ordeño',
+                  icon: CupertinoIcons.drop,
+                  selectedIcon: CupertinoIcons.drop_fill,
+                ),
+              ),
+              Expanded(
+                child: _buildNavItem(
+                  index: 3,
+                  label: 'Salud',
+                  icon: CupertinoIcons.bandage,
+                  selectedIcon: CupertinoIcons.bandage_fill,
+                ),
               ),
             ],
           ),
@@ -311,8 +353,8 @@ class BottomNavBar extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
-          constraints: const BoxConstraints(minHeight: 56, minWidth: 64),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          constraints: const BoxConstraints(minHeight: 54, minWidth: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           decoration: BoxDecoration(
             color: isSelected
                 ? IosTheme.primaryEmerald.withValues(alpha: 0.12)
@@ -323,7 +365,7 @@ class BottomNavBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(isSelected ? selectedIcon : icon, size: 24, color: color),
+              Icon(isSelected ? selectedIcon : icon, size: 22, color: color),
               const SizedBox(height: 2),
               Text(
                 label,

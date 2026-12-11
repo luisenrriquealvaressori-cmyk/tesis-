@@ -155,6 +155,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     // ── Tarjeta de Cristal Traslúcida ─────────────────────────
                     IosGlassContainer(
+                      blur: true,
                       blurSigma: 24,
                       backgroundColor: Colors.white.withValues(alpha: 0.88),
                       padding: const EdgeInsets.all(22),
@@ -258,7 +259,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     IosListTile(
                                       title: 'Control Zootécnico',
                                       subtitle: 'Censo de ganado, UGM y producción',
-                                      leading: Icon(CupertinoIcons.paw_solid,
+                                      leading: Icon(Icons.agriculture_rounded,
                                           color: IosTheme.systemGreen),
                                     ),
                                   ],
@@ -278,7 +279,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 24),
                     Text(
-                      'Ganadería NIC · v2.0',
+                      'Ganadería NIC · v2.2',
                       style: IosTheme.footnote.copyWith(
                         color: Colors.white.withValues(alpha: 0.7),
                       ),

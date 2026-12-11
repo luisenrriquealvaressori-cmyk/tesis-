@@ -3,8 +3,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dropdown_search/dropdown_search.dart';
-import 'package:uuid/uuid.dart';
+import 'package:provider/provider.dart';
 import '../data/local_database.dart';
+import '../providers/auth_provider.dart';
+import '../utils/id_generator.dart';
+import '../utils/zootecnia_helper.dart';
+import '../widgets/notification_service.dart';
+import 'qr_scanner_screen.dart';
 import '../services/draft_storage_service.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/ios_widgets.dart';
@@ -21,7 +26,6 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _observacionesController = TextEditingController();
   final _areteCriaController = TextEditingController();
-  final _uuid = const Uuid();
 
   int _selectedSegment = 0; // 0 = Nuevo Registro, 1 = Historial & Seguimiento
   List<Map<String, dynamic>> _historialEventos = [];
@@ -47,15 +51,25 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
 
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _draftClosed = false;
 
   @override
   void initState() {
     super.initState();
+    _observacionesController.addListener(_scheduleDraft);
+    _areteCriaController.addListener(_scheduleDraft);
     _loadCatalogs();
   }
 
   @override
   void dispose() {
+    if (!_draftClosed) {
+      DraftStorageService.instance.cancelScheduled('reproductive_record');
+      final snapshot = _buildDraftData();
+      if (snapshot != null) {
+        DraftStorageService.instance.saveDraft('reproductive_record', snapshot);
+      }
+    }
     _observacionesController.dispose();
     _areteCriaController.dispose();
     super.dispose();
@@ -112,12 +126,57 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
     }
   }
 
+  String? _ultimoServicioToroId;
+
   Future<void> _fetchVacaContext(String vacaId) async {
     final ultimoParto = await LocalDatabase.instance.getUltimoParto(vacaId);
+    final eventos = await LocalDatabase.instance.getRegistrosReproductivosByAnimal(vacaId);
+    String? ultimoToroId;
+    for (final ev in eventos) {
+      final tipo = ev['tipo_evento']?.toString();
+      final tid = ev['toro_id']?.toString();
+      if ((tipo == 'Inseminación' || tipo == 'Monta') && tid != null && tid.isNotEmpty) {
+        ultimoToroId = tid;
+        break;
+      }
+    }
+    if (!mounted) return;
     setState(() {
       _ultimoPartoVaca = ultimoParto;
+      _ultimoServicioToroId = ultimoToroId;
       _recalcularDiasAbiertos();
     });
+  }
+
+  String? _detectarRiesgoConsanguinidad() {
+    final vaca = _selectedVaca;
+    final toro = _selectedToro;
+    if (vaca == null || toro == null) return null;
+
+    final vacaId = vaca['id']?.toString();
+    final toroId = toro['id']?.toString();
+    final vacaMadre = vaca['madre_id']?.toString();
+    final vacaPadre = vaca['padre_id']?.toString();
+    final toroMadre = toro['madre_id']?.toString();
+    final toroPadre = toro['padre_id']?.toString();
+
+    if (vacaPadre != null && vacaPadre.isNotEmpty && vacaPadre == toroId) {
+      return 'Padre e hija: el toro seleccionado figura como padre directo de esta vaca.';
+    }
+    if (toroMadre != null && toroMadre.isNotEmpty && toroMadre == vacaId) {
+      return 'Madre e hijo: la vaca seleccionada figura como madre directa de este toro.';
+    }
+    if (vacaMadre != null && vacaMadre.isNotEmpty && vacaMadre == toroMadre &&
+        vacaPadre != null && vacaPadre.isNotEmpty && vacaPadre == toroPadre) {
+      return 'Hermanos completos: la vaca y el toro comparten la misma madre y el mismo padre.';
+    }
+    if (vacaMadre != null && vacaMadre.isNotEmpty && vacaMadre == toroMadre) {
+      return 'Medios hermanos maternos: la vaca y el toro comparten la misma madre.';
+    }
+    if (vacaPadre != null && vacaPadre.isNotEmpty && vacaPadre == toroPadre) {
+      return 'Medios hermanos paternos: la vaca y el toro comparten el mismo padre.';
+    }
+    return null;
   }
 
   Future<void> _loadDraft() async {
@@ -135,17 +194,41 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
           if (match.isNotEmpty) _selectedToro = match;
         }
       });
+      DraftStorageService.instance.cancelScheduled('reproductive_record');
+      if (mounted) {
+        final savedAt = DateTime.tryParse(draft['saved_at']?.toString() ?? '');
+        final horaStr = savedAt != null
+            ? '${savedAt.hour.toString().padLeft(2, '0')}:${savedAt.minute.toString().padLeft(2, '0')}'
+            : 'reciente';
+        AppNotificationService.info(
+          context,
+          'Borrador restaurado ($horaStr)',
+          subtitle: 'Se recuperó el evento reproductivo en curso.',
+        );
+      }
     }
   }
 
-  Future<void> _saveCurrentDraft() async {
-    if (_selectedVaca == null && _selectedTipoEvento == null && _observacionesController.text.isEmpty) return;
-    await DraftStorageService.instance.saveDraft('reproductive_record', {
+  Map<String, dynamic>? _buildDraftData() {
+    if (!_isFormDirty()) return null;
+    return {
       'vaca_id': _selectedVaca?['id'],
       'toro_id': _selectedToro?['id'],
       'tipo_evento': _selectedTipoEvento,
       'observaciones': _observacionesController.text,
-    });
+      'saved_at': DateTime.now().toIso8601String(),
+    };
+  }
+
+  void _scheduleDraft() {
+    if (_draftClosed) return;
+    DraftStorageService.instance.scheduleSave('reproductive_record', _buildDraftData);
+  }
+
+  Future<void> _saveCurrentDraft() async {
+    final data = _buildDraftData();
+    if (data == null) return;
+    await DraftStorageService.instance.saveDraft('reproductive_record', data);
   }
 
   bool _isFormDirty() {
@@ -181,9 +264,13 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
     );
 
     if (result == 'discard') {
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('reproductive_record');
       await DraftStorageService.instance.clearDraft('reproductive_record');
       return true;
     } else if (result == 'save') {
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('reproductive_record');
       return true;
     }
     return false;
@@ -204,7 +291,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
-              primary: Color(0xFF16A34A), // Verde
+              primary: IosTheme.primaryEmerald, // Verde mate
             ),
           ),
           child: child!,
@@ -222,23 +309,20 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
   Future<void> _guardarRegistro() async {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedVaca == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor, selecciona una vaca')),
-      );
+      AppNotificationService.warning(context, 'Selecciona una vaca');
       return;
     }
     if (_selectedTipoEvento == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor, selecciona el tipo de evento')),
-      );
+      AppNotificationService.warning(context, 'Selecciona el tipo de evento');
       return;
     }
 
+    final usuarioId = context.read<AuthProvider>().usuarioId ?? 'local_user';
     setState(() => _isSaving = true);
 
     try {
       final registro = {
-        'id': _uuid.v4(),
+        'id': IdGenerator.forRecord(usuarioId, 'registro_reproductivo'),
         'animal_id': _selectedVaca!['id'],
         'tipo_evento': _selectedTipoEvento,
         'fecha_evento': _fechaEvento.toIso8601String(),
@@ -246,28 +330,41 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
         'observaciones': _selectedTipoEvento == 'Parto'
             ? 'Parto registrado. Crías: $_cantidadCrias. Sexo: ${_sexoCria == 1 ? 'Hembra' : 'Macho'}. Arete: ${_areteCriaController.text.trim().isNotEmpty ? _areteCriaController.text.trim() : 'Auto'}. ${_observacionesController.text.trim()}'
             : _observacionesController.text.trim(),
+        'created_at': DateTime.now().toIso8601String(),
+        'is_deleted': 0,
         'is_synced': 0, // Pendiente de sincronizar
       };
 
       await LocalDatabase.instance.insertRegistroReproductivo(registro);
 
-      // Si es un Parto, crear e ingresar automáticamente la nueva cría en el censo
+      // Si es un Parto, crear e ingresar automáticamente la nueva cría en el censo (verificando arete único)
       if (_selectedTipoEvento == 'Parto') {
+        final fincaIdVaca = _selectedVaca!['finca_id'] as String;
+        final areteIngresado = _areteCriaController.text.trim();
         for (int i = 0; i < _cantidadCrias; i++) {
-          final idCria = _uuid.v4();
-          final areteIngresado = _areteCriaController.text.trim();
-          final areteFinal = areteIngresado.isNotEmpty
-              ? (i == 0 ? areteIngresado : '$areteIngresado-B')
-              : 'CRIA-${_selectedVaca!['identificacion']}-${(i + 1)}';
+          String areteCandidato = areteIngresado.isNotEmpty
+              ? (i == 0 ? areteIngresado : '$areteIngresado-${i + 1}')
+              : 'CRIA-${_selectedVaca!['identificacion']}-${i + 1}';
 
+          int sufijo = i + 1;
+          while (await LocalDatabase.instance.existeIdentificacion(fincaIdVaca, areteCandidato)) {
+            sufijo++;
+            areteCandidato = areteIngresado.isNotEmpty
+                ? '$areteIngresado-$sufijo'
+                : 'CRIA-${_selectedVaca!['identificacion']}-$sufijo';
+          }
+
+          final idCria = IdGenerator.forAnimal(usuarioId, areteCandidato);
           final nuevaCria = {
             'id': idCria,
-            'finca_id': _selectedVaca!['finca_id'],
+            'finca_id': fincaIdVaca,
             'raza_id': _selectedVaca!['raza_id'],
-            'identificacion': areteFinal,
+            'identificacion': areteCandidato,
             'sexo': _sexoCria,
             'fecha_nacimiento': _fechaEvento.toIso8601String(),
             'estado': 1, // Sana
+            'madre_id': _selectedVaca!['id'],
+            'padre_id': _selectedToro?['id'] ?? _ultimoServicioToroId,
             'created_at': DateTime.now().toIso8601String(),
             'is_deleted': 0,
             'is_synced': 0,
@@ -276,25 +373,28 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
         }
       }
 
+      _draftClosed = true;
+      DraftStorageService.instance.cancelScheduled('reproductive_record');
       await DraftStorageService.instance.clearDraft('reproductive_record');
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_selectedTipoEvento == 'Parto'
-              ? '¡Parto guardado y nueva cría añadida al hato exitosamente!'
-              : 'Evento reproductivo guardado correctamente'),
-          backgroundColor: Colors.green,
-        ),
+      AppNotificationService.success(
+        context,
+        _selectedTipoEvento == 'Parto'
+            ? '¡Parto guardado y nueva cría añadida al hato!'
+            : 'Evento reproductivo guardado correctamente',
       );
-      context.go('/');
+      if (context.canPop()) {
+        context.pop(true);
+      } else {
+        context.go('/dashboard');
+      }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error al guardar: $e'),
-          backgroundColor: Colors.red,
-        ),
+      AppNotificationService.error(
+        context,
+        'Error al guardar evento',
+        subtitle: e.toString(),
       );
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -306,7 +406,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
     if (_isLoading) {
       return const Scaffold(
         body: Center(
-          child: CircularProgressIndicator(color: Color(0xFF16A34A)),
+          child: CircularProgressIndicator(color: IosTheme.primaryEmerald),
         ),
       );
     }
@@ -317,7 +417,11 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
         if (didPop) return;
         final shouldLeave = await _confirmDiscardOrSaveDraft();
         if (shouldLeave && context.mounted) {
-          context.pop();
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/dashboard');
+          }
         }
       },
       child: Scaffold(
@@ -328,13 +432,17 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
             onPressed: () async {
               final shouldLeave = await _confirmDiscardOrSaveDraft();
               if (shouldLeave && context.mounted) {
-                context.pop();
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('/dashboard');
+                }
               }
             },
           ),
           title: const Text('Registro Reproductivo', style: TextStyle(fontWeight: FontWeight.bold)),
           backgroundColor: Colors.white,
-          foregroundColor: const Color(0xFF16A34A),
+          foregroundColor: IosTheme.primaryEmerald,
           elevation: 0,
           actions: [
             IconButton(
@@ -342,13 +450,22 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
               tooltip: 'Escanear arete',
               onPressed: () async {
                 final scannedTag = await context.push<String>('/qr_scanner');
+                if (!context.mounted) return;
                 if (scannedTag != null && scannedTag.isNotEmpty && _vacas.isNotEmpty) {
                   try {
                     final match = _vacas.firstWhere(
-                      (v) => (v['identificacion'] as String? ?? '').toLowerCase() == scannedTag.toLowerCase(),
+                      (v) => QRScannerScreen.matchesAnimal(v, scannedTag),
                     );
                     setState(() => _selectedVaca = match);
-                  } catch (_) {}
+                    _fetchVacaContext(match['id'] as String);
+                    _scheduleDraft();
+                  } catch (_) {
+                    AppNotificationService.warning(
+                      context,
+                      'Vaca no encontrada',
+                      subtitle: 'El código escaneado no corresponde a una hembra de esta finca.',
+                    );
+                  }
                 }
               },
             ),
@@ -391,33 +508,33 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                         margin: const EdgeInsets.only(bottom: 20),
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF0FDF4),
+                          color: const Color(0xFFEFF6F2),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFBBF7D0)),
+                          border: Border.all(color: const Color(0xFFC3DFD0)),
                         ),
                         child: Row(
                           children: [
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: const BoxDecoration(
-                                color: Color(0xFFDCFCE7),
+                                color: Color(0xFFEFF6F2),
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(CupertinoIcons.sparkles, color: Color(0xFF16A34A), size: 24),
+                              child: const Icon(Icons.info_outline_rounded, color: IosTheme.primaryEmerald, size: 24),
                             ),
                             const SizedBox(width: 12),
-                            Expanded(
+                            const Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
-                                children: const [
+                                children: [
                                   Text(
                                     'Guía Fácil de Registro',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF166534)),
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: IosTheme.primaryEmerald),
                                   ),
                                   SizedBox(height: 2),
                                   Text(
                                     '1. Busca la vaca • 2. Elige el evento • 3. Selecciona la fecha. Si es Parto, asigna el sexo y arete de la cría.',
-                                    style: TextStyle(fontSize: 12, color: Color(0xFF15803D)),
+                                    style: TextStyle(fontSize: 12, color: IosTheme.primaryEmerald),
                                   ),
                                 ],
                               ),
@@ -435,7 +552,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
               const SizedBox(height: 8),
               DropdownSearch<Map<String, dynamic>>(
                 items: _vacas,
-                itemAsString: (v) => '${v['identificacion']} - ${v['sexo']}',
+                itemAsString: (v) => '${v['identificacion']} — Hembra',
                 selectedItem: _selectedVaca,
                 onChanged: (val) {
                   setState(() => _selectedVaca = val);
@@ -447,6 +564,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                       _diasAbiertosCalculados = null;
                     });
                   }
+                  _scheduleDraft();
                 },
                 dropdownDecoratorProps: DropDownDecoratorProps(
                   dropdownSearchDecoration: InputDecoration(
@@ -454,7 +572,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    prefixIcon: const Icon(Icons.pets, color: Colors.grey),
+                    prefixIcon: const Icon(Icons.tag, color: Colors.grey),
                   ),
                 ),
                 popupProps: const PopupProps.menu(
@@ -468,16 +586,16 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                 ),
               ),
 
-              // Contexto Inteligente de la Vaca (Días Abiertos y Último Parto)
-              if (_diasAbiertosCalculados != null) ...[
+              // Contexto Inteligente de la Vaca (Días Posparto / Abiertos y Último Parto)
+              if (_diasAbiertosCalculados != null && _diasAbiertosCalculados! >= 0) ...[
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: _diasAbiertosCalculados! <= 110 ? const Color(0xFFECFDF5) : const Color(0xFFFEF3C7),
+                    color: _diasAbiertosCalculados! <= 110 ? const Color(0xFFEFF6F2) : const Color(0xFFFEF3C7),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: _diasAbiertosCalculados! <= 110 ? const Color(0xFFA7F3D0) : const Color(0xFFFDE68A),
+                      color: _diasAbiertosCalculados! <= 110 ? const Color(0xFFC3DFD0) : const Color(0xFFFDE68A),
                     ),
                   ),
                   child: Row(
@@ -485,16 +603,16 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                       Icon(
                         _diasAbiertosCalculados! <= 110 ? Icons.check_circle : Icons.schedule,
                         size: 16,
-                        color: _diasAbiertosCalculados! <= 110 ? const Color(0xFF16A34A) : Colors.orange.shade800,
+                        color: _diasAbiertosCalculados! <= 110 ? IosTheme.primaryEmerald : Colors.orange.shade800,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Días Abiertos: $_diasAbiertosCalculados días ${_diasAbiertosCalculados! <= 110 ? "(Rango óptimo zootécnico)" : "(Alerta: periodo abierto prolongado)"}',
+                          'Días posparto (abiertos): $_diasAbiertosCalculados días ${_diasAbiertosCalculados! <= 110 ? "(Rango óptimo zootécnico)" : "(Alerta: periodo abierto prolongado)"}',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: _diasAbiertosCalculados! <= 110 ? const Color(0xFF166534) : Colors.brown.shade800,
+                            color: _diasAbiertosCalculados! <= 110 ? IosTheme.primaryEmerald : Colors.brown.shade800,
                           ),
                         ),
                       ),
@@ -514,12 +632,12 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  _buildEventoChip('Inseminación', CupertinoIcons.sparkles, const Color(0xFF10B981)),
-                  _buildEventoChip('Monta', CupertinoIcons.bolt_fill, const Color(0xFF3B82F6)),
-                  _buildEventoChip('Preñez', CupertinoIcons.heart_fill, const Color(0xFFEC4899)),
-                  _buildEventoChip('Parto', CupertinoIcons.paw_solid, const Color(0xFF8B5CF6)),
-                  _buildEventoChip('Celo', CupertinoIcons.flame_fill, const Color(0xFFF59E0B)),
-                  _buildEventoChip('Aborto', CupertinoIcons.exclamationmark_triangle_fill, const Color(0xFFEF4444)),
+                  _buildEventoChip('Inseminación', Icons.biotech_rounded, IosTheme.systemTeal),
+                  _buildEventoChip('Monta', CupertinoIcons.bolt_fill, IosTheme.systemBlue),
+                  _buildEventoChip('Preñez', CupertinoIcons.heart_fill, IosTheme.systemRed),
+                  _buildEventoChip('Parto', Icons.event_available_rounded, IosTheme.darkEmerald),
+                  _buildEventoChip('Celo', CupertinoIcons.flame_fill, IosTheme.systemOrange),
+                  _buildEventoChip('Aborto', CupertinoIcons.exclamationmark_triangle_fill, IosTheme.systemRed),
                 ],
               ),
               if (_selectedTipoEvento == null)
@@ -567,24 +685,22 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
+                    color: const Color(0xFFEEF4F9),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF93C5FD)),
+                    border: Border.all(color: IosTheme.systemBlue.withValues(alpha: 0.35)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: const [
-                          Icon(CupertinoIcons.sparkles, color: Color(0xFF1D4ED8), size: 18),
+                      const Row(
+                        children: [
+                          Icon(Icons.calendar_month_rounded, color: IosTheme.systemBlue, size: 18),
                           SizedBox(width: 8),
-                          Text(
-                            'CALCULADORA OBSTÉTRICA BOVINA',
-                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11, color: Color(0xFF1E40AF), letterSpacing: 0.5),
+                          Expanded(
+                            child: Text(
+                              'CALCULADORA OBSTÉTRICA BOVINA',
+                              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12, color: IosTheme.systemBlue, letterSpacing: 0.5),
+                            ),
                           ),
                         ],
                       ),
@@ -592,37 +708,44 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('Fecha Probable de Parto (+283d)', style: TextStyle(fontSize: 11, color: Colors.black54)),
-                              Text(
-                                _formatDate(_fechaEvento.add(const Duration(days: 283))),
-                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Color(0xFF1D4ED8)),
-                              ),
-                            ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Fecha Probable de Parto (+283d)', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                                Text(
+                                  _formatDate(_fechaEvento.add(const Duration(days: ZootecniaHelper.diasGestacionBovina))),
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: IosTheme.systemBlue),
+                                ),
+                              ],
+                            ),
                           ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              const Text('Palpado / Confirmación (+45d)', style: TextStyle(fontSize: 11, color: Colors.black54)),
-                              Text(
-                                _formatDate(_fechaEvento.add(const Duration(days: 45))),
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0369A1)),
-                              ),
-                            ],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                const Text('Palpado / Confirmación (+45d)', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: Colors.black54)),
+                                Text(
+                                  _formatDate(_fechaEvento.add(const Duration(days: 45))),
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: IosTheme.systemBlue),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      const Divider(height: 10, color: Color(0xFFBFDBFE)),
+                      const Divider(height: 10, color: Color(0xFFCBD5E1)),
                       Row(
                         children: [
-                          const Icon(Icons.dry_cleaning_outlined, size: 14, color: Color(0xFF1E40AF)),
+                          const Icon(Icons.pause_circle_outline, size: 14, color: IosTheme.systemBlue),
                           const SizedBox(width: 6),
-                          Text(
-                            'Secado sugerido: ${_formatDate(_fechaEvento.add(const Duration(days: 223)))} (60d antes de parir)',
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+                          Expanded(
+                            child: Text(
+                              'Secado sugerido: ${_formatDate(_fechaEvento.add(const Duration(days: 223)))} (60d antes de parir)',
+                              style: const TextStyle(fontSize: 12, color: IosTheme.systemBlue, fontWeight: FontWeight.w600),
+                            ),
                           ),
                         ],
                       ),
@@ -643,20 +766,69 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                   items: _toros,
                   itemAsString: (t) => '${t['identificacion']} - Macho',
                   selectedItem: _selectedToro,
-                  onChanged: (val) => setState(() => _selectedToro = val),
+                  onChanged: (val) {
+                    setState(() => _selectedToro = val);
+                    _scheduleDraft();
+                  },
                   dropdownDecoratorProps: DropDownDecoratorProps(
                     dropdownSearchDecoration: InputDecoration(
                       hintText: 'Seleccione el toro (opcional)...',
                       filled: true,
                       fillColor: Colors.white,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      prefixIcon: const Icon(Icons.male, color: Colors.blue),
+                      prefixIcon: const Icon(Icons.male, color: IosTheme.systemBlue),
                     ),
                   ),
                   popupProps: const PopupProps.menu(
                     showSearchBox: true,
                   ),
                 ),
+                if (_detectarRiesgoConsanguinidad() != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFFCA5A5), width: 1.5),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          color: Color(0xFFDC2626),
+                          size: 24,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Alerta de Consanguinidad',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                  color: Color(0xFF991B1B),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                _detectarRiesgoConsanguinidad()!,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF7F1D1D),
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
               ],
 
@@ -665,20 +837,22 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.green.shade50,
+                    color: const Color(0xFFEFF6F2),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.green.shade200),
+                    border: Border.all(color: const Color(0xFFC3DFD0)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: const [
-                          Icon(CupertinoIcons.paw_solid, color: Color(0xFF16A34A)),
+                      const Row(
+                        children: [
+                          Icon(Icons.event_available_rounded, color: IosTheme.primaryEmerald),
                           SizedBox(width: 8),
-                          Text(
-                            'Detalles del Nacimiento (Cría)',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF16A34A)),
+                          Expanded(
+                            child: Text(
+                              'Detalles del Nacimiento (Cría)',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: IosTheme.primaryEmerald),
+                            ),
                           ),
                         ],
                       ),
@@ -694,7 +868,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                               label: const Text('1 (Monoparto)'),
                               selected: _cantidadCrias == 1,
                               onSelected: (val) => setState(() => _cantidadCrias = 1),
-                              selectedColor: const Color(0xFF16A34A),
+                              selectedColor: IosTheme.primaryEmerald,
                               labelStyle: TextStyle(color: _cantidadCrias == 1 ? Colors.white : Colors.black),
                             ),
                           ),
@@ -704,7 +878,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                               label: const Text('2 (Mellizos)'),
                               selected: _cantidadCrias == 2,
                               onSelected: (val) => setState(() => _cantidadCrias = 2),
-                              selectedColor: const Color(0xFF16A34A),
+                              selectedColor: IosTheme.primaryEmerald,
                               labelStyle: TextStyle(color: _cantidadCrias == 2 ? Colors.white : Colors.black),
                             ),
                           ),
@@ -761,7 +935,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                           filled: true,
                           fillColor: Colors.white,
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          prefixIcon: const Icon(Icons.style, color: Colors.green),
+                          prefixIcon: const Icon(Icons.tag, color: IosTheme.primaryEmerald),
                         ),
                       ),
                     ],
@@ -794,7 +968,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                 child: ElevatedButton.icon(
                   onPressed: _isSaving ? null : _guardarRegistro,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF16A34A),
+                    backgroundColor: IosTheme.primaryEmerald,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -851,6 +1025,18 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
 
     final hoy = DateTime.now();
 
+    // Identificar el evento más reciente por cada vaca (_historialEventos viene ordenado por fecha_evento DESC)
+    final Map<String, String> ultimoEventoIdPorVaca = {};
+    final Map<String, List<Map<String, dynamic>>> eventosPorVaca = {};
+    for (final ev in _historialEventos) {
+      final aId = ev['animal_id'] as String?;
+      final evId = ev['id'] as String?;
+      if (aId != null && evId != null) {
+        ultimoEventoIdPorVaca.putIfAbsent(aId, () => evId);
+        eventosPorVaca.putIfAbsent(aId, () => []).add(ev);
+      }
+    }
+
     final eventosFiltrados = _historialEventos.where((item) {
       if (_filtroHistorial == 'TODOS') return true;
       return item['tipo_evento'] == _filtroHistorial;
@@ -898,6 +1084,8 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
             final diasTranscurridos = hoy.difference(fechaEvento).inDays;
             final tipo = item['tipo_evento'] as String? ?? 'Evento';
             final arete = item['animal_identificacion'] ?? 'Bovino';
+            final animalId = item['animal_id'] as String? ?? '';
+            final esUltimoEventoDeVaca = ultimoEventoIdPorVaca[animalId] == item['id'];
 
             Color colorBadge = IosTheme.systemGreen;
             IconData iconData = CupertinoIcons.heart_fill;
@@ -906,115 +1094,144 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
             if (tipo == 'Inseminación' || tipo == 'Monta') {
               colorBadge = IosTheme.systemTeal;
               iconData = CupertinoIcons.bolt_fill;
-              final diasFaltantesPalpacion = 45 - diasTranscurridos;
-              accionSeguimiento = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: IosTheme.systemTeal.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          diasFaltantesPalpacion > 0 ? CupertinoIcons.timer : CupertinoIcons.bell_fill,
-                          size: 16,
-                          color: IosTheme.systemTeal,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            diasFaltantesPalpacion > 0
-                                ? 'Faltan $diasFaltantesPalpacion días para Palpación (45d)'
-                                : '¡Listo para Palpación! (45 días cumplidos)',
-                            style: IosTheme.footnote.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: IosTheme.systemTeal,
+              if (esUltimoEventoDeVaca) {
+                final diasFaltantesPalpacion = 45 - diasTranscurridos;
+                accionSeguimiento = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: IosTheme.systemTeal.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            diasFaltantesPalpacion > 0 ? CupertinoIcons.timer : CupertinoIcons.bell_fill,
+                            size: 16,
+                            color: IosTheme.systemTeal,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              diasFaltantesPalpacion > 0
+                                  ? 'Faltan $diasFaltantesPalpacion días para Palpación (45d)'
+                                  : '¡Listo para Palpación! (45 días cumplidos)',
+                              style: IosTheme.footnote.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: IosTheme.systemTeal,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  IosPrimaryButton(
-                    text: 'Confirmar Preñez (Palpar)',
-                    icon: CupertinoIcons.checkmark_seal_fill,
-                    backgroundColor: IosTheme.systemTeal,
-                    onPressed: () {
-                      final vacaMatch = _vacas.where((v) => v['id'] == item['animal_id']);
-                      setState(() {
-                        if (vacaMatch.isNotEmpty) _selectedVaca = vacaMatch.first;
-                        _selectedTipoEvento = 'Preñez';
-                        _selectedSegment = 0;
-                      });
-                    },
-                  ),
-                ],
-              );
+                    const SizedBox(height: 8),
+                    IosPrimaryButton(
+                      text: 'Confirmar Preñez (Palpar)',
+                      icon: CupertinoIcons.checkmark_seal_fill,
+                      backgroundColor: IosTheme.systemTeal,
+                      onPressed: () {
+                        final vacaMatch = _vacas.where((v) => v['id'] == item['animal_id']);
+                        setState(() {
+                          if (vacaMatch.isNotEmpty) _selectedVaca = vacaMatch.first;
+                          _selectedTipoEvento = 'Preñez';
+                          _selectedSegment = 0;
+                        });
+                      },
+                    ),
+                  ],
+                );
+              }
             } else if (tipo == 'Preñez') {
               colorBadge = IosTheme.systemOrange;
               iconData = CupertinoIcons.star_fill;
-              final diasRestantesParto = 283 - diasTranscurridos;
-              accionSeguimiento = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: IosTheme.systemOrange.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          diasRestantesParto > 0 ? CupertinoIcons.heart_circle_fill : CupertinoIcons.exclamationmark_circle_fill,
-                          size: 18,
-                          color: IosTheme.systemOrange,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            diasRestantesParto > 0
-                                ? 'Gestando: Faltan $diasRestantesParto días para el parto'
-                                : '¡Parto Inminente Cumplido!',
-                            style: IosTheme.footnote.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: IosTheme.systemOrange,
+              if (esUltimoEventoDeVaca) {
+                // Buscar el último servicio (Inseminación/Monta) anterior a esta palpación y posterior a cualquier Parto/Aborto
+                DateTime fechaBaseServicio = fechaEvento;
+                final listaVaca = eventosPorVaca[animalId] ?? [];
+                bool encontradoActual = false;
+                for (final prev in listaVaca) {
+                  if (prev['id'] == item['id']) {
+                    encontradoActual = true;
+                    continue;
+                  }
+                  if (!encontradoActual) continue;
+                  final prevTipo = (prev['tipo_evento'] as String? ?? '').toLowerCase();
+                  if (prevTipo.contains('parto') || prevTipo.contains('aborto')) break;
+                  if (prevTipo.contains('insemin') || prevTipo.contains('monta')) {
+                    final prevFecha = DateTime.tryParse(prev['fecha_evento'] ?? '');
+                    if (prevFecha != null) {
+                      final diff = fechaEvento.difference(prevFecha).inDays;
+                      if (diff >= 0 && diff <= 280) {
+                        fechaBaseServicio = prevFecha;
+                        break;
+                      }
+                    }
+                  }
+                }
+                final diasGestacionReal = hoy.difference(fechaBaseServicio).inDays;
+                final diasRestantesParto = 283 - diasGestacionReal;
+                accionSeguimiento = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: IosTheme.systemOrange.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            diasRestantesParto > 0 ? CupertinoIcons.heart_circle_fill : CupertinoIcons.exclamationmark_circle_fill,
+                            size: 18,
+                            color: IosTheme.systemOrange,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              diasRestantesParto > 0
+                                  ? 'Gestando ($diasGestacionReal d): Faltan $diasRestantesParto días para el parto'
+                                  : '¡Parto Inminente / Cumplido ($diasGestacionReal d de gestación)!',
+                              style: IosTheme.footnote.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: IosTheme.systemOrange,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  IosPrimaryButton(
-                    text: 'Registrar Nacimiento / Parto',
-                    icon: CupertinoIcons.sparkles,
-                    backgroundColor: IosTheme.systemGreen,
-                    onPressed: () {
-                      final vacaMatch = _vacas.where((v) => v['id'] == item['animal_id']);
-                      setState(() {
-                        if (vacaMatch.isNotEmpty) _selectedVaca = vacaMatch.first;
-                        _selectedTipoEvento = 'Parto';
-                        _selectedSegment = 0;
-                      });
-                    },
-                  ),
-                ],
-              );
+                    const SizedBox(height: 8),
+                    IosPrimaryButton(
+                      text: 'Registrar Nacimiento / Parto',
+                      icon: Icons.event_available_rounded,
+                      backgroundColor: IosTheme.systemGreen,
+                      onPressed: () {
+                        final vacaMatch = _vacas.where((v) => v['id'] == item['animal_id']);
+                        setState(() {
+                          if (vacaMatch.isNotEmpty) _selectedVaca = vacaMatch.first;
+                          _selectedTipoEvento = 'Parto';
+                          _selectedSegment = 0;
+                        });
+                      },
+                    ),
+                  ],
+                );
+              }
             } else if (tipo == 'Parto') {
               colorBadge = IosTheme.systemGreen;
-              iconData = CupertinoIcons.sparkles;
+              iconData = Icons.event_available_rounded;
             }
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
               child: IosGlassContainer(
+                blur: false,
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1022,32 +1239,76 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: colorBadge.withValues(alpha: 0.12),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(iconData, color: colorBadge, size: 18),
-                            ),
-                            const SizedBox(width: 10),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Arete #$arete', style: IosTheme.headline),
-                                Text(
-                                  '${fechaEvento.day}/${fechaEvento.month}/${fechaEvento.year} • Hace $diasTranscurridos días',
-                                  style: IosTheme.footnote,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: colorBadge.withValues(alpha: 0.12),
+                                  shape: BoxShape.circle,
                                 ),
-                              ],
+                                child: Icon(iconData, color: colorBadge, size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Arete #$arete', style: IosTheme.headline),
+                                    Text(
+                                      '${fechaEvento.day}/${fechaEvento.month}/${fechaEvento.year} • Hace $diasTranscurridos días',
+                                      style: IosTheme.footnote,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IosBadge(
+                              label: tipo,
+                              color: colorBadge,
+                            ),
+                            IconButton(
+                              icon: Icon(Icons.delete_outline, color: Colors.red.shade600, size: 20),
+                              tooltip: 'Anular registro',
+                              onPressed: () async {
+                                final regId = item['id'] as String?;
+                                if (regId == null) return;
+                                final confirm = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('¿Anular evento reproductivo?'),
+                                    content: const Text(
+                                      'Este registro dejará de contarse en los indicadores reproductivos.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.of(ctx).pop(false),
+                                        child: const Text('Cancelar'),
+                                      ),
+                                      ElevatedButton(
+                                        style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                                        onPressed: () => Navigator.of(ctx).pop(true),
+                                        child: const Text('Anular', style: TextStyle(color: Colors.white)),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (confirm == true) {
+                                  await LocalDatabase.instance.anularRegistroReproductivo(regId);
+                                  await _loadCatalogs();
+                                  if (_selectedVaca != null && mounted) {
+                                    await _fetchVacaContext(_selectedVaca!['id'] as String);
+                                  }
+                                }
+                              },
                             ),
                           ],
-                        ),
-                        IosBadge(
-                          label: tipo,
-                          color: colorBadge,
                         ),
                       ],
                     ),
@@ -1079,6 +1340,7 @@ class _ReproductiveRecordScreenState extends State<ReproductiveRecordScreen> {
             _selectedToro = null;
           }
         });
+        _scheduleDraft();
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),

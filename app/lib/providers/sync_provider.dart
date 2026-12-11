@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../data/local_database.dart';
 import '../config/api_config.dart';
 
@@ -11,15 +12,25 @@ enum SyncState {
   pending, // Hay datos pendientes por sincronizar
   offline, // Sin conexión a internet
   syncing, // Sincronización en progreso
+  error,   // Falló la última sincronización sin cambios locales pendientes
 }
 
 class SyncProvider extends ChangeNotifier {
+  static const String _lastSyncPrefKey = 'agro_last_sync_at';
+
   SyncState _currentState = SyncState.offline;
   int _pendingCount = 0;
   bool _isConnected = false;
   String? _lastError;
+  String _syncStepMessage = '';
+  DateTime? _lastSyncAt;
 
-  late StreamSubscription<List<ConnectivityResult>> _connectivitySubscription;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  StreamSubscription<void>? _dbChangesSubscription;
+  Timer? _autoSyncTimer;
+  Timer? _coldStartPingTimer;
+  String? Function()? _getUserId;
+  String? Function()? _getToken;
 
   static String get _baseUrl => ApiConfig.baseUrl;
 
@@ -32,12 +43,26 @@ class SyncProvider extends ChangeNotifier {
   bool get isServerOnline => _isServerOnline;
   bool get isCheckingServer => _isCheckingServer;
   String? get lastError => _lastError;
+  String get syncStepMessage => _syncStepMessage;
+  DateTime? get lastSyncAt => _lastSyncAt;
 
   SyncProvider() {
     _initConnectivity();
   }
 
   Future<void> _initConnectivity() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedIso = prefs.getString(_lastSyncPrefKey);
+      if (savedIso != null && savedIso.isNotEmpty) {
+        _lastSyncAt = DateTime.tryParse(savedIso);
+      }
+    } catch (_) {}
+
+    _dbChangesSubscription = LocalDatabase.instance.onDataChanged.listen((_) {
+      refreshPendingCount();
+    });
+
     final results = await Connectivity().checkConnectivity();
     _updateConnectionStatus(results);
 
@@ -45,14 +70,73 @@ class SyncProvider extends ChangeNotifier {
         Connectivity().onConnectivityChanged.listen(_updateConnectionStatus);
 
     await refreshPendingCount();
-    await checkServerOnlineStatus();
+    final online = await checkServerOnlineStatus();
+    if (_isConnected && !online) {
+      // Cold-start en Render puede tardar ~25-40s en despertar; reintentar una vez
+      _coldStartPingTimer?.cancel();
+      _coldStartPingTimer = Timer(const Duration(seconds: 20), () async {
+        if (!_isConnected || _isServerOnline) return;
+        final up = await checkServerOnlineStatus();
+        if (up) _scheduleAutoSyncIfPossible();
+      });
+    }
+  }
+
+  void attachCredentialsProvider(
+    String? Function() getUserId,
+    String? Function() getToken,
+  ) {
+    _getUserId = getUserId;
+    _getToken = getToken;
+    _scheduleAutoSyncIfPossible();
+  }
+
+  void _scheduleAutoSyncIfPossible() {
+    _autoSyncTimer?.cancel();
+    if (!_isConnected ||
+        !_isServerOnline ||
+        _pendingCount <= 0 ||
+        _currentState == SyncState.syncing) {
+      return;
+    }
+
+    final uid = _getUserId?.call();
+    final token = _getToken?.call();
+    if (uid == null ||
+        uid.isEmpty ||
+        uid.startsWith('user_local_') ||
+        token == null ||
+        token.isEmpty ||
+        token.startsWith('local_token')) {
+      return;
+    }
+
+    _autoSyncTimer = Timer(const Duration(seconds: 4), () async {
+      if (!_isConnected ||
+          _pendingCount <= 0 ||
+          _currentState == SyncState.syncing) {
+        return;
+      }
+      final u = _getUserId?.call();
+      final t = _getToken?.call();
+      if (u != null &&
+          t != null &&
+          !u.startsWith('user_local_') &&
+          !t.startsWith('local_token')) {
+        await syncFullBidirectional(u, t);
+      }
+    });
   }
 
   void _updateConnectionStatus(List<ConnectivityResult> results) {
     _isConnected = !results.contains(ConnectivityResult.none);
     _evaluateState();
     if (_isConnected) {
-      checkServerOnlineStatus();
+      checkServerOnlineStatus().then((up) {
+        if (up) _scheduleAutoSyncIfPossible();
+      });
+    } else {
+      _autoSyncTimer?.cancel();
     }
   }
 
@@ -87,6 +171,7 @@ class SyncProvider extends ChangeNotifier {
   Future<void> refreshPendingCount() async {
     _pendingCount = await LocalDatabase.instance.getPendingSyncCount();
     _evaluateState();
+    _scheduleAutoSyncIfPossible();
   }
 
   void _evaluateState() {
@@ -169,30 +254,15 @@ class SyncProvider extends ChangeNotifier {
           .timeout(const Duration(seconds: 60)));
 
       if (response.statusCode == 200) {
-        // 4. Marcar todos los registros como sincronizados en SQLite
-        for (final f in fincas) {
-          await LocalDatabase.instance.markAsSynced('fincas', f['id'] as String);
-        }
-        for (final a in animales) {
-          await LocalDatabase.instance.markAsSynced('animales', a['id'] as String);
-        }
-        for (final p in produccion) {
-          await LocalDatabase.instance
-              .markAsSynced('produccion_leche', p['id'] as String);
-        }
-        for (final rs in registrosSalud) {
-          await LocalDatabase.instance
-              .markAsSynced('registros_salud', rs['id'] as String);
-          await LocalDatabase.instance
-              .markTratamientosAsSyncedByRegistro(rs['id'] as String);
-        }
-        for (final rr in registrosReproductivos) {
-          await LocalDatabase.instance
-              .markAsSynced('registros_reproductivos', rr['id'] as String);
-        }
-        for (final ps in pesajes) {
-          await LocalDatabase.instance.markAsSynced('pesajes', ps['id'] as String);
-        }
+        // 4. Marcar todos los registros como sincronizados en SQLite en una sola transacción
+        await LocalDatabase.instance.markBatchAsSynced(
+          fincaIds: fincas.map((f) => f['id'] as String).toList(),
+          animalIds: animales.map((a) => a['id'] as String).toList(),
+          produccionIds: produccion.map((p) => p['id'] as String).toList(),
+          saludIds: registrosSalud.map((rs) => rs['id'] as String).toList(),
+          reproIds: registrosReproductivos.map((rr) => rr['id'] as String).toList(),
+          pesajeIds: pesajes.map((ps) => ps['id'] as String).toList(),
+        );
 
         await refreshPendingCount();
         return true;
@@ -235,13 +305,18 @@ class SyncProvider extends ChangeNotifier {
   Future<bool> syncFullBidirectional(String usuarioId, String token) async {
     if (!_isConnected) {
       _lastError = 'Sin conexión a internet';
+      _syncStepMessage = '';
       _currentState = SyncState.offline;
       notifyListeners();
       return false;
     }
 
+    await refreshPendingCount();
     _currentState = SyncState.syncing;
     _lastError = null;
+    _syncStepMessage = _pendingCount > 0
+        ? 'Enviando $_pendingCount registro(s) al servidor...'
+        : 'Conectando con la nube...';
     notifyListeners();
 
     try {
@@ -249,22 +324,39 @@ class SyncProvider extends ChangeNotifier {
       if (_pendingCount > 0) {
         final pushSuccess = await syncDataNow(usuarioId, token);
         if (!pushSuccess) {
-          _currentState = SyncState.pending;
+          _syncStepMessage = '';
+          _currentState = _pendingCount > 0 ? SyncState.pending : SyncState.error;
           notifyListeners();
           return false;
         }
       }
 
       // 2. PULL: Descargar cambios actualizados desde el servidor/web hacia SQLite
-      final pullSuccess = await pullUserData(token);
+      _syncStepMessage = 'Actualizando datos del hato...';
+      notifyListeners();
 
+      final pullSuccess = await pullUserData(token);
       await refreshPendingCount();
-      _currentState = SyncState.synced;
+
+      if (pullSuccess) {
+        _lastSyncAt = DateTime.now();
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_lastSyncPrefKey, _lastSyncAt!.toIso8601String());
+        } catch (_) {}
+      }
+
+      _syncStepMessage = '';
+      _currentState = (pullSuccess && _pendingCount == 0)
+          ? SyncState.synced
+          : (_pendingCount > 0 ? SyncState.pending : SyncState.error);
       notifyListeners();
       return pullSuccess;
     } catch (e) {
+      _syncStepMessage = '';
       _lastError = _formatErrorMessage(e);
-      _currentState = SyncState.pending;
+      await refreshPendingCount();
+      _currentState = _pendingCount > 0 ? SyncState.pending : SyncState.error;
       notifyListeners();
       return false;
     }
@@ -304,131 +396,11 @@ class SyncProvider extends ChangeNotifier {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-
-        // Insertar fincas del servidor en SQLite local
-        final fincas = (data['fincas'] as List<dynamic>?) ?? [];
-        for (final f in fincas) {
-          await LocalDatabase.instance.insertFinca({
-            'id': f['id'],
-            'nombre': f['nombre'],
-            'municipio_id': f['municipioId'],
-            'comarca': f['comarca'] ?? '',
-            'latitud': (f['latitud'] as num?)?.toDouble() ?? 0.0,
-            'longitud': (f['longitud'] as num?)?.toDouble() ?? 0.0,
-            'created_at': f['createdAt'] ?? DateTime.now().toIso8601String(),
-            'is_deleted': (f['isDeleted'] == true) ? 1 : 0,
-            'is_synced': 1, // Ya está en el servidor
-          });
-        }
-
-        // Insertar animales del servidor en SQLite local
-        final animales = (data['animales'] as List<dynamic>?) ?? [];
-        for (final a in animales) {
-          await LocalDatabase.instance.insertAnimal({
-            'id': a['id'],
-            'finca_id': a['fincaId'],
-            'raza_id': a['razaId'],
-            'identificacion': a['identificacion'],
-            'sexo': a['sexo'],
-            'fecha_nacimiento': a['fechaNacimiento'],
-            'estado': a['estado'] ?? 1,
-            'created_at': a['createdAt'] ?? DateTime.now().toIso8601String(),
-            'is_deleted': (a['isDeleted'] == true) ? 1 : 0,
-            'is_synced': 1, // Ya está en el servidor
-          });
-        }
-
-        // Insertar producción reciente del servidor (últimos 60 días)
-        final produccion = (data['produccion'] as List<dynamic>?) ?? [];
-        for (final p in produccion) {
-          await LocalDatabase.instance.insertProduccionLeche({
-            'id': p['id'],
-            'animal_id': p['animalId'],
-            'fecha': p['fecha'],
-            'jornada': p['jornada'],
-            'volumen_litros': (p['volumenLitros'] as num?)?.toDouble() ?? 0.0,
-            'created_at': DateTime.now().toIso8601String(),
-            'is_deleted': (p['isDeleted'] == true) ? 1 : 0,
-            'is_synced': 1, // Ya está en el servidor
-          });
-        }
-
-        // Insertar reproducción del servidor
-        final reproduccion = (data['reproduccion'] as List<dynamic>?) ?? [];
-        for (final r in reproduccion) {
-          // La tabla local de reproducción no tiene is_deleted: un borrado del servidor se aplica eliminando la fila.
-          if (r['isDeleted'] == true) {
-            final db = await LocalDatabase.instance.database;
-            await db.delete('registros_reproductivos',
-                where: 'id = ?', whereArgs: [r['id']]);
-            continue;
-          }
-          await LocalDatabase.instance.insertRegistroReproductivo({
-            'id': r['id'],
-            'animal_id': r['animalId'],
-            'tipo_evento': r['tipoEvento'],
-            'fecha_evento': r['fechaEvento'],
-            'toro_id': r['toroId'],
-            'observaciones': r['observaciones'],
-            'is_synced': 1, // Ya está en el servidor
-          });
-        }
-
-        // Insertar pesajes del servidor
-        final pesajes = (data['pesajes'] as List<dynamic>?) ?? [];
-        for (final ps in pesajes) {
-          await LocalDatabase.instance.insertPesaje({
-            'id': ps['id'],
-            'animal_id': ps['animalId'],
-            'fecha_pesaje': ps['fechaPesaje'],
-            'peso_kg': (ps['pesoKg'] as num?)?.toDouble() ?? 0.0,
-            'metodo_pesaje': ps['metodoPesaje'] ?? 'Báscula Digital',
-            'observaciones': ps['observaciones'],
-            'created_at': ps['createdAt'] ?? DateTime.now().toIso8601String(),
-            'is_deleted': (ps['isDeleted'] == true) ? 1 : 0,
-            'is_synced': 1, // Ya está en el servidor
-          });
-        }
-
-        // Insertar registros de salud del servidor
-        final salud = (data['salud'] as List<dynamic>?) ?? [];
-        for (final s in salud) {
-          final sintomasIds = (s['sintomasIds'] as List<dynamic>?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              <String>[];
-          final tratamientos = (s['tratamientos'] as List<dynamic>?)
-                  ?.map((t) => {
-                        'id': t['id'],
-                        'registro_salud_id': s['id'],
-                        'medicamento_id': t['medicamentoId'],
-                        'dosis_aplicada':
-                            (t['dosisAplicada'] as num?)?.toDouble() ?? 0.0,
-                        'created_at': DateTime.now().toIso8601String(),
-                        'is_synced': 1,
-                      })
-                  .toList() ??
-              <Map<String, dynamic>>[];
-
-          await LocalDatabase.instance.insertRegistroSalud(
-            {
-              'id': s['id'],
-              'animal_id': s['animalId'],
-              'enfermedad_id': s['enfermedadId'],
-              'fecha_deteccion': s['fechaDeteccion'],
-              'observaciones': s['observaciones'],
-              'created_at': DateTime.now().toIso8601String(),
-              'is_deleted': (s['isDeleted'] == true) ? 1 : 0,
-              'is_synced': 1,
-            },
-            sintomasIds,
-            tratamientos,
-          );
-        }
-
+        await LocalDatabase.instance.applyServerPullBatch(data);
         await refreshPendingCount();
         return true;
       }
+      _lastError = 'Error al descargar datos (${response.statusCode})';
       return false;
     } catch (e) {
       _lastError = 'Error al descargar datos: ${e.toString()}';
@@ -457,6 +429,10 @@ class SyncProvider extends ChangeNotifier {
         'sexo': a['sexo'],
         'fechaNacimiento': a['fecha_nacimiento'],
         'estado': a['estado'],
+        'madreId': a['madre_id'],
+        'padreId': a['padre_id'],
+        'motivoBaja': a['motivo_baja'],
+        'fechaBaja': a['fecha_baja'],
         'isDeleted': (a['is_deleted'] ?? 0) == 1,
       };
 
@@ -494,6 +470,7 @@ class SyncProvider extends ChangeNotifier {
         'fechaEvento': rr['fecha_evento'],
         'toroId': rr['toro_id'],
         'observaciones': rr['observaciones'],
+        'isDeleted': (rr['is_deleted'] ?? 0) == 1,
       };
 
   Map<String, dynamic> _mapPesaje(Map<String, dynamic> p) => {
@@ -508,7 +485,10 @@ class SyncProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    _connectivitySubscription.cancel();
+    _autoSyncTimer?.cancel();
+    _coldStartPingTimer?.cancel();
+    _connectivitySubscription?.cancel();
+    _dbChangesSubscription?.cancel();
     super.dispose();
   }
 }

@@ -20,20 +20,3 @@ services:
         value: "AgroStatsAPI"
       - key: Jwt__Audience
         value: "AgroStatsApp"
-
-  # ── WEB Frontend (React / Vite Static Site) ──
-  - type: web
-    name: tesis-web
-    runtime: static
-    rootDir: WEB/web
-    buildCommand: npm install && npm run build
-    staticPublishPath: ./dist
-    envVars:
-      - key: NODE_VERSION
-        value: "20"
-      - key: VITE_API_URL
-        value: "https://tesis-api-t5zw.onrender.com/api"
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html

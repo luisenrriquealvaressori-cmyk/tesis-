@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../data/local_database.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/ios_widgets.dart';
+import '../widgets/animal_ficha_sheet.dart';
 
 class LogisticsScreen extends StatefulWidget {
   const LogisticsScreen({super.key});
@@ -43,12 +44,15 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
       final fincaId = finca['id'] as String;
       final animales = await LocalDatabase.instance.getAnimalesConRaza(fincaId);
       final kpis = await LocalDatabase.instance.getKPIsProduccion(fincaId);
-      final desglose = await LocalDatabase.instance.getResumenDesgloseInformativo(fincaId);
+      final desglose = await LocalDatabase.instance.getResumenDesgloseInformativo(
+        fincaId,
+        vacasOrdenadasHoyPrecalculadas: kpis['vacasOrdenadasHoy'] as int?,
+      );
 
       int vacasOrdenoCount = kpis['vacasOrdenadasHoy'] as int? ?? 0;
       int vacasGestantesCount = desglose['vacasGestantes'] as int? ?? 0;
 
-      int secasCount = 0;
+      int hembrasAdultasCount = 0;
       int vaquillasCount = 0;
       int ternerosCount = 0;
       int torosCount = 0;
@@ -68,12 +72,11 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
           if (sexo == 2) {
             torosCount++;
           } else {
-            if (vacasOrdenoCount > 0 && (animales.indexOf(a) >= vacasOrdenoCount)) {
-              secasCount++;
-            }
+            hembrasAdultasCount++;
           }
         }
       }
+      final int secasCount = (hembrasAdultasCount - vacasOrdenoCount).clamp(0, 9999);
 
       if (mounted) {
         setState(() {
@@ -111,15 +114,21 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
       appBar: AppBar(
         title: const Text('Logística del Hato', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF16A34A),
+        foregroundColor: IosTheme.primaryEmerald,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/dashboard');
+            }
+          },
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF16A34A)))
+          ? const Center(child: CircularProgressIndicator(color: IosTheme.primaryEmerald))
           : RefreshIndicator(
               onRefresh: _loadLogisticsData,
               color: IosTheme.primaryEmerald,
@@ -139,10 +148,10 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
                               Container(
                                 padding: const EdgeInsets.all(10),
                                 decoration: const BoxDecoration(
-                                  color: Color(0xFFDCFCE7),
+                                  color: Color(0xFFEFF6F2),
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(CupertinoIcons.square_grid_2x2_fill, color: Color(0xFF16A34A), size: 22),
+                                child: const Icon(CupertinoIcons.square_grid_2x2_fill, color: IosTheme.primaryEmerald, size: 22),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -160,18 +169,18 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
                           Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFECFDF5),
+                              color: const Color(0xFFEFF6F2),
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: const Color(0xFFA7F3D0)),
+                              border: Border.all(color: const Color(0xFFC3DFD0)),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceAround,
                               children: [
-                                _buildHeaderKpi('Total Bovinos', '$_totalAnimales cab'),
-                                Container(width: 1, height: 28, color: const Color(0xFFA7F3D0)),
-                                _buildHeaderKpi('Carga UGM', '$_totalUGM UGM'),
-                                Container(width: 1, height: 28, color: const Color(0xFFA7F3D0)),
-                                _buildHeaderKpi('Leche Hoy', '$_litrosHoy L'),
+                                Expanded(child: _buildHeaderKpi('Total Bovinos', '$_totalAnimales cab')),
+                                Container(width: 1, height: 28, color: const Color(0xFFC3DFD0)),
+                                Expanded(child: _buildHeaderKpi('Carga UGM', '${_totalUGM.toStringAsFixed(1)} UGM')),
+                                Container(width: 1, height: 28, color: const Color(0xFFC3DFD0)),
+                                Expanded(child: _buildHeaderKpi('Leche Hoy', '${_litrosHoy.toStringAsFixed(1)} L')),
                               ],
                             ),
                           ),
@@ -185,18 +194,20 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
                     Text('DISTRIBUCIÓN POR LOTES OPERATIVOS', style: IosTheme.captionUpper),
                     const SizedBox(height: 8),
 
-                    GridView.count(
-                      crossAxisCount: 2,
+                    GridView(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                      childAspectRatio: 1.5,
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                        mainAxisExtent: 108,
+                      ),
                       children: [
                         _buildLogisticsCard(
                           title: 'En Ordeño',
                           count: '$_vacasOrdeno vacas',
-                          sub: '$_kgLecheHoy kg leche hoy',
+                          sub: '${_kgLecheHoy.toStringAsFixed(1)} kg leche hoy',
                           color: IosTheme.systemTeal,
                           icon: CupertinoIcons.drop_fill,
                         ),
@@ -212,27 +223,27 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
                           count: '$_vacasSecas vacas',
                           sub: 'Descanso pre-parto',
                           color: IosTheme.systemGreen,
-                          icon: CupertinoIcons.sun_max_fill,
+                          icon: Icons.pause_circle_outline,
                         ),
                         _buildLogisticsCard(
                           title: 'Vaquillas / Novillos',
                           count: '$_vaquillasNovillos cabezas',
                           sub: '12 - 24 meses',
                           color: IosTheme.systemBlue,
-                          icon: CupertinoIcons.paw,
+                          icon: Icons.agriculture_outlined,
                         ),
                         _buildLogisticsCard(
                           title: 'Terneros / Crías',
                           count: '$_terneros cabezas',
                           sub: '< 12 meses lactantes',
                           color: IosTheme.systemIndigo,
-                          icon: CupertinoIcons.sparkles,
+                          icon: Icons.trending_up_rounded,
                         ),
                         _buildLogisticsCard(
                           title: 'Toros Reproductores',
                           count: '$_toros machos',
                           sub: 'Sementales (1.2 UGM)',
-                          color: Colors.purple,
+                          color: const Color(0xFF294E70),
                           icon: CupertinoIcons.shield_fill,
                         ),
                       ],
@@ -276,34 +287,45 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: IosGlassContainer(
+                          blur: false,
+                          onTap: () => AnimalFichaSheet.show(
+                            context,
+                            animal: a,
+                            onChanged: _loadLogisticsData,
+                          ),
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: (isMacho ? Colors.blue : Colors.pink).withValues(alpha: 0.12),
-                                      shape: BoxShape.circle,
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: (isMacho ? Colors.blue : Colors.pink).withValues(alpha: 0.12),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        isMacho ? Icons.male : Icons.female,
+                                        color: isMacho ? Colors.blue.shade700 : Colors.pink.shade700,
+                                        size: 18,
+                                      ),
                                     ),
-                                    child: Icon(
-                                      isMacho ? Icons.male : Icons.female,
-                                      color: isMacho ? Colors.blue.shade700 : Colors.pink.shade700,
-                                      size: 18,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text('Arete #$arete', overflow: TextOverflow.ellipsis, style: IosTheme.headline),
+                                          Text('$sexoStr • $raza', overflow: TextOverflow.ellipsis, style: IosTheme.footnote),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text('Arete #$arete', style: IosTheme.headline),
-                                      Text('$sexoStr • $raza', style: IosTheme.footnote),
-                                    ],
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 8),
                               IosBadge(
                                 label: isSynced ? 'Sync' : 'Pendiente',
                                 color: isSynced ? IosTheme.systemGreen : IosTheme.systemOrange,

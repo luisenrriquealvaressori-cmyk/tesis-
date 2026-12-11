@@ -15,7 +15,7 @@ Debug/
 Release/
 .dotnet_temp/
 
-# Node & Frontend dependencies
+# Node & Frontend build artifacts
 node_modules/
 dist/
 .vite/
@@ -38,10 +38,13 @@ Thumbs.db
 *.key
 *.pem
 *.pfx
+*.jks
+*.keystore
+app/android/key.properties
+API/API/appsettings.Development.json
+WEB Ganadero/WEB/WEB/appsettings.Development.json
 
-# Legacy / Alternative projects
-WEB Ganadero/
+# Python cache
 __pycache__/
 *.pyc
-API/API/appsettings.Development.json
 

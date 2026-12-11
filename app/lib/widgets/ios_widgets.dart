@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import '../providers/ui_provider.dart';
 import '../theme/ios_theme.dart';
 
 /// 1. ── Contenedor Glassmorphic (Efecto Cristal Traslúcido iOS) ───────────
@@ -29,24 +31,34 @@ class IosGlassContainer extends StatelessWidget {
     this.blurSigma = 16.0,
     this.boxShadow,
     this.onTap,
-    this.blur = true,
+    this.blur = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final effectiveBg = backgroundColor ??
-        (blur ? IosTheme.glassBackground : Colors.white);
-    final effectiveBorder = borderColor ??
-        (blur
-            ? Colors.white.withValues(alpha: 0.4)
-            : Colors.black.withValues(alpha: 0.06));
+    bool highContrast = false;
+    try {
+      highContrast = Provider.of<UiProvider>(context).highContrast;
+    } catch (_) {}
+
+    final effectiveBlur = blur && !highContrast;
+    final effectiveBg = highContrast
+        ? (backgroundColor ?? Colors.white)
+        : (backgroundColor ?? (effectiveBlur ? IosTheme.glassBackground : Colors.white));
+    final effectiveBorder = highContrast
+        ? Colors.black.withValues(alpha: 0.35)
+        : (borderColor ??
+            (effectiveBlur
+                ? Colors.white.withValues(alpha: 0.4)
+                : Colors.black.withValues(alpha: 0.06)));
+    final effectiveBorderWidth = highContrast ? 1.6 : 1.2;
 
     final inner = Container(
       padding: padding,
       decoration: BoxDecoration(
         color: effectiveBg,
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: effectiveBorder, width: 1.2),
+        border: Border.all(color: effectiveBorder, width: effectiveBorderWidth),
       ),
       child: child,
     );
@@ -59,7 +71,7 @@ class IosGlassContainer extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: blur
+        child: effectiveBlur
             ? BackdropFilter(
                 filter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
                 child: inner,
@@ -433,7 +445,7 @@ class _BouncingButtonState extends State<BouncingButton>
       vsync: this,
       duration: const Duration(milliseconds: 100),
       lowerBound: 0.0,
-      upperBound: 0.04,
+      upperBound: 1.0,
     );
     _scale = Tween<double>(begin: 1.0, end: 0.96).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),

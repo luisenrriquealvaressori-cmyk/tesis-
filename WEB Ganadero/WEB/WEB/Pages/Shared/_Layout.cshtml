@@ -1,0 +1,266 @@
+@using System.Security.Claims
+@{
+    string currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
+    string userName = User.Identity?.Name ?? User.FindFirstValue(ClaimTypes.Name) ?? "Usuario";
+    string userEmail = User.FindFirstValue(ClaimTypes.Email) ?? "";
+    string userRole = User.FindFirstValue(ClaimTypes.Role) ?? "Supervisor";
+    string userCargo = User.FindFirstValue("Cargo") ?? "";
+    
+    // Dynamic greeting & display cargo cleanup (Hora local de Nicaragua UTC-6)
+    int hour = API.Services.ZootecniaHelper.AhoraNicaragua().Hour;
+    string greeting = hour >= 5 && hour < 12 ? "Buenos días" : (hour >= 12 && hour < 19 ? "Buenas tardes" : "Buenas noches");
+    string firstName = string.IsNullOrWhiteSpace(userName)
+        ? "Usuario"
+        : userName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+    string displayCargo = (string.IsNullOrWhiteSpace(userCargo) || userCargo.Trim().Length <= 1)
+        ? (userRole == "Administrador" ? "Administrador General" : "Supervisor Pecuario")
+        : userCargo;
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - Ganadería NIC</title>
+    <link rel="icon" type="image/png" href="~/images/logo_main.png" />
+
+    <!-- Google Fonts optimizadas (eje fijo de Material Symbols para reducir peso >85%) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=swap" />
+
+    <!-- Tailwind CSS Compilado Localmente + Estilos Propios -->
+    <link rel="stylesheet" href="~/css/tailwind.min.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    @await RenderSectionAsync("Styles", required: false)
+</head>
+<body class="bg-[#f5f7f9] text-slate-800 antialiased font-sans selection:bg-blue-600 selection:text-white">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:bg-blue-700 focus:text-white focus:rounded-xl focus:font-bold focus:text-xs focus:shadow-lg">
+        Saltar al contenido principal
+    </a>
+
+    @if (User.Identity != null && User.Identity.IsAuthenticated)
+    {
+        <div class="app-container">
+            <!-- Mobile Sidebar Backdrop (z-40 cubre app-header z-30 y queda bajo sidebar z-50) -->
+            <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 hidden lg:hidden" onclick="toggleSidebar(false)"></div>
+
+            <!-- Sidebar (Base Blanca Mate + Azul Pizarra + Complemento Verde Salvia) -->
+            <aside id="sidebar" class="app-sidebar" aria-label="Barra lateral de navegación">
+                <!-- Franja superior sutil Azul Mate -> Verde Salvia -->
+                <div class="h-[3px] w-full bg-gradient-to-r from-[#294e70] via-[#3d6974] to-[#3c7359] shrink-0"></div>
+
+                <!-- Brand Header with Official Logo -->
+                <div class="sidebar-brand-row p-5 pb-4 flex items-center justify-between gap-2 border-b border-slate-200/80 bg-blue-50/40">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <img src="~/images/logo_main.png" alt="Ganadería NIC" width="44" height="44" class="w-11 h-11 rounded-xl object-contain bg-white p-1 shadow-sm border border-blue-200/80 shrink-0" />
+                        <div class="sidebar-text min-w-0">
+                            <span class="block text-base font-black tracking-tight text-blue-900 leading-none truncate">Ganadería NIC</span>
+                            <span class="text-[10px] font-bold text-emerald-700 tracking-wider uppercase mt-0.5 block truncate">Plataforma Pecuaria</span>
+                        </div>
+                    </div>
+                    <button id="desktop-sidebar-toggle" type="button" onclick="toggleDesktopSidebar()" aria-pressed="false" aria-label="Contraer o expandir menú lateral" title="Contraer/expandir menú"
+                            class="sidebar-collapse-btn hidden lg:inline-flex p-1.5 rounded-lg text-slate-500 hover:text-blue-800 hover:bg-blue-100/70 transition shrink-0">
+                        <span class="material-symbols-outlined text-lg" aria-hidden="true">dock_to_left</span>
+                    </button>
+                </div>
+
+                <!-- Navigation Links agrupados en 3 secciones lógicas con paleta mate cohesiva -->
+                <nav aria-label="Menú principal" class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+                    <div class="sidebar-text px-3 pb-1 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Operación &amp; Hato</div>
+
+                    <a asp-page="/Index" title="Dashboard Ejecutivo" aria-current="@(currentPage == "/Index" ? "page" : null)" class="nav-link-custom @(currentPage == "/Index" ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">dashboard</span>
+                        </div>
+                        <span class="sidebar-text truncate">Dashboard</span>
+                        <span id="nav-badge-retiros" class="nav-badge nav-badge-danger hidden" title="Animales con retiro sanitario activo"></span>
+                    </a>
+
+                    <a asp-page="/Farms/Index" title="Mapa SIG Chinandega" aria-current="@(currentPage.StartsWith("/Farms") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Farms") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">map</span>
+                        </div>
+                        <span class="sidebar-text truncate">Mapa Chinandega</span>
+                    </a>
+
+                    <a asp-page="/Animals/Index" title="Padrón Bovino" aria-current="@(currentPage.StartsWith("/Animals") || currentPage.StartsWith("/Traceability") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Animals") || currentPage.StartsWith("/Traceability") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">agriculture</span>
+                        </div>
+                        <span class="sidebar-text truncate">Padrón Bovino</span>
+                    </a>
+
+                    <a asp-page="/Reproduction/Index" title="Reproducción y Partos" aria-current="@(currentPage.StartsWith("/Reproduction") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Reproduction") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">event_upcoming</span>
+                        </div>
+                        <span class="sidebar-text truncate">Reproducción</span>
+                        <span id="nav-badge-repro" class="nav-badge nav-badge-warn hidden" title="Partos próximos en 30 días"></span>
+                    </a>
+
+                    <a asp-page="/Pastures/Index" title="Potreros y Pasturas" aria-current="@(currentPage.StartsWith("/Pastures") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Pastures") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">grass</span>
+                        </div>
+                        <span class="sidebar-text truncate">Potreros &amp; Pastos</span>
+                    </a>
+
+                    <div class="sidebar-text px-3 pt-4 pb-1 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Inteligencia &amp; Finanzas</div>
+
+                    <a asp-page="/Finance/Index" title="Finanzas y Margen" aria-current="@(currentPage.StartsWith("/Finance") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Finance") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">payments</span>
+                        </div>
+                        <span class="sidebar-text truncate">Finanzas &amp; Margen</span>
+                    </a>
+
+                    <a asp-page="/Reports/Index" title="Reportes y Zootecnia" aria-current="@(currentPage.StartsWith("/Reports") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Reports") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">analytics</span>
+                        </div>
+                        <span class="sidebar-text truncate">Reportes &amp; Zootecnia</span>
+                    </a>
+
+                    <a asp-page="/Farmers/Index" title="Directorio de Ganaderos" aria-current="@(currentPage.StartsWith("/Farmers") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Farmers") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">badge</span>
+                        </div>
+                        <span class="sidebar-text truncate">Ganaderos</span>
+                    </a>
+
+                    <div class="sidebar-text px-3 pt-4 pb-1 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Administración</div>
+
+                    <a asp-page="/Catalogs/Index" title="Catálogos Maestros" aria-current="@(currentPage.StartsWith("/Catalogs") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Catalogs") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">category</span>
+                        </div>
+                        <span class="sidebar-text truncate">Catálogos Maestros</span>
+                    </a>
+
+                    <a asp-page="/SyncLogs/Index" title="Auditoría de Sincronización" aria-current="@(currentPage.StartsWith("/SyncLogs") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/SyncLogs") ? "active" : "")">
+                        <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-base" aria-hidden="true">sync_alt</span>
+                        </div>
+                        <span class="sidebar-text truncate">Auditoría Sync</span>
+                        <span id="nav-badge-sync" class="nav-badge nav-badge-info hidden" title="Paquetes sincronizados hoy"></span>
+                    </a>
+
+                    @if (User.IsInRole("Administrador"))
+                    {
+                        <a asp-page="/Settings/Users" title="Usuarios Web y Roles" aria-current="@(currentPage.StartsWith("/Settings") ? "page" : null)" class="nav-link-custom @(currentPage.StartsWith("/Settings") ? "active" : "")">
+                            <div class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                                <span class="material-symbols-outlined text-base" aria-hidden="true">admin_panel_settings</span>
+                            </div>
+                            <span class="sidebar-text truncate">Usuarios Web</span>
+                        </a>
+                    }
+                </nav>
+
+                <!-- Sidebar Footer / User Profile Summary -->
+                <div class="p-4 border-t border-slate-200/80 bg-slate-50/80">
+                    <div class="sidebar-user-row flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-[#294e70] flex items-center justify-center font-black text-white text-sm shadow-sm shrink-0" aria-hidden="true">
+                            @firstName.Substring(0, 1).ToUpper()
+                        </div>
+                        <div class="sidebar-text flex-1 min-w-0">
+                            <p class="text-xs font-extrabold text-slate-800 truncate">@userName</p>
+                            <p class="text-[11px] font-semibold text-blue-700 truncate">@displayCargo</p>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Main Content Area -->
+            <div class="app-main">
+                <!-- Header -->
+                <header class="app-header">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <button id="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Abrir menú de navegación" onclick="toggleSidebar()" class="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-blue-50 transition shrink-0">
+                            <span class="material-symbols-outlined text-2xl" aria-hidden="true">menu</span>
+                        </button>
+                        <div class="min-w-0">
+                            <p class="text-sm sm:text-base font-extrabold text-blue-950 flex items-center gap-1.5 truncate">
+                                <span class="truncate">@greeting, @firstName</span>
+                                <span class="material-symbols-outlined text-base shrink-0 text-slate-400" aria-hidden="true">@(hour >= 5 && hour < 19 ? "wb_sunny" : "nights_stay")</span>
+                            </p>
+                            <p class="text-xs text-slate-500 font-medium hidden sm:flex items-center gap-1.5 truncate">
+                                <span class="text-blue-700 font-semibold">Ganadería NIC</span>
+                                <span class="text-slate-300">/</span>
+                                <span class="truncate">@(ViewData["Title"] ?? "Monitoreo Pecuario y Bioseguridad")</span>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                        <button type="button" onclick="openCommandPalette()" aria-label="Búsqueda global del portal" class="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/90 hover:bg-white text-slate-600 hover:text-blue-950 text-xs font-medium transition shadow-sm">
+                            <span class="material-symbols-outlined text-base text-slate-400" aria-hidden="true">search</span>
+                            <span>Buscar arete, finca o módulo...</span>
+                            <kbd class="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] font-bold text-slate-500">Ctrl K</kbd>
+                        </button>
+                        <button type="button" onclick="openCommandPalette()" aria-label="Búsqueda global" class="sm:hidden p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-white transition">
+                            <span class="material-symbols-outlined text-lg" aria-hidden="true">search</span>
+                        </button>
+                        <div class="hidden md:flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-800 rounded-full border border-emerald-200 text-xs font-semibold">
+                            <span class="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true"></span>
+                            <span>PostgreSQL</span>
+                        </div>
+
+                        <span class="px-2.5 sm:px-3 py-1 text-xs font-bold rounded-full @(userRole == "Administrador" ? "bg-blue-50 text-blue-800 border border-blue-200" : "bg-emerald-50 text-emerald-800 border border-emerald-200")">
+                            @userRole
+                        </span>
+
+                        <div class="h-6 w-px bg-slate-200 hidden sm:block"></div>
+
+                        <form method="post" asp-page="/Account/Logout" class="inline">
+                            <button type="submit" aria-label="Cerrar sesión" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-rose-700 hover:bg-rose-50 hover:border-rose-200 rounded-xl transition border border-slate-200 bg-white">
+                                <span class="material-symbols-outlined text-base" aria-hidden="true">logout</span>
+                                <span class="hidden sm:inline">Salir</span>
+                            </button>
+                        </form>
+                    </div>
+                </header>
+
+                <!-- Page Content -->
+                <main id="main-content" tabindex="-1" class="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+                    <partial name="_ToastPartial" />
+                    @RenderBody()
+                </main>
+
+                <!-- Footer -->
+                <footer class="py-4 px-6 sm:px-8 border-t border-slate-200 text-center text-xs text-slate-500 bg-white/80 print:hidden">
+                    &copy; @API.Services.ZootecniaHelper.AhoraNicaragua().Year Ganadería NIC - Sistema de Monitoreo Pecuario y Bioseguridad. ASP.NET Core Razor Pages (.NET 9).
+                </footer>
+            </div>
+        </div>
+    }
+    else
+    {
+        <main id="main-content" tabindex="-1" class="min-h-screen p-4 sm:p-6 print:p-0">
+            <partial name="_ToastPartial" />
+            @RenderBody()
+        </main>
+    }
+
+    <!-- Command Palette Modal (Ctrl+K) -->
+    <div id="cmdk-modal" class="cmdk-backdrop hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Búsqueda rápida del portal" onclick="if (event.target === this) closeCommandPalette()">
+        <div class="cmdk-dialog">
+            <div class="cmdk-input-wrap">
+                <span class="material-symbols-outlined text-slate-400 text-xl" aria-hidden="true">search</span>
+                <input id="cmdk-input" type="search" autocomplete="off" placeholder="Buscar arete, nombre de bovino, finca, ganadero o módulo..." />
+                <button type="button" onclick="closeCommandPalette()" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-600 transition">Esc</button>
+            </div>
+            <div id="cmdk-results" class="cmdk-results"></div>
+            <div class="px-4 py-2 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between text-[11px] text-slate-500">
+                <span>Usa <strong class="font-semibold text-slate-700">↑ ↓</strong> para navegar y <strong class="font-semibold text-slate-700">Enter</strong> para abrir</span>
+                <span class="font-semibold text-blue-800">Ganadería NIC</span>
+            </div>
+        </div>
+    </div>
+
+    <script src="~/js/site.js" asp-append-version="true"></script>
+
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

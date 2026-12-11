@@ -8,7 +8,7 @@ import 'app_notification.dart';
 /// // En cualquier widget con BuildContext:
 /// AppNotificationService.show(
 ///   context,
-///   message: '✅ Animal guardado exitosamente',
+///   message: 'Animal guardado exitosamente',
 ///   subtitle: 'AAA-001 registrado en tu finca',
 ///   type: AppNotificationType.success,
 /// );

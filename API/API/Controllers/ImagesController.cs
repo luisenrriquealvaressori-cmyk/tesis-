@@ -68,6 +68,8 @@ namespace API.Controllers
                 return BadRequest("Extensión no permitida. Solo se aceptan imágenes JPG y PNG.");
 
             // Validar cabeceras binarias (Magic Bytes) para evitar spoofing de tipo MIME
+            bool isJpeg;
+            bool isPng;
             using (var checkStream = file.OpenReadStream())
             {
                 var header = new byte[8];
@@ -75,14 +77,21 @@ namespace API.Controllers
                 if (bytesRead < 4)
                     return BadRequest("Archivo de imagen corrupto o incompleto.");
 
-                bool isJpeg = header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF;
-                bool isPng = header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47;
+                isJpeg = header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF;
+                isPng = header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47;
 
                 if (!isJpeg && !isPng)
                     return BadRequest("El contenido del archivo no corresponde a una imagen válida (JPEG/PNG).");
             }
 
-            var safeExtension = (extension == ".png") ? ".png" : ".jpg";
+            var safeExtension = isPng ? ".png" : ".jpg";
+            var obsoleteExtension = isPng ? ".jpg" : ".png";
+            var obsoletePath = Path.Combine(_uploadPath, $"{entityId}{obsoleteExtension}");
+            if (System.IO.File.Exists(obsoletePath))
+            {
+                System.IO.File.Delete(obsoletePath);
+            }
+
             var fileName = $"{entityId}{safeExtension}";
             var filePath = Path.Combine(_uploadPath, fileName);
 

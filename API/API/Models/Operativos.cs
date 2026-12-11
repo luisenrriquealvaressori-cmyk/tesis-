@@ -67,6 +67,11 @@ namespace API.Models
         public DateTime FechaNacimiento { get; set; }
         public EstadoSalud Estado { get; set; } = EstadoSalud.Sana;
 
+        public Guid? MadreId { get; set; }
+        public Guid? PadreId { get; set; }
+        public string? MotivoBaja { get; set; }
+        public DateTime? FechaBaja { get; set; }
+
         public DateTime CreatedAt { get; set; }
         public DateTime? UpdatedAt { get; set; }
         public bool IsDeleted { get; set; }
@@ -178,5 +183,25 @@ namespace API.Models
         public bool IsDeleted { get; set; }
 
         public Animal? Animal { get; set; }
+    }
+
+    public class Potrero : IAuditableEntity
+    {
+        public Guid Id { get; set; } = Guid.NewGuid();
+        public Guid FincaId { get; set; }
+        public required string Nombre { get; set; }
+        public required string VariedadPasto { get; set; }
+        public decimal AreaManzanas { get; set; }
+        public decimal CapacidadUgmPorMz { get; set; } = 1.6m;
+        public string EstadoRotacion { get; set; } = "Listo"; // Listo, Ocupado, En Descanso
+        public DateTime FechaUltimoCambioEstado { get; set; } = DateTime.UtcNow;
+        public int DiasDescansoObjetivo { get; set; } = 30;
+        public string? Observaciones { get; set; }
+
+        public DateTime CreatedAt { get; set; }
+        public DateTime? UpdatedAt { get; set; }
+        public bool IsDeleted { get; set; }
+
+        public Finca? Finca { get; set; }
     }
 }
