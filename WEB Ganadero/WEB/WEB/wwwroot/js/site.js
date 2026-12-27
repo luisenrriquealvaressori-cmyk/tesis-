@@ -24,6 +24,10 @@
     }
 
     function getActiveDialog() {
+        const cmdk = document.getElementById('cmdk-modal');
+        if (cmdk && !cmdk.classList.contains('hidden')) return cmdk;
+        const confirmModal = document.getElementById('modal-confirm-exec');
+        if (confirmModal && !confirmModal.classList.contains('hidden')) return confirmModal;
         const openModals = Array.from(document.querySelectorAll('[data-modal]:not(.hidden)'));
         if (openModals.length > 0) return openModals[openModals.length - 1];
         const drawer = document.getElementById('dossier-drawer-container');
@@ -36,11 +40,13 @@
     function syncBodyScrollLock() {
         const hasOpenModal = Array.from(document.querySelectorAll('[data-modal]'))
             .some(el => !el.classList.contains('hidden'));
+        const cmdk = document.getElementById('cmdk-modal');
+        const hasOpenCmdk = cmdk ? !cmdk.classList.contains('hidden') : false;
         const drawer = document.getElementById('dossier-drawer-container');
         const hasOpenDrawer = drawer ? drawer.classList.contains('drawer-open') : false;
         const sidebar = document.getElementById('sidebar');
         const hasOpenMobileSidebar = sidebar ? sidebar.classList.contains('mobile-open') : false;
-        document.body.style.overflow = (hasOpenModal || hasOpenDrawer || hasOpenMobileSidebar) ? 'hidden' : '';
+        document.body.style.overflow = (hasOpenModal || hasOpenCmdk || hasOpenDrawer || hasOpenMobileSidebar) ? 'hidden' : '';
     }
 
     function openModal(id) {
@@ -159,6 +165,14 @@
         }
     });
 
+    function updateSidebarToggleIcon(collapsed) {
+        const btn = document.getElementById('desktop-sidebar-toggle');
+        if (!btn) return;
+        btn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
+        const iconSpan = btn.querySelector('.material-symbols-outlined');
+        if (iconSpan) iconSpan.textContent = collapsed ? 'dock_to_right' : 'dock_to_left';
+    }
+
     function toggleDesktopSidebar() {
         const container = document.querySelector('.app-container');
         if (!container) return;
@@ -166,14 +180,11 @@
         try {
             localStorage.setItem('gnic_sidebar_collapsed', collapsed ? '1' : '0');
         } catch (_) { }
-        const btn = document.getElementById('desktop-sidebar-toggle');
-        if (btn) {
-            btn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
-        }
+        updateSidebarToggleIcon(collapsed);
         setTimeout(() => global.dispatchEvent(new Event('resize')), 310);
     }
 
-    const STATIC_MODULES = [
+    const ALL_STATIC_MODULES = [
         { label: 'Dashboard Ejecutivo', sub: 'Torre de control e indicadores globales', icon: 'dashboard', url: '/' },
         { label: 'Mapa SIG Chinandega', sub: '13 municipios, fincas y bioseguridad', icon: 'map', url: '/Farms' },
         { label: 'Padrón Bovino', sub: 'Expedientes, biometría y exportación Word', icon: 'agriculture', url: '/Animals' },
@@ -184,8 +195,9 @@
         { label: 'Directorio de Ganaderos', sub: 'Productores y cuentas móviles', icon: 'badge', url: '/Farmers' },
         { label: 'Catálogos Maestros', sub: 'Razas, patologías y farmacovigilancia', icon: 'category', url: '/Catalogs' },
         { label: 'Auditoría Sync', sub: 'Bitácora móvil offline y cobertura GPS', icon: 'sync_alt', url: '/SyncLogs' },
-        { label: 'Usuarios Web & Roles', sub: 'Supervisores y administradores', icon: 'admin_panel_settings', url: '/Settings/Users' }
+        { label: 'Usuarios Web & Roles', sub: 'Supervisores y administradores', icon: 'admin_panel_settings', url: '/Settings/Users', adminOnly: true }
     ];
+    const isCurrentAdmin = () => (document.body && document.body.dataset.userRole === 'Administrador');
 
     let cmdkTimer = null;
     let cmdkAbort = null;
@@ -201,6 +213,7 @@
         }
         modal.classList.remove('hidden');
         modal.setAttribute('aria-hidden', 'false');
+        syncBodyScrollLock();
         input.value = '';
         cmdkActiveIndex = 0;
         renderCommandResults('', { animals: [], farms: [], farmers: [] });
@@ -212,6 +225,7 @@
         if (!modal || modal.classList.contains('hidden')) return;
         modal.classList.add('hidden');
         modal.setAttribute('aria-hidden', 'true');
+        syncBodyScrollLock();
         if (cmdkAbort) {
             cmdkAbort.abort();
             cmdkAbort = null;
@@ -225,6 +239,7 @@
         const box = document.getElementById('cmdk-results');
         if (!box) return;
         const term = (query || '').trim().toLowerCase();
+        const STATIC_MODULES = ALL_STATIC_MODULES.filter(m => !m.adminOnly || isCurrentAdmin());
         const modMatches = STATIC_MODULES.filter(m =>
             !term || m.label.toLowerCase().includes(term) || m.sub.toLowerCase().includes(term)
         ).slice(0, term ? 4 : 6);
@@ -282,6 +297,9 @@
         }
         cmdkActiveIndex = (idx + items.length) % items.length;
         items.forEach((el, i) => el.classList.toggle('active', i === cmdkActiveIndex));
+        if (items[cmdkActiveIndex] && typeof items[cmdkActiveIndex].scrollIntoView === 'function') {
+            items[cmdkActiveIndex].scrollIntoView({ block: 'nearest' });
+        }
     }
 
     function onCommandSearchInput(value) {
@@ -307,8 +325,7 @@
             if (localStorage.getItem('gnic_sidebar_collapsed') === '1') {
                 const container = document.querySelector('.app-container');
                 if (container) container.classList.add('sidebar-collapsed');
-                const btn = document.getElementById('desktop-sidebar-toggle');
-                if (btn) btn.setAttribute('aria-pressed', 'true');
+                updateSidebarToggleIcon(true);
             }
         } catch (_) { }
 
@@ -374,9 +391,34 @@
         }
     });
 
+    let pendingConfirmForm = null;
+
+    function confirmFormSubmit(form, message, title) {
+        const modal = document.getElementById('modal-confirm-exec');
+        if (!modal || !form) return true;
+        pendingConfirmForm = form;
+        const titleEl = document.getElementById('confirm-exec-title');
+        const msgEl = document.getElementById('confirm-exec-message');
+        if (titleEl) titleEl.textContent = title || 'Confirmar acción';
+        if (msgEl) msgEl.textContent = message || '¿Confirmas ejecutar esta operación?';
+        openModal('modal-confirm-exec');
+        return false;
+    }
+
+    document.addEventListener('click', function (e) {
+        const confirmBtn = e.target.closest('#confirm-exec-accept');
+        if (confirmBtn && pendingConfirmForm) {
+            const targetForm = pendingConfirmForm;
+            pendingConfirmForm = null;
+            closeModal('modal-confirm-exec');
+            targetForm.submit();
+        }
+    });
+
     global.escapeHtml = escapeHtml;
     global.openModal = openModal;
     global.closeModal = closeModal;
+    global.confirmFormSubmit = confirmFormSubmit;
     global.toggleSidebar = toggleSidebar;
     global.toggleDesktopSidebar = toggleDesktopSidebar;
     global.openCommandPalette = openCommandPalette;

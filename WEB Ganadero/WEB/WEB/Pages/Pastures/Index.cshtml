@@ -180,23 +180,24 @@
     <div id="pastures-cards-view" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         @if (!Model.Potreros.Any())
         {
-            <div class="col-span-full glass-card p-10 text-center space-y-3">
-                <span class="material-symbols-outlined text-4xl text-emerald-500">grass</span>
-                <h3 class="text-sm font-black text-slate-800">Sin potreros coincidentes</h3>
-                <p class="text-xs text-slate-500 max-w-md mx-auto">No se encontraron potreros con el filtro actual o aún no se han registrado divisiones de pastura para tus fincas.</p>
-                <div class="flex items-center justify-center gap-2">
-                    @if (Model.FincaFilter.HasValue || (!string.IsNullOrWhiteSpace(Model.EstadoFilter) && Model.EstadoFilter != "Todos") || !string.IsNullOrWhiteSpace(Model.Q))
-                    {
-                        <a asp-page="/Pastures/Index" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">Limpiar filtros</a>
-                    }
-                    @if (User.IsInRole("Administrador"))
-                    {
-                        <button type="button" onclick="openModal('modal-create-potrero')"
-                                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl transition inline-flex items-center gap-1.5">
-                            <span class="material-symbols-outlined text-sm">add</span>
-                            <span>Crear Potrero</span>
-                        </button>
-                    }
+            <div class="col-span-full glass-card">
+                <div class="empty-state-exec">
+                    <span class="material-symbols-outlined">grass</span>
+                    <h4>Sin potreros coincidentes</h4>
+                    <p>No se encontraron potreros con el filtro actual o aún no se han registrado divisiones de pastura.</p>
+                    <div class="flex items-center justify-center gap-2 mt-3">
+                        @if (Model.FincaFilter.HasValue || (!string.IsNullOrWhiteSpace(Model.EstadoFilter) && Model.EstadoFilter != "Todos") || !string.IsNullOrWhiteSpace(Model.Q))
+                        {
+                            <a asp-page="/Pastures/Index" class="btn-exec-ghost">Limpiar filtros</a>
+                        }
+                        @if (User.IsInRole("Administrador"))
+                        {
+                            <button type="button" onclick="openModal('modal-create-potrero')" class="btn-exec-primary">
+                                <span class="material-symbols-outlined text-sm">add</span>
+                                <span>Crear Potrero</span>
+                            </button>
+                        }
+                    </div>
                 </div>
             </div>
         }
@@ -326,7 +327,7 @@
                             </button>
 
                             <form method="post" asp-page-handler="Delete" asp-route-FincaFilter="@Model.FincaFilter" asp-route-EstadoFilter="@Model.EstadoFilter" asp-route-Q="@Model.Q" class="inline"
-                                  onsubmit="return confirm('¿Eliminar este potrero del inventario activo?');">
+                                  onsubmit="return confirmFormSubmit(this, '¿Eliminar el potrero @p.Nombre del inventario activo?', 'Eliminar potrero');">
                                 <input type="hidden" name="id" value="@p.Id" />
                                 <button type="submit" title="Eliminar potrero" aria-label="Eliminar potrero @p.Nombre" class="p-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg border border-rose-200 transition inline-flex items-center">
                                     <span class="material-symbols-outlined text-sm">delete</span>
@@ -425,6 +426,13 @@
                                                 class="p-1 bg-slate-100 hover:bg-blue-50 text-slate-700 rounded-lg border border-slate-200 inline-flex items-center">
                                             <span class="material-symbols-outlined text-sm">edit</span>
                                         </button>
+                                        <form method="post" asp-page-handler="Delete" asp-route-FincaFilter="@Model.FincaFilter" asp-route-EstadoFilter="@Model.EstadoFilter" asp-route-Q="@Model.Q" class="inline"
+                                              onsubmit="return confirmFormSubmit(this, '¿Eliminar el potrero @p.Nombre del inventario activo?', 'Eliminar potrero');">
+                                            <input type="hidden" name="id" value="@p.Id" />
+                                            <button type="submit" title="Eliminar potrero" aria-label="Eliminar potrero @p.Nombre" class="p-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg border border-rose-200 transition inline-flex items-center">
+                                                <span class="material-symbols-outlined text-sm">delete</span>
+                                            </button>
+                                        </form>
                                     </div>
                                 </td>
                             }
@@ -439,22 +447,22 @@
 @if (User.IsInRole("Administrador"))
 {
     <!-- Modal Crear Potrero -->
-    <div id="modal-create-potrero" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-create-potrero-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-        <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100">
+    <div id="modal-create-potrero" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-create-potrero-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/55 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
             <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
-                <h3 id="modal-create-potrero-title" class="text-base font-extrabold text-slate-800 flex items-center gap-2">
-                    <span class="material-symbols-outlined text-emerald-600">add_location_alt</span>
+                <h3 id="modal-create-potrero-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">add_location_alt</span>
                     Registrar Nuevo Potrero
                 </h3>
                 <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-create-potrero')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
-                    <span class="material-symbols-outlined text-2xl">close</span>
+                    <span class="material-symbols-outlined text-xl">close</span>
                 </button>
             </div>
 
             <form method="post" asp-page-handler="Create" class="space-y-3 text-xs">
                 <div>
                     <label for="potrero-finca" class="block font-bold text-slate-600 uppercase mb-1">Finca</label>
-                    <select id="potrero-finca" name="FincaId" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                    <select id="potrero-finca" name="FincaId" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
                         @foreach (var f in Model.FincasDisponibles)
                         {
                             <option value="@f.Id" selected="@(Model.FincaFilter == f.Id)">@f.Nombre</option>
@@ -463,44 +471,44 @@
                 </div>
                 <div>
                     <label for="potrero-nombre" class="block font-bold text-slate-600 uppercase mb-1">Nombre del Potrero</label>
-                    <input id="potrero-nombre" name="Nombre" required maxlength="120" placeholder="Ej: Potrero Norte #1" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    <input id="potrero-nombre" name="Nombre" required maxlength="120" placeholder="Ej: Potrero Norte #1" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
                 </div>
                 <div>
                     <label for="potrero-pasto" class="block font-bold text-slate-600 uppercase mb-1">Variedad de Pasto</label>
-                    <input id="potrero-pasto" name="VariedadPasto" required maxlength="120" placeholder="Ej: Brachiaria Brizantha Marandú" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    <input id="potrero-pasto" name="VariedadPasto" required maxlength="120" placeholder="Ej: Brachiaria Brizantha Marandú" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
                         <label for="potrero-area" class="block font-bold text-slate-600 uppercase mb-1">Área (Mz)</label>
-                        <input id="potrero-area" name="AreaManzanas" type="number" step="0.1" min="0.1" value="4.0" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                        <input id="potrero-area" name="AreaManzanas" type="number" step="0.1" min="0.1" value="4.0" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl num-mono focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
                     </div>
                     <div>
                         <label for="potrero-ugm" class="block font-bold text-slate-600 uppercase mb-1">UGM / Mz</label>
-                        <input id="potrero-ugm" name="CapacidadUgmPorMz" type="number" step="0.1" min="0.1" value="1.6" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                        <input id="potrero-ugm" name="CapacidadUgmPorMz" type="number" step="0.1" min="0.1" value="1.6" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl num-mono focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
                     </div>
                     <div>
                         <label for="potrero-descanso" class="block font-bold text-slate-600 uppercase mb-1">Descanso (d)</label>
-                        <input id="potrero-descanso" name="DiasDescansoObjetivo" type="number" min="1" max="180" value="30" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                        <input id="potrero-descanso" name="DiasDescansoObjetivo" type="number" min="1" max="180" value="30" required class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl num-mono focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
                     </div>
                 </div>
                 <div>
                     <label for="potrero-estado" class="block font-bold text-slate-600 uppercase mb-1">Estado Inicial</label>
-                    <select id="potrero-estado" name="EstadoInicial" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                    <select id="potrero-estado" name="EstadoInicial" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none">
                         <option value="Listo">Listo para Pastoreo</option>
                         <option value="Ocupado">Ocupado (Con Hato)</option>
                         <option value="En Descanso">En Descanso / Recuperación</option>
                     </select>
                 </div>
                 <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                    <button type="button" onclick="closeModal('modal-create-potrero')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
-                    <button type="submit" class="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold rounded-xl transition shadow-md">Guardar Potrero</button>
+                    <button type="button" onclick="closeModal('modal-create-potrero')" class="btn-exec-ghost">Cancelar</button>
+                    <button type="submit" class="btn-exec-primary">Guardar Potrero</button>
                 </div>
             </form>
         </div>
     </div>
 
     <!-- Modal Editar Potrero -->
-    <div id="modal-edit-potrero" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-edit-potrero-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div id="modal-edit-potrero" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-edit-potrero-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/55 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
         <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
             <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
                 <h3 id="modal-edit-potrero-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
@@ -508,7 +516,7 @@
                     Editar Potrero
                 </h3>
                 <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-edit-potrero')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
-                    <span class="material-symbols-outlined text-2xl">close</span>
+                    <span class="material-symbols-outlined text-xl">close</span>
                 </button>
             </div>
 

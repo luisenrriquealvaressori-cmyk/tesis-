@@ -152,14 +152,14 @@
         <div class="glass-card p-6 lg:col-span-2 flex flex-col justify-between">
             <div class="flex items-center justify-between mb-4">
                 <div>
-                    <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
-                        <span class="material-symbols-outlined text-emerald-600">stacked_line_chart</span>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-emerald-700">stacked_line_chart</span>
                         Evolución Financiera Semestral (Ingresos, Costos y Margen)
                     </h3>
                     <p class="text-xs text-slate-500">Histórico combinado de facturación láctea, balance operativo y utilidad neta.</p>
                 </div>
                 <div class="flex items-center gap-2">
-                    <button type="button" onclick="window.GanaderiaCharts && window.GanaderiaCharts.downloadPng('financialChart', 'finanzas_evolucion.png')" class="btn-exec-ghost !py-1 !px-2 text-[11px]" title="Exportar gráfico PNG">
+                    <button type="button" onclick="window.GanaderiaCharts && window.GanaderiaCharts.downloadPng('financialChart', 'finanzas_evolucion.png')" class="btn-exec-ghost !py-1.5 !px-2.5 text-[11px]" title="Exportar gráfico PNG">
                         <span class="material-symbols-outlined text-sm">download</span>
                     </button>
                     <span class="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">
@@ -177,8 +177,8 @@
         <div class="glass-card p-6">
             <div class="flex items-center justify-between mb-4">
                 <div>
-                    <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
-                        <span class="material-symbols-outlined text-amber-500">military_tech</span>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-amber-600">military_tech</span>
                         Top Vientres Rentables
                     </h3>
                     <p class="text-xs text-slate-500">Mayor retorno de inversión neta ($/mes).</p>
@@ -188,8 +188,10 @@
             <div class="space-y-3">
                 @if (!Model.TopVacasRentables.Any())
                 {
-                    <div class="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-slate-100">
-                        Sin registros de ordeño comercializable en los últimos 30 días para clasificar rentabilidad individual.
+                    <div class="empty-state-exec">
+                        <span class="material-symbols-outlined">payments</span>
+                        <h4>Sin datos de rentabilidad</h4>
+                        <p>Sin registros de ordeño comercializable en los últimos 30 días para clasificar vientres.</p>
                     </div>
                 }
                 @foreach (var v in Model.TopVacasRentables)
@@ -206,8 +208,8 @@
                         </div>
 
                         <div class="text-right">
-                            <span class="text-xs font-black @(v.MargenNetoUsd >= 0 ? "text-emerald-700" : "text-rose-600")">@(v.MargenNetoUsd >= 0 ? "+$" : "-$")@Math.Abs(v.MargenNetoUsd).ToString("N2") USD</span>
-                            <span class="block text-[10px] text-slate-500">@v.LitrosMes L/mes</span>
+                            <span data-fin-money="@v.MargenNetoUsd.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-fin-signed="true" class="text-xs font-extrabold num-mono @(v.MargenNetoUsd >= 0 ? "text-emerald-700" : "text-rose-600")">@(v.MargenNetoUsd >= 0 ? "+$" : "-$")@Math.Abs(v.MargenNetoUsd).ToString("N2") USD</span>
+                            <span class="block text-[10px] text-slate-500 num-mono">@v.LitrosMes.ToString("N1") L/mes</span>
                         </div>
                     </a>
                 }
@@ -220,7 +222,7 @@
         <div class="glass-card p-6 lg:col-span-2">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div>
-                    <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
                         <span class="material-symbols-outlined text-blue-700">bar_chart</span>
                         Rentabilidad Comparativa por Finca
                     </h3>
@@ -238,7 +240,7 @@
 
         <div class="glass-card p-6 flex flex-col justify-between">
             <div>
-                <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
+                <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
                     <span class="material-symbols-outlined text-amber-600">donut_large</span>
                     Estructura de Costos y Descarte (30d)
                 </h3>
@@ -254,8 +256,8 @@
     <div class="glass-card overflow-hidden">
         <div class="p-6 border-b border-slate-100 flex items-center justify-between">
             <div>
-                <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
-                    <span class="material-symbols-outlined text-blue-600">cottage</span>
+                <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">cottage</span>
                     Balance Financiero Consolidado por Finca
                 </h3>
                 <p class="text-xs text-slate-500">Rentabilidad, volumen de acopio y costos por unidad productiva.</p>
@@ -272,7 +274,7 @@
                         <th class="num">Leche Mes (L)</th>
                         <th class="num">Ingreso Bruto</th>
                         <th class="num">Costos Oper.</th>
-                        <th class="num">Margen Neto ($)</th>
+                        <th class="num">Margen Neto <span id="fin-th-curr">($)</span></th>
                         <th>Estado</th>
                     </tr>
                 </thead>
@@ -280,8 +282,12 @@
                     @if (!Model.DesgloseFincas.Any())
                     {
                         <tr>
-                            <td colspan="8" class="text-center py-8 text-slate-500 text-xs">
-                                No hay fincas activas para mostrar en el balance financiero.
+                            <td colspan="8" class="p-6">
+                                <div class="empty-state-exec">
+                                    <span class="material-symbols-outlined">cottage</span>
+                                    <h4>Sin unidades productivas activas</h4>
+                                    <p>No hay fincas disponibles para consolidar en el balance financiero.</p>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -300,10 +306,10 @@
                                 <span class="text-[10px] text-slate-500 block">@f.TotalUGM.ToString("N1") UGM</span>
                             </td>
                             <td class="num font-bold text-blue-950">@f.LitrosMes.ToString("N1")</td>
-                            <td class="num font-bold text-emerald-700">$@f.IngresoTotalUsd.ToString("N2")</td>
-                            <td class="num font-bold text-rose-700">$@f.CostoTotalUsd.ToString("N2")</td>
+                            <td data-fin-money="@f.IngresoTotalUsd.ToString(System.Globalization.CultureInfo.InvariantCulture)" class="num font-bold text-emerald-700">$@f.IngresoTotalUsd.ToString("N2")</td>
+                            <td data-fin-money="@f.CostoTotalUsd.ToString(System.Globalization.CultureInfo.InvariantCulture)" class="num font-bold text-rose-700">$@f.CostoTotalUsd.ToString("N2")</td>
                             <td class="num font-extrabold">
-                                <span class="@(f.MargenNetoUsd >= 0 ? "text-emerald-700" : "text-rose-700")">
+                                <span data-fin-money="@f.MargenNetoUsd.ToString(System.Globalization.CultureInfo.InvariantCulture)" class="@(f.MargenNetoUsd >= 0 ? "text-emerald-700" : "text-rose-700")">
                                     @(f.MargenNetoUsd >= 0 ? "$" : "-$")@Math.Abs(f.MargenNetoUsd).ToString("N2")
                                 </span>
                             </td>
@@ -322,9 +328,9 @@
                             <td colspan="2">TOTAL CONSOLIDADO (@Model.DesgloseFincas.Count fincas)</td>
                             <td class="num">@Model.DesgloseFincas.Sum(x => x.TotalAnimales) cab. / @Model.DesgloseFincas.Sum(x => x.TotalUGM).ToString("N1") UGM</td>
                             <td class="num">@Model.DesgloseFincas.Sum(x => x.LitrosMes).ToString("N1") L</td>
-                            <td class="num text-emerald-700">$@Model.DesgloseFincas.Sum(x => x.IngresoTotalUsd).ToString("N2")</td>
-                            <td class="num text-rose-700">$@Model.DesgloseFincas.Sum(x => x.CostoTotalUsd).ToString("N2")</td>
-                            <td class="num @(Model.MargenNetoMesUsd >= 0 ? "text-emerald-700" : "text-rose-700")">@(Model.MargenNetoMesUsd >= 0 ? "$" : "-$")@Math.Abs(Model.DesgloseFincas.Sum(x => x.MargenNetoUsd)).ToString("N2")</td>
+                            <td data-fin-money="@Model.DesgloseFincas.Sum(x => x.IngresoTotalUsd).ToString(System.Globalization.CultureInfo.InvariantCulture)" class="num text-emerald-700">$@Model.DesgloseFincas.Sum(x => x.IngresoTotalUsd).ToString("N2")</td>
+                            <td data-fin-money="@Model.DesgloseFincas.Sum(x => x.CostoTotalUsd).ToString(System.Globalization.CultureInfo.InvariantCulture)" class="num text-rose-700">$@Model.DesgloseFincas.Sum(x => x.CostoTotalUsd).ToString("N2")</td>
+                            <td data-fin-money="@Model.DesgloseFincas.Sum(x => x.MargenNetoUsd).ToString(System.Globalization.CultureInfo.InvariantCulture)" class="num @(Model.MargenNetoMesUsd >= 0 ? "text-emerald-700" : "text-rose-700")">@(Model.MargenNetoMesUsd >= 0 ? "$" : "-$")@Math.Abs(Model.DesgloseFincas.Sum(x => x.MargenNetoUsd)).ToString("N2")</td>
                             <td>—</td>
                         </tr>
                     </tfoot>
@@ -562,6 +568,31 @@
                 if (elPorVaca) elPorVaca.textContent = fmtMoney(porVacaUsd, true);
                 if (elRetiro) elRetiro.innerHTML = `${fmtMoney(retUsd, false)} ${unit}`;
                 if (elImpacto) elImpacto.textContent = `-${impactoPct.toFixed(1)}%`;
+
+                const margenCard = document.getElementById('kpi-fin-margen-card');
+                const margenStatus = document.getElementById('kpi-fin-margen-status');
+                if (margenCard) {
+                    margenCard.classList.toggle('border-t-emerald-600', margenUsd >= 0);
+                    margenCard.classList.toggle('border-t-rose-600', margenUsd < 0);
+                }
+                if (elMargen) {
+                    elMargen.classList.toggle('text-emerald-700', margenUsd >= 0);
+                    elMargen.classList.toggle('text-rose-700', margenUsd < 0);
+                }
+                if (margenStatus) {
+                    margenStatus.textContent = margenUsd >= 0 ? 'Utilidad Libre del Hato' : 'Déficit Operativo';
+                    margenStatus.classList.toggle('text-emerald-700', margenUsd >= 0);
+                    margenStatus.classList.toggle('text-rose-700', margenUsd < 0);
+                }
+
+                const thCurr = document.getElementById('fin-th-curr');
+                if (thCurr) thCurr.textContent = currentCurrency === 'NIO' ? '(C$)' : '($)';
+                document.querySelectorAll('[data-fin-money]').forEach(el => {
+                    const usd = parseFloat(el.getAttribute('data-fin-money') || '0') || 0;
+                    const signed = el.getAttribute('data-fin-signed') === 'true';
+                    const txt = fmtMoney(usd, signed);
+                    el.textContent = signed ? `${txt} ${currentCurrency}` : txt;
+                });
 
                 renderAllFinanceCharts();
             }

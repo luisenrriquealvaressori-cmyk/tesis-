@@ -83,7 +83,7 @@
 
                 <!-- Segmented Control de Unidad Láctea -->
                 <div role="group" aria-label="Unidad de producción láctea" class="flex items-center gap-0.5 bg-[#f1f5f8] p-1 rounded-xl border border-[#dfe6ed] text-xs font-bold">
-                    <button type="button" id="btn-unit-l" aria-pressed="true" onclick="setDashboardUnit('L')" class="px-2.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition">L</button>
+                    <button type="button" id="btn-unit-l" aria-pressed="true" onclick="setDashboardUnit('L')" class="px-2.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-sm transition">L</button>
                     <button type="button" id="btn-unit-kg" aria-pressed="false" onclick="setDashboardUnit('Kg')" class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition">Kg</button>
                     <button type="button" id="btn-unit-usd" aria-pressed="false" onclick="setDashboardUnit('USD')" class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition">$ USD</button>
                 </div>
@@ -345,7 +345,7 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold print:hidden">
                         <div class="flex bg-[#f1f5f8] p-0.5 rounded-lg border border-[#dfe6ed]">
-                            <button type="button" id="btn-trend-7d" onclick="setTrendWindow(7)" class="px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-xs">7d</button>
+                            <button type="button" id="btn-trend-7d" onclick="setTrendWindow(7)" class="px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-sm">7d</button>
                             <button type="button" id="btn-trend-30d" onclick="setTrendWindow(30)" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-blue-900">30d</button>
                         </div>
                         <select id="trend-mode-select" aria-label="Modo de gráfica de producción" onchange="renderProductionTrendChart()"
@@ -752,7 +752,7 @@
         <!-- Selector interno de Matriz -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
             <div class="inline-flex bg-[#f1f5f8] p-1 rounded-xl border border-[#dfe6ed] text-xs font-bold">
-                <button type="button" id="btn-mat-munis" onclick="switchMatrixView('municipios')" class="px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition">
+                <button type="button" id="btn-mat-munis" onclick="switchMatrixView('municipios')" class="px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-sm transition">
                     13 Municipios de Chinandega
                 </button>
                 <button type="button" id="btn-mat-fincas" onclick="switchMatrixView('fincas')" class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition">
@@ -829,7 +829,7 @@
                 </div>
                 <div class="flex flex-wrap items-center gap-2 print:hidden">
                     <div class="inline-flex bg-[#f1f5f8] p-0.5 rounded-lg border border-[#dfe6ed] text-[11px] font-bold">
-                        <button type="button" id="btn-finca-risk" onclick="setFincaRankMode('riesgo')" class="px-2.5 py-1 rounded-md bg-white text-rose-800 shadow-xs">Atención Prioritaria</button>
+                        <button type="button" id="btn-finca-risk" onclick="setFincaRankMode('riesgo')" class="px-2.5 py-1 rounded-md bg-white text-rose-800 shadow-sm">Atención Prioritaria</button>
                         <button type="button" id="btn-finca-top" onclick="setFincaRankMode('top')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-emerald-800">Top Desempeño</button>
                     </div>
                     <input type="search" id="finca-table-search" oninput="renderMasterFincasTable()" placeholder="Buscar finca, ganadero..."
@@ -2542,7 +2542,7 @@
                 const active = u === unit;
                 btn.setAttribute('aria-pressed', active ? 'true' : 'false');
                 btn.className = active
-                    ? 'px-2.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition'
+                    ? 'px-2.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-sm transition'
                     : 'px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition';
             });
             updateKpiCardsAndSynthesis();
@@ -2551,8 +2551,8 @@
 
         function setTrendWindow(days) {
             state.trendWindow = days;
-            document.getElementById('btn-trend-7d').className = days === 7 ? 'px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-xs' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-blue-900';
-            document.getElementById('btn-trend-30d').className = days === 30 ? 'px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-xs' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-blue-900';
+            document.getElementById('btn-trend-7d').className = days === 7 ? 'px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-sm' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-blue-900';
+            document.getElementById('btn-trend-30d').className = days === 30 ? 'px-2.5 py-1 rounded-md bg-white text-blue-900 shadow-sm' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-blue-900';
             renderProductionTrendChart();
         }
 
@@ -2586,30 +2586,20 @@
             state.matrixView = view;
             document.getElementById('matrix-municipios-card').classList.toggle('hidden', view !== 'municipios');
             document.getElementById('matrix-fincas-card').classList.toggle('hidden', view !== 'fincas');
-            document.getElementById('btn-mat-munis').className = view === 'municipios' ? 'px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition' : 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition';
-            document.getElementById('btn-mat-fincas').className = view === 'fincas' ? 'px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-xs transition' : 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition';
+            document.getElementById('btn-mat-munis').className = view === 'municipios' ? 'px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-sm transition' : 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition';
+            document.getElementById('btn-mat-fincas').className = view === 'fincas' ? 'px-3.5 py-1.5 rounded-lg bg-white text-blue-900 shadow-sm transition' : 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-900 transition';
         }
         function setFincaRankMode(mode) {
             state.fincaRankMode = mode;
-            document.getElementById('btn-finca-risk').className = mode === 'riesgo' ? 'px-2.5 py-1 rounded-md bg-white text-rose-800 shadow-xs' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-rose-800';
-            document.getElementById('btn-finca-top').className = mode === 'top' ? 'px-2.5 py-1 rounded-md bg-white text-emerald-800 shadow-xs' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-emerald-800';
+            document.getElementById('btn-finca-risk').className = mode === 'riesgo' ? 'px-2.5 py-1 rounded-md bg-white text-rose-800 shadow-sm' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-rose-800';
+            document.getElementById('btn-finca-top').className = mode === 'top' ? 'px-2.5 py-1 rounded-md bg-white text-emerald-800 shadow-sm' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-emerald-800';
             renderMasterFincasTable();
         }
 
         function downloadChartPng(canvasId, filename) {
-            const canvas = document.getElementById(canvasId);
-            if (!canvas) return;
-            const exportCanvas = document.createElement('canvas');
-            exportCanvas.width = canvas.width;
-            exportCanvas.height = canvas.height;
-            const ectx = exportCanvas.getContext('2d');
-            ectx.fillStyle = '#ffffff';
-            ectx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
-            ectx.drawImage(canvas, 0, 0);
-            const a = document.createElement('a');
-            a.download = filename;
-            a.href = exportCanvas.toDataURL('image/png', 1.0);
-            a.click();
+            if (window.GanaderiaCharts && typeof window.GanaderiaCharts.downloadPng === 'function') {
+                window.GanaderiaCharts.downloadPng(canvasId, filename);
+            }
         }
 
         // Navegación con teclado en tabs (ArrowLeft / ArrowRight)

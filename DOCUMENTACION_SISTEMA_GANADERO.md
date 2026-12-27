@@ -15,13 +15,13 @@ flowchart LR
     end
 
     subgraph Backend["Núcleo de Servicios (.NET 9)"]
-        API["API REST (.NET 9)<br/>JWT · Rate Limiting · Sync Idempotente"]
+        API["API REST (.NET 9)<br/>JWT · Rate Limiting · Sync Anti-IDOR"]
         HELPER["ZootecniaHelper<br/>UGM · GDP · Retiro · Reproducción"]
-        DB[("PostgreSQL (Neon DB)<br/>EF Core · 8 Migraciones")]
+        DB[("PostgreSQL 16 (Neon DB)<br/>EF Core · 21 Tablas · 8 Migraciones")]
     end
 
     subgraph Gestion["Supervisión y BI"]
-        WEB["Portal Web Ejecutivo<br/>ASP.NET Core Razor Pages (.NET 9)<br/>Tailwind Mate · Leaflet SIG · Chart.js"]
+        WEB["Portal Web Ejecutivo<br/>ASP.NET Core Razor Pages (.NET 9)<br/>Paleta Mate · Ctrl+K · Leaflet SIG · Chart.js"]
     end
 
     APK <-->|"HTTPS / JSON (Pull, Push, Backup)"| API
@@ -33,13 +33,13 @@ flowchart LR
 
 1. **Aplicación Móvil (`app/` — Flutter / Dart 3.9+)**:
    - Identificador único Android: **`ni.ganaderianic.app`** (firma Release PKCS12 exclusiva de *Ganadería NIC*, sin colisión con otros proyectos Flutter).
-   - Arquitectura **Offline-First** con base de datos **SQLite local**, geolocalización GPS, escaneo/generación de códigos **QR**, control de ordeños AM/PM, salud/retiros, pesajes y eventos reproductivos.
+   - Arquitectura **Offline-First** con base de datos **SQLite v9 (16 tablas)**, geolocalización GPS, escaneo de códigos **QR** (`AGRO-NIC:` y Pasaporte Web `/Traceability/Details`), control de ordeños AM/PM, salud/retiros, pesajes (`30.4375` días/mes unificado) y eventos reproductivos.
 2. **API REST (`API/API/` — ASP.NET Core .NET 9)**:
    - Persistencia en **PostgreSQL (Neon DB)** vía **Entity Framework Core 9** (`EFCore.NamingConventions` snake_case).
-   - Autenticación **JWT** para ganaderos móviles y roles (`Administrador`, `Supervisor`), hash **BCrypt**, limitación de tasa (Rate Limiting) y sincronización bidireccional idempotente con borrado lógico (`is_deleted`).
+   - Autenticación **JWT** para ganaderos móviles y roles (`Administrador`, `Supervisor`), hash **BCrypt**, limitación de tasa (Rate Limiting), validación Anti-IDOR, rangos GPS/dosis, unicidad de arete activo y sincronización bidireccional idempotente con borrado lógico (`is_deleted`).
 3. **Portal Web Ejecutivo (`WEB Ganadero/WEB/WEB/` — ASP.NET Core Razor Pages .NET 9)**:
-   - Torre de Control Pecuaria con **Paleta Mate Institucional** (Base Blanca `#F5F7F9/#FFFFFF` + Azul Pizarra `#294E70` + Verde Salvia `#3C7359`).
-   - **Dashboard Ejecutivo de 4 Pestañas** con *cross-filtering* global, 8 gráficas interactivas (`Chart.js 4.4.7`), **Mapa SIG de Chinandega y sus 13 municipios oficiales** (`Leaflet 1.9.4` + GeoJSON oficial), **CRUD completo** para Administradores, **exportación nativa a Microsoft Word (`.docx` / OOXML ECMA-376)**, iconografía semántica unificada y reportes ejecutivos con sello de verificación **SHA-256**.
+   - Torre de Control Pecuaria rematerializada bajo **Paleta Mate Institucional** (Base Blanca `#F5F7F9/#FFFFFF` + Azul Pizarra `#294E70` + Verde Salvia `#3C7359`, Tailwind CSS v3 + `site.css` + `charts-theme.js`).
+   - **Dashboard Ejecutivo de 4 Pestañas** con *cross-filtering* global, **8 gráficas interactivas (`Chart.js 4.4.7`)** en 5 módulos, paleta de comandos **`Ctrl + K`** filtrada por rol RBAC, **Mapa SIG de Chinandega y sus 13 municipios oficiales** (`Leaflet 1.9.4` + GeoJSON oficial), modales ejecutivos unificados (`#modal-confirm-exec`), caché en Minimal APIs (`/api/nav-telemetry` 30 s), **exportación nativa a Microsoft Word (`.docx` / OOXML ECMA-376)** y reportes oficiales con sello **SHA-256**.
 
 ---
 
@@ -177,3 +177,20 @@ dotnet run --project "WEB Ganadero\WEB\WEB\WEB.csproj"
 # API REST (.NET 9)
 dotnet run --project "API\API\API.csproj"
 ```
+
+---
+
+## 7. Entregables Documentales, Diagramas y Capturas de Ingeniería
+
+- **Monografía Oficial UNAN-León (`.docx`, con Anexo 6 Manual)**: [`docs/Monografia_Tesis_Ganaderia_NIC_UNAN_Leon.docx`](docs/Monografia_Tesis_Ganaderia_NIC_UNAN_Leon.docx) (y copia en [`Documentacion tesis.docx`](Documentacion%20tesis.docx)).
+- **Manual Independiente de Usuario, Arquitectura y Funcionalidad (`.docx`)**: [`docs/Manual_Usuario_Arquitectura_Ganaderia_NIC.docx`](docs/Manual_Usuario_Arquitectura_Ganaderia_NIC.docx).
+- **Presentación de Defensa de Tesis (20 diapositivas `.pptx`)**: [`docs/Presentacion_Tesis_Ganaderia_NIC.pptx`](docs/Presentacion_Tesis_Ganaderia_NIC.pptx) (y copia en [`presentacion.pptx`](presentacion.pptx)).
+- **Diagramas Vectoriales UML 2.5, DER, Secuencia y Estados (`docs/assets/diagrams/`)**:
+  - `01_arquitectura_general_despliegue.png` — Arquitectura en 3 capas y despliegue.
+  - `02_uml_casos_uso_sistema.png` — Casos de Uso integrados (CU-01 a CU-18).
+  - `03_uml_clases_backend_dominio.png` — Clases Backend `.NET 9` y `ZootecniaHelper`.
+  - `04_uml_clases_movil_flutter.png` — Clases App Móvil Flutter y SQLite v9.
+  - `05_diagrama_entidad_relacion_der.png` — DER completo (21 tablas PostgreSQL + 16 SQLite).
+  - `06_uml_secuencia_sync_auth.png` — Secuencia JWT/Cookie y Sync Idempotente Anti-IDOR.
+  - `07_maquina_estados_zootecnia.png` — Máquinas de estado (Reproducción, Retiro y Voisin).
+- **Capturas Reales del Portal Web Rematerializado (`docs/assets/capturas/`)**: `01_web_dashboard_resumen.png` a `11_web_synclogs.png`.

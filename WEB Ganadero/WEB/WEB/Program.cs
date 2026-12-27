@@ -5,21 +5,28 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
 
 // Configurar Npgsql para compatibilidad con marcas temporales
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
 var builder = WebApplication.CreateBuilder(args);
 
+var defaultConn = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(defaultConn))
+    throw new InvalidOperationException("ConnectionStrings:DefaultConnection no está configurada.");
+
 // Configuración de Base de Datos PostgreSQL con Entity Framework Core (Pool optimizado para Neon)
 builder.Services.AddDbContextPool<AgroDbContext>(options =>
     options.UseNpgsql(
-               builder.Configuration.GetConnectionString("DefaultConnection"),
+               defaultConn,
                npgsql => npgsql.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null)
                                .CommandTimeout(30))
            .UseSnakeCaseNamingConvention()
            .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning)),
     poolSize: 32);
+
+builder.Services.AddMemoryCache();
 
 builder.Services.AddResponseCompression(options =>
 {
@@ -46,7 +53,9 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Cookie.Name = "GanaderiaNIC.Auth";
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
         options.Cookie.IsEssential = true;
     });
 
@@ -59,11 +68,11 @@ builder.Services.AddRateLimiter(options =>
         context.HttpContext.Response.ContentType = "text/html; charset=utf-8";
         await context.HttpContext.Response.WriteAsync(
             "<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Demasiados intentos - Ganadería NIC</title></head>" +
-            "<body style='font-family:system-ui,sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:1.5rem;margin:0'>" +
-            "<div style='max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:1rem;padding:2rem;text-align:center'>" +
-            "<h1 style='margin:0 0 .5rem;font-size:1.25rem'>Demasiados intentos de acceso</h1>" +
-            "<p style='color:#cbd5e1;font-size:.9rem;line-height:1.5'>Por seguridad, espera 1 minuto antes de volver a intentar iniciar sesión.</p>" +
-            "<a href='/Account/Login' style='display:inline-block;margin-top:1rem;padding:.65rem 1.25rem;background:#059669;color:#fff;border-radius:.75rem;text-decoration:none;font-weight:700;font-size:.875rem'>Volver al inicio de sesión</a>" +
+            "<body style='font-family:system-ui,-apple-system,sans-serif;background:#f5f7f9;color:#1e2d3b;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:1.5rem;margin:0'>" +
+            "<div style='max-width:440px;background:#ffffff;border:1px solid #dfe6ed;border-top:3px solid #294e70;border-radius:1rem;padding:2rem;text-align:center;box-shadow:0 8px 24px rgba(30,45,59,0.08)'>" +
+            "<h1 style='margin:0 0 .5rem;font-size:1.25rem;color:#1b3249;font-weight:800'>Demasiados intentos de acceso</h1>" +
+            "<p style='color:#516375;font-size:.9rem;line-height:1.5'>Por seguridad, espera 1 minuto antes de volver a intentar iniciar sesión.</p>" +
+            "<a href='/Account/Login' style='display:inline-block;margin-top:1rem;padding:.65rem 1.25rem;background:#294e70;color:#fff;border-radius:.75rem;text-decoration:none;font-weight:700;font-size:.875rem'>Volver al inicio de sesión</a>" +
             "</div></body></html>",
             cancellationToken);
     };
@@ -88,7 +97,7 @@ builder.Services.AddAuthorization(options =>
 // Configuración de Razor Pages con seguridad global
 builder.Services.AddRazorPages(options =>
 {
-    options.Conventions.AuthorizeFolder("/");
+    options.Conventions.AuthorizeFolder("/", "SupervisorOrAdmin");
     options.Conventions.AllowAnonymousToFolder("/Account");
     options.Conventions.AuthorizeFolder("/Settings", "AdminOnly");
 });
@@ -182,12 +191,17 @@ app.MapGet("/api/global-search", async (AgroDbContext db, string? q) =>
         .ToListAsync();
 
     return Results.Ok(new { animals, farms, farmers });
-}).RequireAuthorization();
+}).RequireAuthorization("SupervisorOrAdmin");
 
-app.MapGet("/api/nav-telemetry", async (AgroDbContext db) =>
+app.MapGet("/api/nav-telemetry", async (AgroDbContext db, IMemoryCache cache) =>
 {
+    const string cacheKey = "gnic_nav_telemetry_v1";
+    if (cache.TryGetValue(cacheKey, out object? cached) && cached != null)
+        return Results.Ok(cached);
+
     var hoyLocal = ZootecniaHelper.HoyNicaragua();
-    var hace120DiasLocal = hoyLocal.AddDays(-120);
+    var maxDiasRetiro = Math.Max(120, await db.Medicamentos.AsNoTracking().Select(m => (int?)m.DiasRetiroLeche).MaxAsync() ?? 120);
+    var inicioRetirosLocal = hoyLocal.AddDays(-maxDiasRetiro);
     var tratamientos = await db.Tratamientos.AsNoTracking()
         .Include(t => t.Medicamento)
         .Include(t => t.RegistroSalud)
@@ -198,12 +212,13 @@ app.MapGet("/api/nav-telemetry", async (AgroDbContext db) =>
                     !t.RegistroSalud.IsDeleted &&
                     t.RegistroSalud.Animal != null &&
                     !t.RegistroSalud.Animal.IsDeleted &&
-                    t.RegistroSalud.FechaDeteccion >= hace120DiasLocal)
+                    t.RegistroSalud.FechaDeteccion >= inicioRetirosLocal)
         .ToListAsync();
     int retirosActivos = ZootecniaHelper.EvaluarRetirosActivos(tratamientos, hoyLocal).Count;
 
+    var inicioReproLocal = hoyLocal.AddDays(-420);
     var eventosRepro = await db.RegistrosReproductivos.AsNoTracking()
-        .Where(r => !r.IsDeleted && r.Animal != null && !r.Animal.IsDeleted)
+        .Where(r => !r.IsDeleted && r.Animal != null && !r.Animal.IsDeleted && r.FechaEvento >= inicioReproLocal)
         .ToListAsync();
     int proximosPartos30d = ZootecniaHelper.EvaluarReproduccion(eventosRepro, hoyLocal)
         .Count(e => e.DiasRestantesParto >= 0 && e.DiasRestantesParto <= 30);
@@ -212,8 +227,10 @@ app.MapGet("/api/nav-telemetry", async (AgroDbContext db) =>
     int syncHoy = await db.AuditoriaLogs.AsNoTracking()
         .CountAsync(s => s.FechaSincronizacion >= inicioDiaUtc);
 
-    return Results.Ok(new { retirosActivos, proximosPartos30d, syncHoy });
-}).RequireAuthorization();
+    var payload = new { retirosActivos, proximosPartos30d, syncHoy };
+    cache.Set(cacheKey, payload, TimeSpan.FromSeconds(30));
+    return Results.Ok(payload);
+}).RequireAuthorization("SupervisorOrAdmin");
 
 app.MapRazorPages();
 

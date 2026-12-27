@@ -15,10 +15,10 @@ namespace WEB.Helpers
             if (n.Contains("holstein")) return "/images/breeds/holstein.jpg";
             if (n.Contains("pardo") || n.Contains("suizo")) return "/images/breeds/pardo.jpg";
             if (n.Contains("jersey")) return "/images/breeds/jersey.jpg";
-            if (n.Contains("girolando")) return "/images/breeds/girolando.jpg";
+            if (n.Contains("girolando")) return "/images/breeds/holstein.jpg";
             if (n.Contains("gyr") || n.Contains("gir")) return "/images/breeds/gyr.jpg";
-            if (n.Contains("simmental")) return "/images/breeds/simmental.jpg";
-            if (n.Contains("senepol")) return "/images/breeds/senepol.jpg";
+            if (n.Contains("simmental")) return "/images/breeds/pardo.jpg";
+            if (n.Contains("senepol")) return "/images/breeds/reina.jpg";
             if (n.Contains("nelore")) return "/images/breeds/nelore.jpg";
             if (n.Contains("reina") || n.Contains("criollo")) return "/images/breeds/reina.jpg";
             if (n.Contains("brahman")) return "/images/breeds/brahman.jpg";

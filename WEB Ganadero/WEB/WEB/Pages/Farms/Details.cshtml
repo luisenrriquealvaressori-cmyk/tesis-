@@ -21,7 +21,7 @@
                     <span>Volver al Padrón de Fincas</span>
                 </a>
                 <div class="flex flex-wrap items-center gap-2">
-                    <h1 class="text-2xl sm:text-3xl font-black text-blue-950 tracking-tight">@Model.Finca?.Nombre</h1>
+                    <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">@Model.Finca?.Nombre</h1>
                     @if (Model.AlertasMedicas.Any())
                     {
                         <span class="metric-delta delta-danger">
@@ -60,54 +60,66 @@
     <!-- 4 Biometric & Zootecnic Distribution Cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="kpi-card">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-400 uppercase">Censo Pecuario</span>
-                <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs">
-                    <span class="material-symbols-outlined text-base">agriculture</span>
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Censo Pecuario</span>
+                    <span class="text-[10px] font-semibold text-emerald-700">Activos en finca</span>
+                </div>
+                <span class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-lg">agriculture</span>
                 </span>
             </div>
-            <div class="mt-2">
-                <h3 class="text-2xl font-black text-slate-900">@Model.TotalAnimales <span class="text-xs text-slate-500 font-bold">Cabezas</span></h3>
-                <p class="text-xs text-slate-600 mt-0.5">Vacas: <strong>@Model.TotalVacas</strong> | Toros: <strong>@Model.TotalToros</strong></p>
+            <div class="mt-3">
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-blue-950 num-mono">@Model.TotalAnimales <span class="text-xs text-slate-500 font-bold">Cabezas</span></h3>
+                <p class="text-xs text-slate-600 mt-1 num-mono">Vacas: <strong>@Model.TotalVacas</strong> · Toros: <strong>@Model.TotalToros</strong></p>
             </div>
         </div>
 
         <div class="kpi-card">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-blue-800 uppercase">Carga Zootécnica</span>
-                <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 flex items-center justify-center font-bold text-xs">
-                    <span class="material-symbols-outlined text-sm">balance</span>
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Carga Zootécnica</span>
+                    <span class="text-[10px] font-semibold text-blue-700">Estándar FAO/IICA</span>
+                </div>
+                <span class="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-lg">balance</span>
                 </span>
             </div>
-            <div class="mt-2">
-                <h3 class="text-2xl font-extrabold text-blue-950 num-mono">@Model.TotalUGM <span class="text-xs text-slate-500 font-bold">UGM</span></h3>
-                <p class="text-xs text-slate-600 mt-0.5">Estándar internacional FAO/IICA</p>
+            <div class="mt-3">
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-blue-950 num-mono">@Model.TotalUGM <span class="text-xs text-slate-500 font-bold">UGM</span></h3>
+                <p class="text-xs text-slate-600 mt-1">Equivalencia 450 kg</p>
             </div>
         </div>
 
         <div class="kpi-card">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-amber-700 uppercase">Novillos y Vaquillas</span>
-                <span class="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-xs">
-                    <span class="material-symbols-outlined text-base">trending_up</span>
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Novillos y Vaquillas</span>
+                    <span class="text-[10px] font-semibold text-amber-700">12 a 24 meses</span>
+                </div>
+                <span class="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-lg">trending_up</span>
                 </span>
             </div>
-            <div class="mt-2">
-                <h3 class="text-2xl font-black text-amber-600">@Model.TotalNovillos <span class="text-xs text-slate-500 font-bold">Cabezas</span></h3>
-                <p class="text-xs text-slate-600 mt-0.5">Categoría 12 a 24 meses (0.7 UGM)</p>
+            <div class="mt-3">
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-amber-700 num-mono">@Model.TotalNovillos <span class="text-xs text-slate-500 font-bold">Cabezas</span></h3>
+                <p class="text-xs text-slate-600 mt-1">Factor base 0.7 UGM</p>
             </div>
         </div>
 
         <div class="kpi-card">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-blue-700 uppercase">Crías y Terneros</span>
-                <span class="w-8 h-8 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center font-bold text-xs">
-                    <span class="material-symbols-outlined text-base">monitoring</span>
+            <div class="flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Crías y Terneros</span>
+                    <span class="text-[10px] font-semibold text-teal-700">Menores a 12 meses</span>
+                </div>
+                <span class="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-lg">monitoring</span>
                 </span>
             </div>
-            <div class="mt-2">
-                <h3 class="text-2xl font-black text-blue-600">@Model.TotalTerneros <span class="text-xs text-slate-500 font-bold">Terneros</span></h3>
-                <p class="text-xs text-slate-600 mt-0.5">Menores a 12 meses (0.4 UGM)</p>
+            <div class="mt-3">
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-teal-700 num-mono">@Model.TotalTerneros <span class="text-xs text-slate-500 font-bold">Terneros</span></h3>
+                <p class="text-xs text-slate-600 mt-1">Factor base 0.4 UGM</p>
             </div>
         </div>
     </div>
@@ -185,8 +197,8 @@
         <div class="lg:col-span-2 glass-card p-6">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <div>
-                    <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2">
-                        <span class="material-symbols-outlined text-emerald-600">format_list_bulleted</span>
+                    <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-emerald-700 text-lg">format_list_bulleted</span>
                         Inventario Bovino de la Finca
                     </h3>
                     <p class="text-xs text-slate-500">Semovientes registrados en esta unidad productiva.</p>
@@ -212,8 +224,25 @@
                     <tbody>
                         @if (!Model.AnimalesLista.Any())
                         {
-                            <tr><td colspan="5" class="text-center py-6 text-slate-400">No hay animales registrados en esta finca.</td></tr>
+                            <tr>
+                                <td colspan="5" class="p-6">
+                                    <div class="empty-state-exec">
+                                        <span class="material-symbols-outlined">agriculture</span>
+                                        <h4>Sin semovientes registrados</h4>
+                                        <p>Esta unidad productiva aún no tiene cabezas de ganado activas.</p>
+                                    </div>
+                                </td>
+                            </tr>
                         }
+                        <tr id="farm-animals-empty-search" class="hidden">
+                            <td colspan="5" class="p-6">
+                                <div class="empty-state-exec">
+                                    <span class="material-symbols-outlined">search_off</span>
+                                    <h4>Sin coincidencias</h4>
+                                    <p>No se encontraron semovientes en esta finca con el criterio de búsqueda.</p>
+                                </div>
+                            </td>
+                        </tr>
                         @foreach (var a in Model.AnimalesLista)
                         {
                             <tr class="farm-animal-row">
@@ -321,9 +350,15 @@
 
             window.filterFarmAnimals = function () {
                 const q = (document.getElementById('farm-animal-search')?.value || '').toLowerCase().trim();
-                document.querySelectorAll('#farm-animals-table tbody tr.farm-animal-row').forEach(r => {
-                    r.style.display = (!q || r.innerText.toLowerCase().includes(q)) ? '' : 'none';
+                const rows = document.querySelectorAll('#farm-animals-table tbody tr.farm-animal-row');
+                let visible = 0;
+                rows.forEach(r => {
+                    const show = !q || r.innerText.toLowerCase().includes(q);
+                    r.style.display = show ? '' : 'none';
+                    if (show) visible++;
                 });
+                const emptyRow = document.getElementById('farm-animals-empty-search');
+                if (emptyRow) emptyRow.classList.toggle('hidden', visible > 0 || rows.length === 0);
             };
 
             window.setFarmMilkUnit = function (unit) {

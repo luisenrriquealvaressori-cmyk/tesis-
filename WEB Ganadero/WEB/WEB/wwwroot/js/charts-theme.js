@@ -3,6 +3,7 @@
     'use strict';
 
     const PALETTE = {
+        blue: '#294e70',
         blueDark: '#294e70',
         blueMid: '#35628b',
         blueSoft: '#6e99c3',
@@ -15,6 +16,7 @@
         tealTint: 'rgba(61, 105, 116, 0.14)',
         amber: '#996b2b',
         amberTint: 'rgba(153, 107, 43, 0.16)',
+        crimson: '#9e414d',
         danger: '#9e414d',
         dangerTint: 'rgba(158, 65, 77, 0.15)',
         indigo: '#4a5a8a',
@@ -55,7 +57,9 @@
             ctx.textBaseline = 'middle';
             ctx.fillStyle = PALETTE.slate;
             ctx.font = "600 12px 'Plus Jakarta Sans', sans-serif";
-            ctx.fillText('Sin datos registrados para el filtro actual', width / 2, height / 2);
+            const msg = (chart.options && chart.options.plugins && chart.options.plugins.emptyText)
+                || 'Sin datos registrados para el filtro actual';
+            ctx.fillText(msg, width / 2, height / 2);
             ctx.restore();
         }
     };

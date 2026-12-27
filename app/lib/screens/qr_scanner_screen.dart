@@ -7,7 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 class QRScannerScreen extends StatefulWidget {
   const QRScannerScreen({super.key});
 
-  /// Extrae el arete o id legible desde un QR (`AGRO-NIC:<id>:<arete>`) o texto plano.
+  /// Extrae el arete o id legible desde un QR (`AGRO-NIC:<id>:<arete>`), URL del Pasaporte Web o texto plano.
   static String extractTagOrId(String raw) {
     final trimmed = raw.trim();
     if (trimmed.toUpperCase().startsWith('AGRO-NIC:')) {
@@ -19,10 +19,17 @@ class QRScannerScreen extends StatefulWidget {
         return parts[1].trim();
       }
     }
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && (uri.hasScheme || trimmed.contains('Traceability/Details'))) {
+      final idParam = uri.queryParameters['id']?.trim() ?? '';
+      final areteParam = uri.queryParameters['arete']?.trim() ?? '';
+      if (areteParam.isNotEmpty) return areteParam;
+      if (idParam.isNotEmpty) return idParam;
+    }
     return trimmed;
   }
 
-  /// Comprueba si el código escaneado corresponde al [animal] por ID, arete o formato AGRO-NIC.
+  /// Comprueba si el código escaneado corresponde al [animal] por ID, arete, URL web o formato AGRO-NIC.
   static bool matchesAnimal(Map<String, dynamic> animal, String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return false;
@@ -39,6 +46,14 @@ class QRScannerScreen extends StatefulWidget {
           parts.length >= 3 ? parts.sublist(2).join(':').trim().toLowerCase() : '';
       if (qrId.isNotEmpty && qrId == animalId) return true;
       if (qrArete.isNotEmpty && qrArete == arete) return true;
+    }
+
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && (uri.hasScheme || trimmed.contains('Traceability/Details'))) {
+      final idParam = (uri.queryParameters['id'] ?? '').trim().toLowerCase();
+      final areteParam = (uri.queryParameters['arete'] ?? '').trim().toLowerCase();
+      if (idParam.isNotEmpty && idParam == animalId) return true;
+      if (areteParam.isNotEmpty && areteParam == arete) return true;
     }
     return false;
   }

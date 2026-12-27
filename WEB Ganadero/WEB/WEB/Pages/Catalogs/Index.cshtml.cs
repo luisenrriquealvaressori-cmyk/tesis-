@@ -51,7 +51,7 @@ namespace WEB.Pages.Catalogs
             public string? ViaAdministracion { get; set; }
 
             [Required(ErrorMessage = "Días de retiro requeridos")]
-            [Range(0, 120, ErrorMessage = "Días entre 0 y 120")]
+            [Range(0, 365, ErrorMessage = "Días entre 0 y 365")]
             public int DiasRetiroLeche { get; set; }
         }
 

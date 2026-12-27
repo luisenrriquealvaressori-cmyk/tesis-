@@ -1038,7 +1038,7 @@ CREATE TABLE IF NOT EXISTS potreros (
       }
 
       final fechaNac = DateTime.tryParse(a['fecha_nacimiento'] as String? ?? '') ?? ahora;
-      final edadMeses = (ahora.difference(fechaNac).inDays / 30.44).floor();
+      final edadMeses = (ahora.difference(fechaNac).inDays / 30.4375).floor();
       if (edadMeses < 12) {
         ternerosCrias++;
       }
@@ -1847,6 +1847,7 @@ CREATE TABLE IF NOT EXISTS potreros (
       await txn.delete('registros_reproductivos');
       await txn.delete('pesajes');
       await txn.delete('produccion_leche');
+      await txn.delete('potreros');
       await txn.delete('animales');
       await txn.delete('fincas');
     });

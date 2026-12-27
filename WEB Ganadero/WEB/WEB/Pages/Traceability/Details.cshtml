@@ -16,21 +16,31 @@
     <div class="flex items-center justify-between print:hidden">
         @if (autenticado)
         {
-            <a asp-page="/Animals/Index" class="inline-flex items-center gap-1.5 text-xs font-black text-slate-500 hover:text-emerald-700 transition">
+            <a asp-page="/Animals/Index" class="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-600 hover:text-blue-800 transition">
                 <span class="material-symbols-outlined text-sm">arrow_back</span>
                 <span>Volver al Padrón Bovino</span>
             </a>
         }
         else
         {
-            <span class="inline-flex items-center gap-1.5 text-xs font-black text-emerald-700">
-                <span class="material-symbols-outlined text-sm">verified_user</span>
-                <span>Portal Público de Verificación Sanitaria</span>
-            </span>
+            <div class="flex items-center gap-2.5">
+                <img src="~/images/logo_main.png" alt="Ganadería NIC" class="w-7 h-7 rounded-lg object-contain bg-white border border-slate-200 p-0.5" />
+                <span class="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700">
+                    <span class="material-symbols-outlined text-sm">verified_user</span>
+                    <span>Verificación Sanitaria Oficial · Ganadería NIC</span>
+                </span>
+            </div>
         }
 
-        <div class="flex items-center gap-3">
-            <button type="button" onclick="window.print()" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-md transition inline-flex items-center gap-2">
+        <div class="flex items-center gap-2">
+            @if (!autenticado)
+            {
+                <a asp-page="/Account/Login" class="btn-exec-ghost">
+                    <span class="material-symbols-outlined text-sm">login</span>
+                    <span>Acceso Portal</span>
+                </a>
+            }
+            <button type="button" onclick="window.print()" class="btn-exec-primary">
                 <span class="material-symbols-outlined text-base">print</span>
                 <span>Imprimir Pasaporte Oficial</span>
             </button>
@@ -38,7 +48,7 @@
     </div>
 
     <!-- Official Bovine Passport Document -->
-    <div class="bg-white rounded-3xl border-2 border-slate-200 shadow-xl overflow-hidden print:border-none print:shadow-none">
+    <div class="bg-white rounded-2xl border border-[#dfe6ed] shadow-sm overflow-hidden print:border-none print:shadow-none">
         
         <!-- Header Banner with Certificate Badge (azul pizarra mate + complemento verde salvia; claro en impresión) -->
         <div class="bg-gradient-to-r from-blue-900 via-blue-800 to-emerald-800 text-white p-6 sm:p-8 relative overflow-hidden print:bg-none print:bg-white print:text-slate-900 print:border-b-2 print:border-blue-800">
@@ -96,7 +106,7 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <!-- 3D Photo -->
                 <div class="rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative group bg-slate-900">
-                    <img src="@Model.RazaFotoUrl" alt="@Model.Animal?.Raza?.Nombre" class="w-full h-48 md:h-full object-cover" />
+                    <img src="@Model.RazaFotoUrl" onerror="this.onerror=null;this.src='/images/breeds/brahman.jpg'" alt="@Model.Animal?.Raza?.Nombre" class="w-full h-48 md:h-full object-cover" />
                     <div class="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent text-white">
                         <span class="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block">Estándar Racial</span>
                         <h4 class="text-sm font-black">@Model.Animal?.Raza?.Nombre</h4>
@@ -116,7 +126,7 @@
 
                         <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
                             <span class="text-[10px] font-bold text-slate-400 uppercase">Fecha Nacimiento</span>
-                            <strong class="text-slate-800 font-bold block mt-0.5">
+                            <strong class="text-slate-800 font-bold num-mono block mt-0.5">
                                 @Model.Animal?.FechaNacimiento.ToString("dd/MM/yyyy")
                             </strong>
                         </div>
@@ -155,7 +165,7 @@
 
                         <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
                             <span class="text-[10px] font-bold text-slate-400 uppercase">Último Pesaje</span>
-                            <strong class="text-slate-800 font-bold block mt-0.5">
+                            <strong class="text-slate-800 font-bold num-mono block mt-0.5">
                                 @(Model.UltimoPesoKg.HasValue ? $"{Model.UltimoPesoKg.Value:0.#} kg" : "Sin pesajes")
                             </strong>
                             @if (Model.HistorialPesajes.Any())
@@ -210,14 +220,14 @@
                 else
                 {
                     <div class="overflow-x-auto">
-                        <table class="table-custom text-xs">
+                        <table class="data-table-pro">
                             <thead>
                                 <tr>
                                     <th>Fecha Aplicación</th>
                                     <th>Diagnóstico</th>
                                     <th>Medicamento / Fármaco</th>
-                                    <th>Dosis / Vía</th>
-                                    <th>Período Retiro</th>
+                                    <th class="num">Dosis / Vía</th>
+                                    <th class="num">Período Retiro</th>
                                     <th>Estado de Carencia</th>
                                 </tr>
                             </thead>
@@ -225,13 +235,13 @@
                                 @foreach (var t in Model.HistorialTratamientos)
                                 {
                                     <tr>
-                                        <td class="font-mono text-slate-600">@t.Fecha.ToString("dd/MM/yyyy")</td>
-                                        <td class="font-bold text-slate-800">@t.Enfermedad</td>
+                                        <td class="num-mono text-slate-600 whitespace-nowrap">@t.Fecha.ToString("dd/MM/yyyy")</td>
+                                        <td class="font-bold text-blue-950">@t.Enfermedad</td>
                                         <td class="text-slate-700">@t.Medicamento</td>
-                                        <td class="text-slate-600">@t.Dosis ml (@t.Via)</td>
-                                        <td>@t.DiasRetiro días</td>
+                                        <td class="num text-slate-600">@t.Dosis ml (@t.Via)</td>
+                                        <td class="num">@t.DiasRetiro días</td>
                                         <td>
-                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(t.RetiroVencido ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800")">
+                                            <span class="metric-delta @(t.RetiroVencido ? "delta-up" : "delta-danger")">
                                                 @(t.RetiroVencido ? "Cumplido (Inocuo)" : "En Retiro Activo")
                                             </span>
                                         </td>

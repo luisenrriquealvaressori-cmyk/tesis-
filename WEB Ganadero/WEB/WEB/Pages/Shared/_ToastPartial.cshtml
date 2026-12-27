@@ -1,9 +1,9 @@
 @if (TempData["SuccessMessage"] != null || TempData["ErrorMessage"] != null || TempData["WarningMessage"] != null)
 {
-    <div id="toast-container" class="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-6 sm:right-6 z-50 flex flex-col gap-3 sm:w-full sm:max-w-md transition-all duration-300">
+    <div id="toast-container" class="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-6 sm:right-6 z-50 flex flex-col gap-3 sm:w-full sm:max-w-md transition-all duration-300 print:hidden">
         @if (TempData["SuccessMessage"] != null)
         {
-            <div role="status" aria-live="polite" class="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl shadow-lg animate-bounce-short">
+            <div role="status" aria-live="polite" class="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl shadow-lg">
                 <span class="material-symbols-outlined text-emerald-600 text-2xl shrink-0" aria-hidden="true">check_circle</span>
                 <div class="flex-1 text-sm font-medium">@TempData["SuccessMessage"]</div>
                 <button type="button" aria-label="Cerrar notificación" onclick="this.parentElement.remove()" class="text-emerald-700 hover:text-emerald-900 p-1 rounded-lg">

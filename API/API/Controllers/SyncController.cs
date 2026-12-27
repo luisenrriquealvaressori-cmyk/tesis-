@@ -68,16 +68,15 @@ namespace API.Controllers
         private async Task<List<SintomaCatalogDto>> GetSintomaCatalogDtosAsync()
         {
             var sintomas = await _context.Sintomas.AsNoTracking().ToListAsync();
-            var enfermedadMap = (await _context.EnfermedadSintomas
+            // Materializar primero para evitar que Npgsql traduzca Min(Guid) -> SQL min(uuid) inexistente en PostgreSQL.
+            var enfermedadSintomas = await _context.EnfermedadSintomas
                 .AsNoTracking()
+                .ToListAsync();
+            var enfermedadMap = enfermedadSintomas
                 .GroupBy(es => es.SintomaId)
-                .Select(g => new
-                {
-                    SintomaId = g.Key,
-                    EnfermedadId = g.Count() == 1 ? (Guid?)g.Min(x => x.EnfermedadId) : null
-                })
-                .ToListAsync())
-                .ToDictionary(x => x.SintomaId, x => x.EnfermedadId);
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Count() == 1 ? (Guid?)g.First().EnfermedadId : null);
 
             return sintomas.Select(s => new SintomaCatalogDto
             {
@@ -324,18 +323,32 @@ namespace API.Controllers
                 return Conflict(new { error = "Violación de seguridad: Registros operativos vinculados a ganado no autorizado." });
             }
 
-            // 3. Validaciones básicas de integridad zootécnica y fechas (hora Nicaragua UTC-6)
+            // 3. Validaciones básicas de integridad zootécnica, rangos GPS/enums y fechas (hora Nicaragua UTC-6 + tolerancia huso +1d)
             var hoyLocal = ZootecniaHelper.HoyNicaragua();
+            var limiteFechaUtc = hoyLocal.AddDays(1);
+
+            if (request.FincasNuevas.Any(f => double.IsNaN(f.Lat) || double.IsInfinity(f.Lat) || f.Lat < -90.0 || f.Lat > 90.0 ||
+                                              double.IsNaN(f.Lng) || double.IsInfinity(f.Lng) || f.Lng < -180.0 || f.Lng > 180.0))
+            {
+                return BadRequest(new { error = "Coordenadas GPS de finca fuera de rango válido (Lat [-90, 90], Lng [-180, 180])." });
+            }
+
+            if (request.AnimalesNuevos.Any(a => !Enum.IsDefined(typeof(SexoAnimal), a.Sexo) || !Enum.IsDefined(typeof(EstadoSalud), a.Estado)))
+                return BadRequest(new { error = "Sexo o estado de salud inválido en uno o más semovientes." });
+
+            if (request.ProduccionLecheNuevos.Any(p => !Enum.IsDefined(typeof(JornadaOrdeno), p.Jornada)))
+                return BadRequest(new { error = "Jornada de ordeño inválida (debe ser AM o PM)." });
+
             if (request.ProduccionLecheNuevos.Any(p => !p.IsDeleted && p.VolumenLitros <= 0m))
                 return BadRequest(new { error = "El volumen de leche de cada registro activo debe ser mayor que 0." });
 
             if (request.PesajesNuevos.Any(ps => !ps.IsDeleted && ps.PesoKg <= 0m))
                 return BadRequest(new { error = "El peso corporal de cada pesaje activo debe ser mayor que 0." });
 
-            if (request.ProduccionLecheNuevos.Any(p => p.Fecha.Date > hoyLocal) ||
-                request.PesajesNuevos.Any(ps => ps.FechaPesaje.Date > hoyLocal) ||
-                request.RegistrosSaludNuevos.Any(rs => rs.FechaDeteccion.Date > hoyLocal) ||
-                request.RegistrosReproductivosNuevos.Any(rr => rr.FechaEvento.Date > hoyLocal))
+            if (request.ProduccionLecheNuevos.Any(p => p.Fecha.Date > limiteFechaUtc) ||
+                request.PesajesNuevos.Any(ps => ps.FechaPesaje.Date > limiteFechaUtc) ||
+                request.RegistrosSaludNuevos.Any(rs => rs.FechaDeteccion.Date > limiteFechaUtc) ||
+                request.RegistrosReproductivosNuevos.Any(rr => rr.FechaEvento.Date > limiteFechaUtc))
             {
                 return BadRequest(new { error = "No se permiten registros operativos con fecha futura." });
             }
@@ -425,7 +438,7 @@ namespace API.Controllers
                     }
                 }
 
-                // 2. ANIMALES
+                // 2. ANIMALES (incluye validación previa contra índice único parcial activo (finca_id, identificacion))
                 var animalesIds = request.AnimalesNuevos.Select(a => a.Id).ToList();
                 var existingAnimales = await _context.Animales
                     .IgnoreQueryFilters()
@@ -433,8 +446,28 @@ namespace API.Controllers
                     .Where(a => animalesIds.Contains(a.Id))
                     .ToDictionaryAsync(a => a.Id);
 
+                var activeTagsByFinca = await _context.Animales
+                    .Where(a => allowedFincaIds.Contains(a.FincaId) && !a.IsDeleted)
+                    .Select(a => new { a.Id, a.FincaId, a.Identificacion })
+                    .AsNoTracking()
+                    .ToListAsync();
+                var activeTagOwner = activeTagsByFinca
+                    .GroupBy(x => (x.FincaId, Tag: x.Identificacion.Trim().ToUpperInvariant()))
+                    .ToDictionary(g => g.Key, g => g.First().Id);
+
                 foreach (var aDto in request.AnimalesNuevos)
                 {
+                    if (!aDto.IsDeleted && !string.IsNullOrWhiteSpace(aDto.Identificacion))
+                    {
+                        var key = (aDto.FincaId, aDto.Identificacion.Trim().ToUpperInvariant());
+                        if (activeTagOwner.TryGetValue(key, out var existingTagAnimalId) && existingTagAnimalId != aDto.Id)
+                        {
+                            await transaction.RollbackAsync();
+                            return Conflict(new { error = $"Ya existe otro semoviente activo con el arete '{aDto.Identificacion.Trim()}' en esa finca." });
+                        }
+                        activeTagOwner[key] = aDto.Id;
+                    }
+
                     var safeRazaId = validRazaIds.Contains(aDto.RazaId) ? aDto.RazaId : defaultRazaId;
                     Guid? safeMadreId = aDto.MadreId.HasValue && allowedAnimalIds.Contains(aDto.MadreId.Value) && aDto.MadreId.Value != aDto.Id
                         ? aDto.MadreId.Value
@@ -592,7 +625,7 @@ namespace API.Controllers
                                 Id = tDto.Id,
                                 RegistroSaludId = rsDto.Id,
                                 MedicamentoId = tDto.MedicamentoId,
-                                DosisAplicada = tDto.Dosis
+                                DosisAplicada = Math.Clamp(tDto.Dosis, 0m, 1000m)
                             });
                         }
                     }

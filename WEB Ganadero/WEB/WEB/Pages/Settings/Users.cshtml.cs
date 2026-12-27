@@ -99,6 +99,15 @@ namespace WEB.Pages.Settings
                 return Page();
             }
 
+            if (input.Rol != RolUsuario.Supervisor && input.Rol != RolUsuario.Administrador)
+            {
+                await OnGetAsync();
+                Input.Clave = "";
+                ReopenModalId = "modal-create-user";
+                TempData["ErrorMessage"] = "Rol inválido para cuenta web; seleccione Supervisor o Administrador.";
+                return Page();
+            }
+
             var emailNorm = input.Email.Trim().ToLower();
             var existe = await _context.UsuariosWeb
                 .AnyAsync(u => !u.IsDeleted && u.Email.ToLower() == emailNorm);
@@ -138,6 +147,14 @@ namespace WEB.Pages.Settings
                 await OnGetAsync();
                 ReopenModalId = "modal-edit-user";
                 TempData["ErrorMessage"] = "Por favor revise los datos del usuario (nombre y correo válido requeridos).";
+                return Page();
+            }
+
+            if (editInput.Rol != RolUsuario.Supervisor && editInput.Rol != RolUsuario.Administrador)
+            {
+                await OnGetAsync();
+                ReopenModalId = "modal-edit-user";
+                TempData["ErrorMessage"] = "Rol inválido para cuenta web; seleccione Supervisor o Administrador.";
                 return Page();
             }
 

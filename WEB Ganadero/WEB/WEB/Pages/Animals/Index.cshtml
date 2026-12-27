@@ -60,11 +60,11 @@
             <div class="lg:col-span-2 relative">
                 <span class="material-symbols-outlined absolute left-3.5 top-3 text-slate-400 text-lg">search</span>
                 <input type="text" name="Search" value="@Model.Search" placeholder="Buscar por arete, finca o propietario..."
-                       class="w-full pl-10 pr-4 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium" />
+                       class="w-full pl-10 pr-4 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 font-medium" />
             </div>
 
             <div>
-                <select name="Finca" aria-label="Filtrar por finca" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700">
+                <select name="Finca" aria-label="Filtrar por finca" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 font-semibold text-slate-700">
                     <option value="All">Todas las fincas</option>
                     @foreach (var f in Model.Fincas)
                     {
@@ -74,7 +74,7 @@
             </div>
 
             <div>
-                <select name="Sexo" aria-label="Filtrar por sexo" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700">
+                <select name="Sexo" aria-label="Filtrar por sexo" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 font-semibold text-slate-700">
                     <option value="All">Todos los sexos</option>
                     <option value="Hembra" selected="@(Model.Sexo == "Hembra")">Hembras</option>
                     <option value="Macho" selected="@(Model.Sexo == "Macho")">Machos</option>
@@ -82,7 +82,7 @@
             </div>
 
             <div>
-                <select name="Estado" aria-label="Filtrar por estado sanitario" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700">
+                <select name="Estado" aria-label="Filtrar por estado sanitario" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 font-semibold text-slate-700">
                     <option value="All">Todos los estados</option>
                     <option value="Sana" selected="@(Model.Estado == "Sana")">Sana</option>
                     <option value="Enferma" selected="@(Model.Estado == "Enferma")">Enferma</option>
@@ -91,7 +91,7 @@
             </div>
 
             <div>
-                <select name="Raza" aria-label="Filtrar por raza" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700">
+                <select name="Raza" aria-label="Filtrar por raza" class="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 font-semibold text-slate-700">
                     <option value="All">Todas las razas</option>
                     @foreach (var r in Model.Razas)
                     {
@@ -101,7 +101,7 @@
             </div>
 
             <div class="flex items-center gap-2">
-                <button type="submit" class="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl transition shadow-sm flex items-center justify-center gap-1.5">
+                <button type="submit" class="btn-exec-primary w-full">
                     <span class="material-symbols-outlined text-sm">filter_alt</span>
                     <span>Filtrar</span>
                 </button>
@@ -132,9 +132,13 @@
                     @if (!Model.Animales.Any())
                     {
                         <tr>
-                            <td colspan="8" class="text-center py-12 text-slate-400">
-                                <span class="material-symbols-outlined text-4xl block mb-2">search_off</span>
-                                <p class="text-sm font-semibold">No se encontraron semovientes con los criterios seleccionados.</p>
+                            <td colspan="8" class="p-6">
+                                <div class="empty-state-exec">
+                                    <span class="material-symbols-outlined">search_off</span>
+                                    <h4>Sin semovientes coincidentes</h4>
+                                    <p>No se encontraron cabezas de ganado con los criterios de filtro actuales.</p>
+                                    <a asp-page="/Animals/Index" class="btn-exec-ghost mt-3">Limpiar filtros</a>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -278,7 +282,7 @@
                        asp-route-Raza="@Model.Raza"
                        asp-route-Finca="@Model.Finca"
                        asp-route-PageNumber="@(Model.PageNumber + 1)"
-                       class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition inline-flex items-center gap-1">
+                       class="btn-exec-primary !py-1.5">
                         <span>Siguiente</span>
                         <span class="material-symbols-outlined text-sm">chevron_right</span>
                     </a>
@@ -320,12 +324,12 @@
         </div>
 
         <!-- Dossier Navigation Tabs -->
-        <div role="tablist" aria-label="Secciones del expediente" class="flex items-center gap-1 border-b border-slate-200 mt-4 text-xs font-bold overflow-x-auto pb-1">
-            <button type="button" role="tab" aria-selected="true" onclick="switchDossierTab('tab-bio')" id="btn-tab-bio" class="px-3 py-2 rounded-lg text-emerald-700 bg-emerald-50 transition shrink-0">Biometría</button>
-            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-milk')" id="btn-tab-milk" class="px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0">Ordeño</button>
-            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-health')" id="btn-tab-health" class="px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0">Salud & Fármacos</button>
-            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-repro')" id="btn-tab-repro" class="px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0">Reproducción</button>
-            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-weight')" id="btn-tab-weight" class="px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0">Pesajes</button>
+        <div role="tablist" aria-label="Secciones del expediente" class="exec-tabs mt-4">
+            <button type="button" role="tab" aria-selected="true" onclick="switchDossierTab('tab-bio')" id="btn-tab-bio" class="exec-tab shrink-0">Biometría</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-milk')" id="btn-tab-milk" class="exec-tab shrink-0">Ordeño</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-health')" id="btn-tab-health" class="exec-tab shrink-0">Salud &amp; Fármacos</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-repro')" id="btn-tab-repro" class="exec-tab shrink-0">Reproducción</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchDossierTab('tab-weight')" id="btn-tab-weight" class="exec-tab shrink-0">Pesajes</button>
         </div>
 
         <!-- Tab 1: Biometría y Resumen -->
@@ -376,9 +380,9 @@
             <!-- Digital Passport QR Action -->
             <div class="pt-2">
                 <a id="dossier-qr-passport-btn" href="#" target="_blank" aria-disabled="true"
-                   class="w-full py-2.5 bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 text-white font-extrabold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 pointer-events-none opacity-50">
+                   class="btn-exec-primary w-full !py-2.5 pointer-events-none opacity-50">
                     <span class="material-symbols-outlined text-base">qr_code_2</span>
-                    <span>Ver Pasaporte Bovino & Certificado QR</span>
+                    <span>Ver Pasaporte Bovino &amp; Certificado QR</span>
                 </a>
             </div>
         </div>
@@ -404,13 +408,13 @@
             </div>
 
             <div class="overflow-x-auto border border-slate-200 rounded-2xl">
-                <table class="table-custom text-xs">
+                <table class="data-table-pro">
                     <thead>
                         <tr>
                             <th>Fecha</th>
                             <th>Jornada</th>
-                            <th>Litros</th>
-                            <th>Kg Masa</th>
+                            <th class="num">Litros</th>
+                            <th class="num">Kg Masa</th>
                         </tr>
                     </thead>
                     <tbody id="dossier-milk-tbody">
@@ -431,7 +435,7 @@
             </div>
 
             <div class="overflow-x-auto border border-slate-200 rounded-2xl">
-                <table class="table-custom text-xs">
+                <table class="data-table-pro">
                     <thead>
                         <tr>
                             <th>Fecha</th>
@@ -450,7 +454,7 @@
         <!-- Tab 4: Reproducción -->
         <div id="tab-repro" class="dossier-tab-content space-y-4 py-4 hidden">
             <div class="overflow-x-auto border border-slate-200 rounded-2xl">
-                <table class="table-custom text-xs">
+                <table class="data-table-pro">
                     <thead>
                         <tr>
                             <th>Fecha</th>
@@ -489,11 +493,11 @@
                 </div>
             </div>
             <div class="overflow-x-auto border border-slate-200 rounded-2xl">
-                <table class="table-custom text-xs">
+                <table class="data-table-pro">
                     <thead>
                         <tr>
                             <th>Fecha</th>
-                            <th>Peso (Kg)</th>
+                            <th class="num">Peso (Kg)</th>
                             <th>Método</th>
                         </tr>
                     </thead>
@@ -605,8 +609,8 @@
                 </div>
 
                 <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
-                    <button type="button" onclick="closeModal('modal-animal-form')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
-                    <button type="submit" id="animal-form-submit" class="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold rounded-xl transition shadow-sm">Guardar Semoviente</button>
+                    <button type="button" onclick="closeModal('modal-animal-form')" class="btn-exec-ghost">Cancelar</button>
+                    <button type="submit" id="animal-form-submit" class="btn-exec-primary">Guardar Semoviente</button>
                 </div>
             </form>
         </div>
@@ -641,8 +645,8 @@
                     </select>
                 </div>
                 <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                    <button type="button" onclick="closeModal('modal-animal-delete')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
-                    <button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-extrabold rounded-xl transition shadow-sm">Confirmar Baja</button>
+                    <button type="button" onclick="closeModal('modal-animal-delete')" class="btn-exec-ghost">Cancelar</button>
+                    <button type="submit" class="btn-exec-danger">Confirmar Baja</button>
                 </div>
             </form>
         </div>
@@ -958,7 +962,6 @@
             const tabButtons = ['btn-tab-bio', 'btn-tab-milk', 'btn-tab-health', 'btn-tab-repro', 'btn-tab-weight'];
             tabButtons.forEach(btnId => {
                 const btn = document.getElementById(btnId);
-                btn.className = 'px-3 py-2 rounded-lg text-slate-500 hover:text-slate-900 transition shrink-0';
                 btn.setAttribute('aria-selected', 'false');
             });
 
@@ -971,7 +974,6 @@
             };
             const activeBtn = document.getElementById(activeBtnMap[tabId]);
             if (activeBtn) {
-                activeBtn.className = 'px-3 py-2 rounded-lg text-emerald-700 bg-emerald-50 transition shrink-0 font-black';
                 activeBtn.setAttribute('aria-selected', 'true');
             }
 

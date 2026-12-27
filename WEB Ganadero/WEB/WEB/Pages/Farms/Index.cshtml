@@ -13,15 +13,15 @@
     <div class="page-header-exec flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
             <div class="flex flex-wrap items-center gap-2 mb-1">
-                <span class="px-3 py-0.5 rounded-full text-xs font-extrabold bg-blue-50 text-blue-800 border border-blue-200 flex items-center gap-1.5">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200 flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-sm">map</span>
                     SIG Departamental · Chinandega (NI-CI)
                 </span>
-                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                     @Model.MunicipiosResumen.Count Municipios Oficiales
                 </span>
             </div>
-            <h1 class="text-2xl sm:text-3xl font-black text-blue-950 tracking-tight">Mapa de Chinandega &amp; División Municipal</h1>
+            <h1 class="text-2xl sm:text-[1.7rem] font-extrabold text-blue-950 tracking-tight">Mapa de Chinandega &amp; División Municipal</h1>
             <p class="text-xs text-slate-500 mt-0.5">Haz clic en cualquier municipio del mapa o en la matriz inferior para inspeccionar fincas, carga UGM y bioseguridad.</p>
         </div>
 
@@ -74,14 +74,14 @@
 
         <!-- Map Layer & Labels Controls -->
         <div class="flex flex-wrap items-center gap-2.5 text-xs font-semibold">
-            <div role="group" aria-label="Capa base del mapa" class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
-                <button type="button" id="btn-matte-layer" aria-pressed="true" onclick="setMapLayer('matte')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-blue-900 font-bold shadow-sm transition">
+            <div role="group" aria-label="Capa base del mapa" class="seg-control">
+                <button type="button" id="btn-matte-layer" aria-pressed="true" onclick="setMapLayer('matte')" class="seg-btn active inline-flex items-center gap-1">
                     <span class="material-symbols-outlined text-sm text-blue-700">layers</span> Mate
                 </button>
-                <button type="button" id="btn-osm-layer" aria-pressed="false" onclick="setMapLayer('osm')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition">
+                <button type="button" id="btn-osm-layer" aria-pressed="false" onclick="setMapLayer('osm')" class="seg-btn inline-flex items-center gap-1">
                     <span class="material-symbols-outlined text-sm text-emerald-700">map</span> Calles
                 </button>
-                <button type="button" id="btn-sat-layer" aria-pressed="false" onclick="setMapLayer('satellite')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition">
+                <button type="button" id="btn-sat-layer" aria-pressed="false" onclick="setMapLayer('satellite')" class="seg-btn inline-flex items-center gap-1">
                     <span class="material-symbols-outlined text-sm">public</span> Satélite
                 </button>
             </div>
@@ -204,7 +204,7 @@
                                         <span class="material-symbols-outlined text-xs">edit</span>
                                     </button>
                                     <form method="post" asp-page-handler="DeleteFinca" class="inline" onclick="event.stopPropagation();"
-                                          onsubmit="return confirm('¿Eliminar esta finca del inventario activo?');">
+                                          onsubmit="return confirmFormSubmit(this, '¿Eliminar la finca @f.Nombre del inventario activo?', 'Eliminar finca');">
                                         <input type="hidden" name="id" value="@f.Id" />
                                         <button type="submit" title="Eliminar finca" aria-label="Eliminar finca @f.Nombre"
                                                 class="p-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg border border-rose-200 inline-flex items-center transition">
@@ -216,8 +216,12 @@
                         </div>
                     </div>
                 }
-                <div id="farm-empty-state" class="hidden p-8 text-center text-xs text-slate-500">
-                    No se encontraron fincas registradas en el municipio o búsqueda actual.
+                <div id="farm-empty-state" class="hidden p-4">
+                    <div class="empty-state-exec">
+                        <span class="material-symbols-outlined">location_off</span>
+                        <h4>Sin fincas coincidentes</h4>
+                        <p>No hay unidades registradas en el municipio o búsqueda actual.</p>
+                    </div>
                 </div>
             </div>
         </div>
@@ -338,8 +342,8 @@
                     <span>Elegir coordenadas haciendo clic en el mapa</span>
                 </button>
                 <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                    <button type="button" onclick="closeModal('modal-finca-form')" class="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancelar</button>
-                    <button type="submit" id="finca-form-submit" class="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold rounded-xl transition shadow-sm">Guardar Finca</button>
+                    <button type="button" onclick="closeModal('modal-finca-form')" class="btn-exec-ghost">Cancelar</button>
+                    <button type="submit" id="finca-form-submit" class="btn-exec-primary">Guardar Finca</button>
                 </div>
             </form>
         </div>
@@ -556,9 +560,7 @@
             Object.entries(buttons).forEach(([k, btn]) => {
                 if (!btn) return;
                 const active = k === type;
-                btn.className = active
-                    ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-blue-900 font-bold shadow-sm transition'
-                    : 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition';
+                btn.classList.toggle('active', active);
                 btn.setAttribute('aria-pressed', active ? 'true' : 'false');
             });
 

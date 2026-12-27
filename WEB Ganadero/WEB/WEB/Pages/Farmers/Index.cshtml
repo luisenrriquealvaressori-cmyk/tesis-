@@ -40,10 +40,10 @@
             <div class="relative flex-1 w-full">
                 <span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-lg">search</span>
                 <input type="text" asp-for="Search" placeholder="Buscar por nombre de productor, teléfono o municipio..."
-                       class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 transition font-medium" />
+                       class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 transition font-medium" />
             </div>
             <div class="flex items-center gap-2 w-full sm:w-auto">
-                <button type="submit" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs transition shadow-md flex items-center justify-center gap-1.5 w-full sm:w-auto">
+                <button type="submit" class="btn-exec-primary w-full sm:w-auto">
                     <span class="material-symbols-outlined text-sm">search</span>
                     <span>Buscar</span>
                 </button>
@@ -54,12 +54,17 @@
         </form>
     </div>
 
-    <!-- Farmers Card Grid (Responsive Bootstrap 5) -->
+    <!-- Farmers Card Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         @if (!Model.Ganaderos.Any())
         {
-            <div class="col-span-full glass-card p-12 text-center text-slate-400 text-xs">
-                No se encontraron ganaderos con el criterio de búsqueda especificado.
+            <div class="col-span-full glass-card">
+                <div class="empty-state-exec">
+                    <span class="material-symbols-outlined">badge</span>
+                    <h4>Sin ganaderos coincidentes</h4>
+                    <p>No se encontraron cuentas de productores con el criterio especificado.</p>
+                    <a asp-page="/Farmers/Index" class="btn-exec-ghost mt-3">Limpiar búsqueda</a>
+                </div>
             </div>
         }
         @foreach (var g in Model.Ganaderos)
@@ -147,7 +152,7 @@
                                 <span>Clave</span>
                             </button>
                             <form method="post" asp-page-handler="DeleteFarmer" asp-route-Search="@Model.Search" asp-route-PageNumber="@Model.PageNumber" class="inline"
-                                  onsubmit="return confirm('¿Desactivar la cuenta móvil de este ganadero?');">
+                                  onsubmit="return confirmFormSubmit(this, '¿Desactivar la cuenta móvil de @g.Nombre?', 'Desactivar cuenta móvil');">
                                 <input type="hidden" name="id" value="@g.Id" />
                                 <button type="submit" title="Desactivar ganadero" aria-label="Desactivar a @g.Nombre"
                                         class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl border border-rose-200 transition inline-flex items-center">
@@ -179,7 +184,7 @@
                 @if (Model.PageNumber < Model.TotalPages)
                 {
                     <a asp-page="/Farmers/Index" asp-route-Search="@Model.Search" asp-route-PageNumber="@(Model.PageNumber + 1)"
-                       class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition inline-flex items-center gap-1">
+                       class="btn-exec-primary !py-1.5">
                         <span>Siguiente</span>
                         <span class="material-symbols-outlined text-sm">chevron_right</span>
                     </a>
@@ -290,15 +295,15 @@
     </div>
 
     <!-- Modal Reset Clave Ganadero -->
-    <div id="modal-reset-clave" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-reset-clave-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-        <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100">
+    <div id="modal-reset-clave" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-reset-clave-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/55 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
             <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
-                <h3 id="modal-reset-clave-title" class="text-base font-bold text-slate-800 flex items-center gap-2">
-                    <span class="material-symbols-outlined text-amber-600">lock_reset</span>
+                <h3 id="modal-reset-clave-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-700">lock_reset</span>
                     Resetear Contraseña Móvil
                 </h3>
                 <button type="button" data-modal-close aria-label="Cerrar modal" onclick="closeModal('modal-reset-clave')" class="text-slate-500 hover:text-slate-700 p-1 rounded-lg">
-                    <span class="material-symbols-outlined text-2xl">close</span>
+                    <span class="material-symbols-outlined text-xl">close</span>
                 </button>
             </div>
 
@@ -312,7 +317,7 @@
                     <label for="ResetInput_NuevaClave" class="block text-xs font-bold text-slate-600 uppercase mb-1">Nueva Contraseña</label>
                     <div class="relative">
                         <input type="password" asp-for="ResetInput.NuevaClave" minlength="6" placeholder="Mínimo 6 caracteres" required
-                               class="w-full p-3 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                               class="w-full p-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-600/30 focus:outline-none" />
                         <button type="button" aria-label="Mostrar u ocultar contraseña" aria-pressed="false" onclick="togglePasswordField('ResetInput_NuevaClave', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 p-1 rounded-lg">
                             <span class="material-symbols-outlined text-base">visibility</span>
                         </button>
@@ -320,10 +325,10 @@
                 </div>
 
                 <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
-                    <button type="button" onclick="closeModal('modal-reset-clave')" class="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-xl transition">
+                    <button type="button" onclick="closeModal('modal-reset-clave')" class="btn-exec-ghost">
                         Cancelar
                     </button>
-                    <button type="submit" class="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs transition shadow-md">
+                    <button type="submit" class="btn-exec-primary">
                         Actualizar Clave
                     </button>
                 </div>

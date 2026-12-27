@@ -35,7 +35,7 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     @await RenderSectionAsync("Styles", required: false)
 </head>
-<body class="bg-[#f5f7f9] text-slate-800 antialiased font-sans selection:bg-blue-600 selection:text-white">
+<body data-user-role="@userRole" class="bg-[#f5f7f9] text-slate-800 antialiased font-sans selection:bg-blue-600 selection:text-white">
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:bg-blue-700 focus:text-white focus:rounded-xl focus:font-bold focus:text-xs focus:shadow-lg">
         Saltar al contenido principal
     </a>
@@ -243,15 +243,34 @@
         </main>
     }
 
+    <!-- Shared Matte Confirmation Dialog (replaces native browser confirm()) -->
+    <div id="modal-confirm-exec" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="confirm-exec-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/55 backdrop-blur-sm z-[70] flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-[#dfe6ed]">
+            <div class="flex items-start gap-3 mb-4">
+                <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-xl" aria-hidden="true">help_outline</span>
+                </div>
+                <div>
+                    <h3 id="confirm-exec-title" class="text-base font-extrabold text-blue-950">Confirmar acción</h3>
+                    <p id="confirm-exec-message" class="text-xs text-slate-600 mt-1 leading-relaxed">¿Deseas continuar con esta operación?</p>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100 text-xs">
+                <button type="button" onclick="closeModal('modal-confirm-exec')" class="btn-exec-ghost">Cancelar</button>
+                <button type="button" id="confirm-exec-accept" class="btn-exec-danger">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Command Palette Modal (Ctrl+K) -->
     <div id="cmdk-modal" class="cmdk-backdrop hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Búsqueda rápida del portal" onclick="if (event.target === this) closeCommandPalette()">
         <div class="cmdk-dialog">
             <div class="cmdk-input-wrap">
                 <span class="material-symbols-outlined text-slate-400 text-xl" aria-hidden="true">search</span>
-                <input id="cmdk-input" type="search" autocomplete="off" placeholder="Buscar arete, nombre de bovino, finca, ganadero o módulo..." />
+                <input id="cmdk-input" type="search" autocomplete="off" class="cmdk-input" placeholder="Buscar arete, nombre de bovino, finca, ganadero o módulo..." />
                 <button type="button" onclick="closeCommandPalette()" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-600 transition">Esc</button>
             </div>
-            <div id="cmdk-results" class="cmdk-results"></div>
+            <div id="cmdk-results" class="cmdk-list"></div>
             <div class="px-4 py-2 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between text-[11px] text-slate-500">
                 <span>Usa <strong class="font-semibold text-slate-700">↑ ↓</strong> para navegar y <strong class="font-semibold text-slate-700">Enter</strong> para abrir</span>
                 <span class="font-semibold text-blue-800">Ganadería NIC</span>

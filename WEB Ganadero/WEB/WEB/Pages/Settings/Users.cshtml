@@ -87,12 +87,12 @@
                         @if (!string.Equals(u.Email, User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value, StringComparison.OrdinalIgnoreCase))
                         {
                             <form method="post" asp-page-handler="DeleteUser" class="inline"
-                                  onsubmit="return confirm('¿Deseas desactivar el acceso web de este usuario?');">
+                                  onsubmit="return confirmFormSubmit(this, '¿Deseas desactivar el acceso web de @u.Nombre?', 'Desactivar usuario web');">
                                 <input type="hidden" name="userId" value="@u.Id" />
                                 <button type="submit"
                                         title="Desactivar usuario"
                                         aria-label="Desactivar usuario @u.Nombre"
-                                        class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl transition border border-rose-200 inline-flex items-center justify-center">
+                                        class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg transition border border-rose-200 inline-flex items-center justify-center">
                                     <span class="material-symbols-outlined text-sm">person_off</span>
                                 </button>
                             </form>
@@ -123,7 +123,7 @@
                             <p class="text-[11px] text-slate-500 truncate">@u.Email · @u.Rol</p>
                         </div>
                         <form method="post" asp-page-handler="ReactivateUser" class="shrink-0"
-                              onsubmit="return confirm('¿Deseas reactivar el acceso web de este usuario?');">
+                              onsubmit="return confirmFormSubmit(this, '¿Deseas reactivar el acceso web de @u.Nombre?', 'Reactivar usuario web');">
                             <input type="hidden" name="userId" value="@u.Id" />
                             <button type="submit"
                                     class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs transition border border-emerald-200 inline-flex items-center gap-1">
@@ -139,7 +139,7 @@
 </div>
 
 <!-- Modal Crear Usuario -->
-<div id="modal-create-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-create-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+<div id="modal-create-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-create-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/55 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
     <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
         <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
             <h3 id="modal-create-user-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
@@ -193,7 +193,7 @@
 </div>
 
 <!-- Modal Editar Usuario -->
-<div id="modal-edit-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-edit-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+<div id="modal-edit-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-edit-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/55 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
     <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
         <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
             <h3 id="modal-edit-user-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">
@@ -237,7 +237,7 @@
 </div>
 
 <!-- Modal Reset Clave Usuario Web -->
-<div id="modal-reset-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-reset-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+<div id="modal-reset-user" data-modal data-modal-backdrop role="dialog" aria-modal="true" aria-labelledby="modal-reset-user-title" aria-hidden="true" class="fixed inset-0 bg-slate-900/55 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
     <div class="bg-white rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-200">
         <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
             <h3 id="modal-reset-user-title" class="text-base font-extrabold text-blue-950 flex items-center gap-2">

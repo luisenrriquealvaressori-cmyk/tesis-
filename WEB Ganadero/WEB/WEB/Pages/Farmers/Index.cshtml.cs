@@ -79,7 +79,6 @@ namespace WEB.Pages.Farmers
         public int TotalCount { get; set; }
         public int TotalPages { get; set; }
 
-        [BindProperty]
         public ResetClaveInput ResetInput { get; set; } = new();
 
         public class ResetClaveInput
@@ -304,7 +303,7 @@ namespace WEB.Pages.Farmers
             return RedirectToPage("/Farmers/Index", new { Search, PageNumber });
         }
 
-        public async Task<IActionResult> OnPostResetPasswordAsync()
+        public async Task<IActionResult> OnPostResetPasswordAsync([Bind(Prefix = "ResetInput")] ResetClaveInput resetInput)
         {
             if (!User.IsInRole("Administrador"))
             {
@@ -317,14 +316,14 @@ namespace WEB.Pages.Farmers
                 return RedirectToPage("/Farmers/Index", new { Search, PageNumber });
             }
 
-            var usuario = await _context.UsuariosApp.FirstOrDefaultAsync(u => u.Id == ResetInput.UsuarioId && !u.IsDeleted);
+            var usuario = await _context.UsuariosApp.FirstOrDefaultAsync(u => u.Id == resetInput.UsuarioId && !u.IsDeleted);
             if (usuario == null)
             {
                 TempData["ErrorMessage"] = "Usuario ganadero no encontrado.";
                 return RedirectToPage("/Farmers/Index", new { Search, PageNumber });
             }
 
-            usuario.ClaveHash = BCrypt.Net.BCrypt.HashPassword(ResetInput.NuevaClave);
+            usuario.ClaveHash = BCrypt.Net.BCrypt.HashPassword(resetInput.NuevaClave);
             usuario.UpdatedAt = DateTime.UtcNow;
 
             var fincaPrincipalId = await _context.Fincas

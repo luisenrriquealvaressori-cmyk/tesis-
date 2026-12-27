@@ -38,8 +38,8 @@ services:
       - ASPNETCORE_URLS=http://+:8080
       - ConnectionStrings__DefaultConnection=Host=postgres_db;Port=5432;Database=${DB_NAME:-agrostats};Username=${DB_USER:-postgres};Password=${DB_PASSWORD:-postgres123}
       - Jwt__Key=${JWT_SECRET:-AgroStats-SuperSecretKey-2026-256bit-MinLength32!}
-      - Jwt__Issuer=AgroStats.Api
-      - Jwt__Audience=AgroStats.Web
+      - Jwt__Issuer=AgroStatsAPI
+      - Jwt__Audience=AgroStatsApp
     ports:
       - "5000:8080"
     depends_on:

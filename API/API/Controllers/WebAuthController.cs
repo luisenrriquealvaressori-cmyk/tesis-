@@ -83,9 +83,10 @@ namespace API.Controllers
                 }
             }
 
-            // Verificar email único
-            var existe = await _context.UsuariosWeb.IgnoreQueryFilters()
-                .AnyAsync(u => u.Email.ToLower() == req.Email.ToLower());
+            // Verificar email único entre cuentas web activas (índice parcial WHERE is_deleted = false)
+            var emailNorm = req.Email.ToLower().Trim();
+            var existe = await _context.UsuariosWeb
+                .AnyAsync(u => u.Email.ToLower() == emailNorm);
 
             if (existe)
                 return Conflict(new { error = "Ya existe un usuario con ese correo electrónico." });
@@ -94,9 +95,12 @@ namespace API.Controllers
                 ? (RolUsuario)req.Rol
                 : RolUsuario.Supervisor;
 
+            if (hayAdmins && rolSolicitado == RolUsuario.Ganadero)
+                return BadRequest(new { error = "El portal web solo admite cuentas Supervisor o Administrador." });
+
             var nuevoUsuario = new UsuarioWeb
             {
-                Email = req.Email.ToLower().Trim(),
+                Email = emailNorm,
                 Nombre = req.Nombre,
                 ClaveHash = BCrypt.Net.BCrypt.HashPassword(req.Clave),
                 Rol = hayAdmins ? rolSolicitado : RolUsuario.Administrador, // El primero siempre es Admin

@@ -398,107 +398,23 @@ namespace WEB.Pages.Reports
 
         public async Task<IActionResult> OnGetExportCsvAsync()
         {
-            var ahoraLocal = ZootecniaHelper.AhoraNicaragua();
-            var hoyLocal = ahoraLocal.Date;
-            var hace120DiasLocal = hoyLocal.AddDays(-120);
-            var reporteCodigo = $"REP-PEC-{ahoraLocal:yyyyMMdd-HHmm}";
-
-            var fincas = await _context.Fincas
-                .Include(f => f.UsuarioApp)
-                .Include(f => f.Municipio)
-                .Include(f => f.Animales.Where(a => !a.IsDeleted))
-                .Where(f => !f.IsDeleted)
-                .AsSplitQuery()
-                .AsNoTracking()
-                .ToListAsync();
-
-            var pesosRecientes = await _context.Pesajes
-                .Where(p => !p.IsDeleted)
-                .GroupBy(p => p.AnimalId)
-                .Select(g => new
-                {
-                    AnimalId = g.Key,
-                    PesoKg = g.OrderByDescending(x => x.FechaPesaje).Select(x => x.PesoKg).FirstOrDefault()
-                })
-                .ToDictionaryAsync(x => x.AnimalId, x => x.PesoKg);
-
-            var prodsPorAnimal = await _context.ProduccionLeche
-                .Where(p => !p.IsDeleted)
-                .GroupBy(p => p.AnimalId)
-                .Select(g => new { AnimalId = g.Key, Litros = g.Sum(p => p.VolumenLitros) })
-                .ToDictionaryAsync(x => x.AnimalId, x => x.Litros);
-
-            var tratamientosBase = _context.Tratamientos
-                .Where(t => t.RegistroSalud != null && !t.RegistroSalud.IsDeleted);
-
-            var tratPorAnimal = await tratamientosBase
-                .GroupBy(t => t.RegistroSalud!.AnimalId)
-                .Select(g => new { AnimalId = g.Key, Conteo = g.Count() })
-                .ToDictionaryAsync(x => x.AnimalId, x => x.Conteo);
-
-            var tratamientosRetiro = await tratamientosBase
-                .Include(t => t.Medicamento)
-                .Include(t => t.RegistroSalud)
-                    .ThenInclude(r => r!.Animal)
-                .Where(t => t.Medicamento != null &&
-                            t.Medicamento.DiasRetiroLeche > 0 &&
-                            t.RegistroSalud!.FechaDeteccion >= hace120DiasLocal)
-                .AsNoTracking()
-                .ToListAsync();
-
-            var animalIdsEnRetiro = ZootecniaHelper.EvaluarRetirosActivos(tratamientosRetiro, hoyLocal).Keys.ToHashSet();
-
-            var filas = fincas.Select(f =>
-            {
-                double ugmFinca = 0;
-                decimal litsFinca = 0;
-                int tratFinca = 0;
-                bool conRetiro = false;
-
-                foreach (var a in f.Animales)
-                {
-                    decimal? ultimoPeso = pesosRecientes.TryGetValue(a.Id, out var pk) && pk > 0m ? pk : null;
-                    ugmFinca += ZootecniaHelper.CalcularUgm(a, ahoraLocal, ultimoPeso);
-                    if (prodsPorAnimal.TryGetValue(a.Id, out var l)) litsFinca += l;
-                    if (tratPorAnimal.TryGetValue(a.Id, out var tr)) tratFinca += tr;
-                    if (animalIdsEnRetiro.Contains(a.Id)) conRetiro = true;
-                }
-
-                return new FincaConsolidadoDto
-                {
-                    Nombre = f.Nombre,
-                    Ganadero = f.UsuarioApp?.Nombre ?? "N/D",
-                    Telefono = f.UsuarioApp?.Telefono ?? "N/D",
-                    Municipio = f.Municipio?.Nombre ?? "Chinandega",
-                    TotalAnimales = f.Animales.Count,
-                    UGM = Math.Round(ugmFinca, 1),
-                    LitrosAcumulados = litsFinca,
-                    Tratamientos = tratFinca,
-                    ConRetiroActivo = conRetiro
-                };
-            }).OrderByDescending(f => f.LitrosAcumulados).ToList();
-
-            var totalUgm = Math.Round(filas.Sum(x => x.UGM), 1);
-            var totalLitros = filas.Sum(x => x.LitrosAcumulados);
-            var totalTrat = filas.Sum(x => x.Tratamientos);
-            var digestPayload = $"{reporteCodigo}|{ahoraLocal:O}|{filas.Count}|{filas.Sum(x => x.TotalAnimales)}|{totalUgm.ToString("F1", CultureInfo.InvariantCulture)}|{totalLitros.ToString("F1", CultureInfo.InvariantCulture)}|{totalTrat}";
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(digestPayload)))[..16];
+            await OnGetAsync();
 
             var sb = new StringBuilder();
             sb.AppendLine("Reporte Consolidado Pecuario - Ganadería NIC");
-            sb.AppendLine($"Codigo: {reporteCodigo}");
-            sb.AppendLine($"Fecha Emision: {ahoraLocal:yyyy-MM-dd HH:mm:ss} CST (UTC-6)");
-            sb.AppendLine($"Hash SHA-256: {hash}");
+            sb.AppendLine($"Codigo: {ReporteCodigo}");
+            sb.AppendLine($"Fecha Emision: {FechaEmision:yyyy-MM-dd HH:mm:ss} CST (UTC-6)");
+            sb.AppendLine($"Hash SHA-256: {VerificacionSha256}");
             sb.AppendLine();
-            sb.AppendLine("Finca,Ganadero,Telefono,Municipio,Animales_Cabezas,Carga_UGM,Litros_Acumulados,Tratamientos,Retiro_Sanitario");
+            sb.AppendLine("Finca,Ganadero,Telefono,Municipio,Animales_Cabezas,Carga_UGM,Litros_Aptos_Acumulados,Tratamientos,Retiro_Sanitario");
 
-            foreach (var f in filas)
+            foreach (var f in FincasConsolidado)
             {
                 sb.AppendLine($"{WebUiHelpers.EscapeCsv(f.Nombre)},{WebUiHelpers.EscapeCsv(f.Ganadero)},{WebUiHelpers.EscapeCsv(f.Telefono)},{WebUiHelpers.EscapeCsv(f.Municipio)},{f.TotalAnimales},{f.UGM.ToString(CultureInfo.InvariantCulture)},{f.LitrosAcumulados.ToString(CultureInfo.InvariantCulture)},{f.Tratamientos},{(f.ConRetiroActivo ? "ACTIVO" : "LIBRE")}");
             }
 
             var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
-            return File(bytes, "text/csv", $"reporte_ejecutivo_pecuario_{ahoraLocal:yyyyMMdd_HHmm}.csv");
+            return File(bytes, "text/csv", $"reporte_ejecutivo_pecuario_{FechaEmision:yyyyMMdd_HHmm}.csv");
         }
 
         public async Task<IActionResult> OnGetExportWordAsync()
