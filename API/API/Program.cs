@@ -64,7 +64,7 @@ builder.Services.AddDbContextPool<AgroDbContext>(options =>
                      .CommandTimeout(30))
            .UseSnakeCaseNamingConvention()
            .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning)),
-    poolSize: 32);
+    poolSize: 16);
 
 builder.Services.AddResponseCompression(options =>
 {
@@ -141,24 +141,40 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Aplicar migraciones automáticamente al iniciar la aplicación (Neon DB)
-using (var scope = app.Services.CreateScope())
+// Aplicar migraciones pendientes: síncrono solo si Database:FailOnMigrationError=true;
+// de lo contrario se ejecuta en segundo plano tras abrir el puerto HTTP para un arranque rápido en Render.
+static async Task RunMigrationsAsync(IServiceProvider services, bool failFast)
 {
+    using var scope = services.CreateScope();
     try
     {
         var dbContext = scope.ServiceProvider.GetRequiredService<AgroDbContext>();
-        dbContext.Database.Migrate();
+        var pending = await dbContext.Database.GetPendingMigrationsAsync();
+        if (pending.Any())
+        {
+            await dbContext.Database.MigrateAsync();
+        }
     }
     catch (Exception ex)
     {
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
         logger.LogCritical(ex, "[DB MIGRATION] Falló la aplicación de migraciones. El esquema puede estar desactualizado.");
-
-        // Con Database:FailOnMigrationError=true (variable Database__FailOnMigrationError) el servicio
-        // no arranca con un esquema inconsistente, en lugar de fallar después con errores de columnas/tablas.
-        if (builder.Configuration.GetValue<bool>("Database:FailOnMigrationError"))
+        if (failFast)
             throw;
     }
+}
+
+var failOnMigrationError = builder.Configuration.GetValue<bool>("Database:FailOnMigrationError");
+if (failOnMigrationError)
+{
+    await RunMigrationsAsync(app.Services, failFast: true);
+}
+else
+{
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        _ = Task.Run(() => RunMigrationsAsync(app.Services, failFast: false));
+    });
 }
 
 // Configure the HTTP request pipeline.
@@ -168,7 +184,10 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseForwardedHeaders();
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 app.UseStaticFiles(); // Habilita la carpeta wwwroot para servir imágenes
 
 app.UseCors("AllowAll");
@@ -178,6 +197,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.UseResponseCompression();
+app.MapGet("/health", () => Results.Ok(new { status = "ok", utc = DateTime.UtcNow })).AllowAnonymous();
 app.MapControllers();
 
 app.Run();

@@ -62,7 +62,7 @@ builder.Services.AddDbContextPool<AgroDbContext>(options =>
                                .CommandTimeout(30))
            .UseSnakeCaseNamingConvention()
            .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning)),
-    poolSize: 32);
+    poolSize: 16);
 
 builder.Services.AddMemoryCache();
 

@@ -1,12 +1,15 @@
 services:
-  # ── API Backend (.NET / C# / PostgreSQL) ──
+  # ── API Backend (.NET 9 / C# / PostgreSQL) ──
   - type: web
     name: tesis-api
     runtime: docker
     rootDir: API/API
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/sync/health
+    healthCheckPath: /health
     plan: free
+    buildFilter:
+      paths:
+        - API/API/**
     envVars:
       # SECRETOS: se configuran en el dashboard de Render (nunca en este archivo).
       - key: ConnectionStrings__DefaultConnection
@@ -30,6 +33,16 @@ services:
     dockerfilePath: ./Dockerfile.web
     healthCheckPath: /health
     plan: free
+    buildFilter:
+      paths:
+        - WEB Ganadero/WEB/WEB/**
+        - API/API/Models/**
+        - API/API/Data/**
+        - API/API/Services/**
+        - API/API/DTOs/**
+        - API/API/API.csproj
+        - Dockerfile.web
+        - .dockerignore
     envVars:
       # SECRETOS: configurar en el dashboard de Render (nunca en este archivo).
       - key: ConnectionStrings__DefaultConnection
