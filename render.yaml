@@ -23,8 +23,9 @@ services:
 
   # ── Portal Web Ejecutivo (ASP.NET Core .NET 9 Razor Pages) ──
   - type: web
-    name: tesis-web
+    name: ganaderia-nic-web
     runtime: docker
+    dockerContext: .
     dockerfilePath: ./Dockerfile.web
     healthCheckPath: /health
     plan: free
