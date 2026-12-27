@@ -232,6 +232,8 @@ app.MapGet("/api/nav-telemetry", async (AgroDbContext db, IMemoryCache cache) =>
     return Results.Ok(payload);
 }).RequireAuthorization("SupervisorOrAdmin");
 
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+
 app.MapRazorPages();
 
 app.Run();

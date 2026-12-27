@@ -20,3 +20,17 @@ services:
         value: "AgroStatsAPI"
       - key: Jwt__Audience
         value: "AgroStatsApp"
+
+  # ── Portal Web Ejecutivo (ASP.NET Core .NET 9 Razor Pages) ──
+  - type: web
+    name: tesis-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile.web
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      # SECRETOS: configurar en el dashboard de Render (nunca en este archivo).
+      - key: ConnectionStrings__DefaultConnection
+        sync: false
+      - key: ASPNETCORE_ENVIRONMENT
+        value: "Production"
