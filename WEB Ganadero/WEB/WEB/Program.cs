@@ -12,9 +12,47 @@ AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
 var builder = WebApplication.CreateBuilder(args);
 
-var defaultConn = builder.Configuration.GetConnectionString("DefaultConnection");
-if (string.IsNullOrWhiteSpace(defaultConn))
-    throw new InvalidOperationException("ConnectionStrings:DefaultConnection no está configurada.");
+var rawConn = builder.Configuration.GetConnectionString("DefaultConnection")
+            ?? builder.Configuration["DATABASE_URL"];
+if (string.IsNullOrWhiteSpace(rawConn))
+    throw new InvalidOperationException("ConnectionStrings:DefaultConnection (o DATABASE_URL) no está configurada.");
+
+static string NormalizePostgresConnectionString(string raw)
+{
+    var trimmed = raw.Trim();
+    if (!trimmed.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
+        !trimmed.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+    {
+        return trimmed;
+    }
+
+    var uri = new Uri(trimmed);
+    var userInfo = uri.UserInfo.Split(':', 2);
+    var sslMode = Npgsql.SslMode.Require;
+    var query = uri.Query.TrimStart('?');
+    foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+    {
+        var kv = pair.Split('=', 2);
+        if (kv.Length == 2 && kv[0].Equals("sslmode", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Enum.TryParse<Npgsql.SslMode>(Uri.UnescapeDataString(kv[1]), true, out var parsedSsl))
+                sslMode = parsedSsl;
+        }
+    }
+
+    var npgsqlBuilder = new Npgsql.NpgsqlConnectionStringBuilder
+    {
+        Host = uri.Host,
+        Port = uri.Port > 0 ? uri.Port : 5432,
+        Database = uri.AbsolutePath.TrimStart('/'),
+        Username = userInfo.Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : string.Empty,
+        Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : string.Empty,
+        SslMode = sslMode
+    };
+    return npgsqlBuilder.ConnectionString;
+}
+
+var defaultConn = NormalizePostgresConnectionString(rawConn);
 
 // Configuración de Base de Datos PostgreSQL con Entity Framework Core (Pool optimizado para Neon)
 builder.Services.AddDbContextPool<AgroDbContext>(options =>
@@ -123,7 +161,10 @@ app.Use(async (context, next) =>
     context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(self)";
     await next();
 });
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 var staticContentTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
 staticContentTypes.Mappings[".geojson"] = "application/geo+json";
 

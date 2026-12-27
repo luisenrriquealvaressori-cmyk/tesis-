@@ -13,9 +13,50 @@ AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException(
-        "ConnectionStrings:DefaultConnection no configurada. Use 'dotnet user-secrets' o la variable de entorno ConnectionStrings__DefaultConnection.");
+var rawConnection = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? builder.Configuration["DATABASE_URL"];
+if (string.IsNullOrWhiteSpace(rawConnection))
+{
+    throw new InvalidOperationException(
+        "ConnectionStrings:DefaultConnection (o DATABASE_URL) no configurada. Use 'dotnet user-secrets' o la variable de entorno ConnectionStrings__DefaultConnection.");
+}
+
+static string NormalizePostgresConnectionString(string raw)
+{
+    var trimmed = raw.Trim();
+    if (!trimmed.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
+        !trimmed.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+    {
+        return trimmed;
+    }
+
+    var uri = new Uri(trimmed);
+    var userInfo = uri.UserInfo.Split(':', 2);
+    var sslMode = Npgsql.SslMode.Require;
+    var query = uri.Query.TrimStart('?');
+    foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+    {
+        var kv = pair.Split('=', 2);
+        if (kv.Length == 2 && kv[0].Equals("sslmode", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Enum.TryParse<Npgsql.SslMode>(Uri.UnescapeDataString(kv[1]), true, out var parsedSsl))
+                sslMode = parsedSsl;
+        }
+    }
+
+    var npgsqlBuilder = new Npgsql.NpgsqlConnectionStringBuilder
+    {
+        Host = uri.Host,
+        Port = uri.Port > 0 ? uri.Port : 5432,
+        Database = uri.AbsolutePath.TrimStart('/'),
+        Username = userInfo.Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : string.Empty,
+        Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : string.Empty,
+        SslMode = sslMode
+    };
+    return npgsqlBuilder.ConnectionString;
+}
+
+var connectionString = NormalizePostgresConnectionString(rawConnection);
 
 builder.Services.AddDbContextPool<AgroDbContext>(options =>
     options.UseNpgsql(connectionString, npgsql =>

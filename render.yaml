@@ -5,6 +5,7 @@ services:
     runtime: docker
     rootDir: API/API
     dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/sync/health
     plan: free
     envVars:
       # SECRETOS: se configuran en el dashboard de Render (nunca en este archivo).

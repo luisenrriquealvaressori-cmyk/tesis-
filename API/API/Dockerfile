@@ -10,4 +10,4 @@ WORKDIR /app
 COPY --from=build /app/publish .
 ENV PORT=8080
 EXPOSE 8080
-ENTRYPOINT ["dotnet", "API.dll"]
+ENTRYPOINT ["sh", "-c", "ASPNETCORE_URLS=http://+:${PORT:-8080} exec dotnet API.dll"]
