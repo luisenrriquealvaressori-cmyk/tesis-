@@ -23,7 +23,7 @@ services:
 
   # ── Portal Web Ejecutivo (ASP.NET Core .NET 9 Razor Pages) ──
   - type: web
-    name: ganaderia-nic-web
+    name: tesis-web
     runtime: docker
     dockerContext: .
     dockerfilePath: ./Dockerfile.web
